@@ -1,0 +1,209 @@
+package client
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"fmt"
+	"net"
+	"sync/atomic"
+	"time"
+
+	"dnscompliance/internal/dnsmsg"
+)
+
+// QuerySpec describes one query to build.
+type QuerySpec struct {
+	Name    string
+	Type    uint16
+	Class   uint16 // default IN
+	RD      bool
+	EDNS    bool
+	UDPSize uint16 // advertised EDNS buffer, default 1232
+	DO      bool
+	Version uint8 // EDNS version
+	Options []dnsmsg.EDNSOption
+	CaseMix bool // DNS 0x20 mixed-case QNAME
+	CD      bool
+}
+
+func (s QuerySpec) class() uint16 {
+	if s.Class == 0 {
+		return dnsmsg.ClassIN
+	}
+	return s.Class
+}
+
+// BuildQuery packs the spec and returns the wire bytes and the query ID.
+func BuildQuery(spec QuerySpec) ([]byte, uint16, error) {
+	name := spec.Name
+	if spec.CaseMix {
+		name = dnsmsg.ToggleCase(name)
+	}
+	id := randomID()
+	m, err := dnsmsg.NewQuery(id, name, spec.Type)
+	if err != nil {
+		return nil, 0, err
+	}
+	m.Questions[0].Class = spec.class()
+	// NewQuery defaults to RD=1; honour the caller's choice explicitly.
+	m.Flags &^= dnsmsg.FlagRD
+	if spec.RD {
+		m.Flags |= dnsmsg.FlagRD
+	}
+	if spec.CD {
+		m.Flags |= dnsmsg.FlagCD
+	}
+	if spec.EDNS {
+		size := spec.UDPSize
+		if size == 0 {
+			size = 1232 // DNS flag day 2020 recommendation
+		}
+		m.AddOPT(size, spec.DO, 0, spec.Version, spec.Options)
+	}
+	raw, err := m.Pack()
+	if err != nil {
+		return nil, 0, err
+	}
+	return raw, id, nil
+}
+
+var idCounter uint32
+
+func randomID() uint16 {
+	var b [2]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return binary.BigEndian.Uint16(b[:])
+	}
+	return uint16(atomic.AddUint32(&idCounter, 1))
+}
+
+// ExchangeUDP sends a query over UDP and validates the response ID.
+func (c *Client) ExchangeUDP(spec QuerySpec) (*dnsmsg.Message, []byte, time.Duration, error) {
+	raw, id, err := BuildQuery(spec)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	respRaw, lat, err := c.QueryUDP(raw)
+	if err != nil {
+		return nil, nil, lat, err
+	}
+	m, err := dnsmsg.Unpack(respRaw)
+	if err != nil {
+		return nil, respRaw, lat, fmt.Errorf("malformed response: %w", err)
+	}
+	if m.ID != id {
+		return m, respRaw, lat, fmt.Errorf("response ID %d does not match query ID %d (RFC 1035 §4.1.1)", m.ID, id)
+	}
+	return m, respRaw, lat, nil
+}
+
+// ExchangeTCP sends a query over a fresh TCP connection.
+func (c *Client) ExchangeTCP(spec QuerySpec) (*dnsmsg.Message, []byte, time.Duration, error) {
+	raw, id, err := BuildQuery(spec)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	respRaw, lat, err := c.QueryTCP(raw)
+	if err != nil {
+		return nil, nil, lat, err
+	}
+	m, err := dnsmsg.Unpack(respRaw)
+	if err != nil {
+		return nil, respRaw, lat, fmt.Errorf("malformed response: %w", err)
+	}
+	if m.ID != id {
+		return m, respRaw, lat, fmt.Errorf("response ID %d does not match query ID %d", m.ID, id)
+	}
+	return m, respRaw, lat, nil
+}
+
+// ExchangeTLS performs a DoT exchange.
+func (c *Client) ExchangeTLS(spec QuerySpec) (*dnsmsg.Message, *TLSSession, error) {
+	raw, id, err := BuildQuery(spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	sess, err := c.QueryTLS(raw)
+	if err != nil {
+		return nil, sess, err
+	}
+	m, err := dnsmsg.Unpack(sess.Response)
+	if err != nil {
+		return nil, sess, fmt.Errorf("malformed response: %w", err)
+	}
+	if m.ID != id {
+		return m, sess, fmt.Errorf("response ID %d does not match query ID %d", m.ID, id)
+	}
+	return m, sess, nil
+}
+
+// ExchangeDoH performs a DoH exchange. RFC 8484 recommends ID 0 for HTTP
+// cache friendliness, so the query is packed with ID 0.
+func (c *Client) ExchangeDoH(spec QuerySpec, post bool) (*dnsmsg.Message, *DoHResult, error) {
+	name := spec.Name
+	m, err := dnsmsg.NewQuery(0, name, spec.Type)
+	if err != nil {
+		return nil, nil, err
+	}
+	m.Flags = 0
+	if spec.RD {
+		m.Flags |= dnsmsg.FlagRD
+	}
+	if spec.EDNS {
+		size := spec.UDPSize
+		if size == 0 {
+			size = 1232
+		}
+		m.AddOPT(size, spec.DO, 0, 0, spec.Options)
+	}
+	raw, err := m.Pack()
+	if err != nil {
+		return nil, nil, err
+	}
+	var res *DoHResult
+	if post {
+		res, err = c.QueryDoHPost(raw)
+	} else {
+		res, err = c.QueryDoHGet(raw)
+	}
+	if err != nil {
+		return nil, res, err
+	}
+	msg, err := dnsmsg.Unpack(res.Response)
+	if err != nil {
+		return nil, res, fmt.Errorf("malformed DoH response: %w", err)
+	}
+	return msg, res, nil
+}
+
+// DescribeErr turns transport errors into a short, report-friendly string.
+func DescribeErr(err error) string {
+	if err == nil {
+		return ""
+	}
+	var ne net.Error
+	if isNetErr(err, &ne) && ne.Timeout() {
+		return "timeout: " + err.Error()
+	}
+	msg := err.Error()
+	if len(msg) > 160 {
+		msg = msg[:157] + "..."
+	}
+	return msg
+}
+
+func isNetErr(err error, target *net.Error) bool {
+	for err != nil {
+		if ne, ok := err.(net.Error); ok {
+			*target = ne
+			return true
+		}
+		type unwrapper interface{ Unwrap() error }
+		u, ok := err.(unwrapper)
+		if !ok {
+			return false
+		}
+		err = u.Unwrap()
+	}
+	return false
+}

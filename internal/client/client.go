@@ -1,4 +1,7 @@
-package checker
+// Package client performs DNS exchanges over UDP, TCP, DNS-over-TLS and
+// DNS-over-HTTPS. It knows nothing about checks or reports, so every tool of
+// the toolkit can share it.
+package client
 
 import (
 	"bytes"
@@ -17,7 +20,7 @@ import (
 	"dnscompliance/internal/dnsmsg"
 )
 
-// Client performs DNS queries over the four transports the checker exercises.
+// Client performs DNS queries over the four supported transports.
 type Client struct {
 	Server        string // IP or hostname of the DNS server
 	Port          int    // UDP/TCP port, default 53
@@ -54,7 +57,8 @@ func (c *Client) addr() string {
 	return net.JoinHostPort(c.Server, fmt.Sprint(c.port()))
 }
 
-func (c *Client) tlsAddr() string {
+// TLSAddr returns the DoT host:port.
+func (c *Client) TLSAddr() string {
 	return net.JoinHostPort(c.Server, fmt.Sprint(c.tlsPort()))
 }
 
@@ -95,7 +99,7 @@ func (c *Client) QueryUDP(raw []byte) ([]byte, time.Duration, error) {
 }
 
 // TCPConn is a DNS-over-TCP connection that can carry multiple messages,
-// which lets the checker exercise RFC 7766 connection reuse.
+// which lets callers exercise RFC 7766 connection reuse.
 type TCPConn struct {
 	conn net.Conn
 }
@@ -171,7 +175,7 @@ func (c *Client) QueryTLS(raw []byte) (*TLSSession, error) {
 		serverName = c.Server
 	}
 	d := &net.Dialer{Timeout: c.timeout()}
-	conn, err := tls.DialWithDialer(d, "tcp", c.tlsAddr(), c.tlsConfig(serverName, "dot"))
+	conn, err := tls.DialWithDialer(d, "tcp", c.TLSAddr(), c.tlsConfig(serverName, "dot"))
 	if err != nil {
 		sess.Latency = time.Since(start)
 		var certErr *tls.CertificateVerificationError

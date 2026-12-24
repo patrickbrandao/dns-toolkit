@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"dnscompliance/internal/checker"
+	"dnscompliance/internal/report"
 )
 
 // ANSI SGR codes.
@@ -70,15 +70,15 @@ func (p *Printer) red(s string) string    { return p.paint(Red, s) }
 func (p *Printer) yellow(s string) string { return p.paint(Yellow, s) }
 func (p *Printer) gray(s string) string   { return p.paint(Gray, s) }
 
-func (p *Printer) statusStyle(s checker.Status) (string, string, string) {
+func (p *Printer) statusStyle(s report.Status) (string, string, string) {
 	switch s {
-	case checker.StatusPass:
+	case report.StatusPass:
 		return Green, "✓", "PASS"
-	case checker.StatusFail:
+	case report.StatusFail:
 		return Red, "✗", "FAIL"
-	case checker.StatusWarn:
+	case report.StatusWarn:
 		return Yellow, "!", "WARN"
-	case checker.StatusInfo:
+	case report.StatusInfo:
 		return Cyan, "i", "INFO"
 	default:
 		return Gray, "-", "SKIP"
@@ -96,7 +96,7 @@ func fmtMS(d time.Duration) string {
 }
 
 // PrintReport renders the whole report.
-func (p *Printer) PrintReport(r *checker.Report) {
+func (p *Printer) PrintReport(r *report.Report) {
 	w := p.Out
 	line := strings.Repeat("━", 78)
 	fmt.Fprintln(w)
@@ -144,7 +144,7 @@ func (p *Printer) PrintReport(r *checker.Report) {
 	p.printSummary(r)
 }
 
-func (p *Printer) printCapabilities(r *checker.Report) {
+func (p *Printer) printCapabilities(r *report.Report) {
 	caps := r.Capabilities()
 	if len(caps) == 0 {
 		return
@@ -169,7 +169,7 @@ func (p *Printer) printCapabilities(r *checker.Report) {
 	}
 }
 
-func (p *Printer) printStats(r *checker.Report) {
+func (p *Printer) printStats(r *report.Report) {
 	stats := r.Stats()
 	if len(stats) == 0 {
 		return
@@ -188,7 +188,7 @@ func (p *Printer) printStats(r *checker.Report) {
 	fmt.Fprintf(p.Out, "  %s\n", p.dim("values in milliseconds"))
 }
 
-func (p *Printer) printSummary(r *checker.Report) {
+func (p *Printer) printSummary(r *report.Report) {
 	s := r.Summary
 	fmt.Fprintln(p.Out)
 	fmt.Fprintln(p.Out, p.cyan(strings.Repeat("━", 78)))

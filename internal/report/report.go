@@ -1,4 +1,6 @@
-package checker
+// Package report holds the result model shared by the checks and the
+// renderers: results, summary, latency statistics and JSON output.
+package report
 
 import (
 	"encoding/json"
@@ -60,6 +62,9 @@ type Report struct {
 	Summary     Summary       `json:"summary"`
 	Mode        string        `json:"mode"`
 	ToolVersion string        `json:"tool_version"`
+
+	// CapabilityDefs selects the checks summarized by Capabilities.
+	CapabilityDefs []CapabilityDef `json:"-"`
 }
 
 // Add appends a result.
@@ -142,17 +147,17 @@ func (r *Report) Stats() []LatencyStats {
 			sum += d
 			st.Samples = append(st.Samples, float64(d.Microseconds())/1000.0)
 		}
-		st.MinMS = ms(ds[0])
-		st.MaxMS = ms(ds[len(ds)-1])
-		st.AvgMS = ms(sum / time.Duration(len(ds)))
-		st.P50MS = ms(ds[percentileIndex(len(ds), 50)])
-		st.P95MS = ms(ds[percentileIndex(len(ds), 95)])
+		st.MinMS = Millis(ds[0])
+		st.MaxMS = Millis(ds[len(ds)-1])
+		st.AvgMS = Millis(sum / time.Duration(len(ds)))
+		st.P50MS = Millis(ds[percentileIndex(len(ds), 50)])
+		st.P95MS = Millis(ds[percentileIndex(len(ds), 95)])
 		var jitter time.Duration
 		for i := 1; i < len(ds); i++ {
 			jitter += ds[i] - ds[i-1]
 		}
 		if len(ds) > 1 {
-			st.JitterMS = ms(jitter / time.Duration(len(ds)-1))
+			st.JitterMS = Millis(jitter / time.Duration(len(ds)-1))
 		}
 		out = append(out, st)
 	}
@@ -170,7 +175,8 @@ func percentileIndex(n, p int) int {
 	return idx
 }
 
-func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000.0 }
+// Millis converts d to fractional milliseconds with microsecond precision.
+func Millis(d time.Duration) float64 { return float64(d.Microseconds()) / 1000.0 }
 
 // Capability is a consolidated supported/unsupported view derived from the
 // individual checks. State is "supported", "unsupported" or "unknown".
@@ -180,54 +186,40 @@ type Capability struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// Capabilities summarizes the server's feature matrix.
+// CapabilityDef maps a capability name to the check that proves it.
+type CapabilityDef struct {
+	Name  string
+	Group string
+	Check string
+}
+
+// Capabilities summarizes the server's feature matrix from CapabilityDefs.
 func (r *Report) Capabilities() []Capability {
-	find := func(group, check string) *Result {
-		for i := range r.Results {
-			if r.Results[i].Group == group && r.Results[i].Check == check {
-				return &r.Results[i]
-			}
-		}
-		return nil
-	}
-	capability := func(name, group, check string, passIsSupported bool) Capability {
-		res := find(group, check)
-		c := Capability{Name: name, State: "unknown"}
-		if res == nil {
-			return c
-		}
-		c.Detail = res.Detail
-		switch res.Status {
-		case StatusPass:
-			if passIsSupported {
+	out := make([]Capability, 0, len(r.CapabilityDefs))
+	for _, def := range r.CapabilityDefs {
+		c := Capability{Name: def.Name, State: "unknown"}
+		if res := r.find(def.Group, def.Check); res != nil {
+			c.Detail = res.Detail
+			switch res.Status {
+			case StatusPass:
 				c.State = "supported"
-			} else {
+			case StatusFail, StatusWarn:
 				c.State = "unsupported"
 			}
-		case StatusFail:
-			c.State = "unsupported"
-		case StatusWarn:
-			c.State = "unsupported"
-		case StatusInfo, StatusSkip:
-			c.State = "unknown"
 		}
-		return c
+		out = append(out, c)
 	}
-	return []Capability{
-		capability("UDP", groupTransports, "UDP query (A)", true),
-		capability("TCP", groupTransports, "TCP query (A)", true),
-		capability("TCP reuse", groupTransports, "TCP connection reuse (2 queries, 1 conn)", true),
-		capability("DNS-over-TLS", groupTransports, "DNS-over-TLS (853)", true),
-		capability("DoH POST", groupTransports, "DoH POST (RFC 8484)", true),
-		capability("DoH GET", groupTransports, "DoH GET (RFC 8484)", true),
-		capability("EDNS0", groupEDNS, "EDNS0 support (OPT record)", true),
-		capability("EDNS BADVERS", groupEDNS, "EDNS version negotiation (BADVERS)", true),
-		capability("NSID", groupEDNS, "NSID (server identifier)", true),
-		capability("DNS Cookies", groupEDNS, "DNS Cookies (RFC 7873)", true),
-		capability("DNSSEC signed", groupDNSSEC, "DNSKEY + RRSIG", true),
-		capability("TC + TCP fallback", groupProtocol, "UDP truncation (TC at 512B)", true),
-		capability("AXFR blocked", groupSecurity, "Zone transfer refused (AXFR/TCP)", true),
+	return out
+}
+
+// find returns the first result of a check, or nil.
+func (r *Report) find(group, check string) *Result {
+	for i := range r.Results {
+		if r.Results[i].Group == group && r.Results[i].Check == check {
+			return &r.Results[i]
+		}
 	}
+	return nil
 }
 
 // JSON renders the report as indented JSON including latency statistics.
@@ -240,7 +232,7 @@ func (r *Report) JSON() ([]byte, error) {
 	}
 	return json.MarshalIndent(jsonReport{
 		Report:       r,
-		DurationMS:   ms(r.Duration),
+		DurationMS:   Millis(r.Duration),
 		Latency:      r.Stats(),
 		Capabilities: r.Capabilities(),
 	}, "", "  ")

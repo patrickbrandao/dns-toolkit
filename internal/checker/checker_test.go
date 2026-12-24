@@ -9,6 +9,7 @@ import (
 
 	"dnscompliance/internal/dnsmsg"
 	"dnscompliance/internal/mockdns"
+	"dnscompliance/internal/report"
 )
 
 func newQueryForTest(name string) (*dnsmsg.Message, error) {
@@ -56,7 +57,7 @@ func TestRunAgainstMock(t *testing.T) {
 	rep := Run(cfg)
 	if rep.Summary.RequiredFailure != 0 {
 		for _, r := range rep.Results {
-			if r.Required && r.Status == StatusFail {
+			if r.Required && r.Status == report.StatusFail {
 				t.Errorf("required check failed: %s / %s: %s", r.Group, r.Check, r.Detail)
 			}
 		}
@@ -71,32 +72,32 @@ func TestRunAgainstMock(t *testing.T) {
 
 	want := []struct {
 		group, check string
-		status       Status
+		status       report.Status
 	}{
-		{"Transports", "UDP query (A)", StatusPass},
-		{"Transports", "TCP query (A)", StatusPass},
-		{"Transports", "Response header (QR/opcode/question/RCODE)", StatusPass},
-		{"Transports", "TCP connection reuse (2 queries, 1 conn)", StatusPass},
-		{"Transports", "DNS-over-TLS (853)", StatusPass},
-		{"Transports", "DoT ALPN \"dot\"", StatusPass},
-		{"Transports", "DoH POST (RFC 8484)", StatusPass},
-		{"Transports", "DoH GET (RFC 8484)", StatusPass},
-		{"Protocol", "UDP truncation (TC at 512B)", StatusPass},
-		{"Protocol", "ANY query (RFC 8482)", StatusPass},
-		{"EDNS0", "EDNS0 support (OPT record)", StatusPass},
-		{"EDNS0", "EDNS version negotiation (BADVERS)", StatusPass},
-		{"EDNS0", "Unknown EDNS option ignored", StatusPass},
-		{"EDNS0", "NSID (server identifier)", StatusPass},
-		{"EDNS0", "DNS Cookies (RFC 7873)", StatusPass},
-		{"Record Types", "A", StatusPass},
-		{"Record Types", "TXT", StatusPass},
-		{"Record Types", "MX", StatusPass},
-		{"Record Types", "HTTPS", StatusPass},
-		{"Negative Responses", "NXDOMAIN for nonexistent name", StatusPass},
-		{"Negative Responses", "NXDOMAIN carries SOA/NSEC", StatusPass},
-		{"Negative Responses", "NODATA response (NAPTR)", StatusPass},
-		{"Security", "Zone transfer refused (AXFR/TCP)", StatusPass},
-		{"DNSSEC", "DO bit in response OPT", StatusPass},
+		{"Transports", "UDP query (A)", report.StatusPass},
+		{"Transports", "TCP query (A)", report.StatusPass},
+		{"Transports", "Response header (QR/opcode/question/RCODE)", report.StatusPass},
+		{"Transports", "TCP connection reuse (2 queries, 1 conn)", report.StatusPass},
+		{"Transports", "DNS-over-TLS (853)", report.StatusPass},
+		{"Transports", "DoT ALPN \"dot\"", report.StatusPass},
+		{"Transports", "DoH POST (RFC 8484)", report.StatusPass},
+		{"Transports", "DoH GET (RFC 8484)", report.StatusPass},
+		{"Protocol", "UDP truncation (TC at 512B)", report.StatusPass},
+		{"Protocol", "ANY query (RFC 8482)", report.StatusPass},
+		{"EDNS0", "EDNS0 support (OPT record)", report.StatusPass},
+		{"EDNS0", "EDNS version negotiation (BADVERS)", report.StatusPass},
+		{"EDNS0", "Unknown EDNS option ignored", report.StatusPass},
+		{"EDNS0", "NSID (server identifier)", report.StatusPass},
+		{"EDNS0", "DNS Cookies (RFC 7873)", report.StatusPass},
+		{"Record Types", "A", report.StatusPass},
+		{"Record Types", "TXT", report.StatusPass},
+		{"Record Types", "MX", report.StatusPass},
+		{"Record Types", "HTTPS", report.StatusPass},
+		{"Negative Responses", "NXDOMAIN for nonexistent name", report.StatusPass},
+		{"Negative Responses", "NXDOMAIN carries SOA/NSEC", report.StatusPass},
+		{"Negative Responses", "NODATA response (NAPTR)", report.StatusPass},
+		{"Security", "Zone transfer refused (AXFR/TCP)", report.StatusPass},
+		{"DNSSEC", "DO bit in response OPT", report.StatusPass},
 	}
 	for _, w := range want {
 		res := findResult(rep, w.group, w.check)
@@ -137,7 +138,7 @@ func TestRunAgainstMock(t *testing.T) {
 	}
 }
 
-func findResult(rep *Report, group, check string) *Result {
+func findResult(rep *report.Report, group, check string) *report.Result {
 	for i := range rep.Results {
 		if rep.Results[i].Group == group && rep.Results[i].Check == check {
 			return &rep.Results[i]
