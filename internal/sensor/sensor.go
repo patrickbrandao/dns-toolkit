@@ -129,13 +129,6 @@ func (c *Config) Normalize() error {
 	return nil
 }
 
-// Normalized returns a normalized copy, leaving c as the user wrote it.
-func (c Config) Normalized() (Config, error) {
-	c.Sensors = append([]Sensor(nil), c.Sensors...)
-	err := c.Normalize()
-	return c, err
-}
-
 func (s *Sensor) normalize() error {
 	if s.Server == "" {
 		return errors.New("missing server")

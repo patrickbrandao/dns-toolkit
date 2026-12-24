@@ -8,14 +8,12 @@ first. Summary:
   `docs/ROADMAP.md`.
 - Verify with `make check` (offline); demo with `make demo` or the two-terminal
   commands in AGENTS.md.
+- **No desktop or mobile work** until the project owner asks for it and gives the
+  specifications (see `docs/ROADMAP.md`).
 - DNS wire codec: `internal/dnsmsg` (no I/O). Transports: `internal/client`.
   Checks: `internal/checker` (`Run(Config) *report.Report`, IDs in `registry.go`).
   Results: `internal/report`. UI: `internal/ui`. Mock: `internal/mockdns`.
-  Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`,
-  `internal/monitorconf` (config file).
-- Graphical apps: `apps/` is one separate module (Fyne, CGO) with
-  `dnsmonitor-desktop` and `dnsmonitor-mobile`; verify with `make apps-check`.
-  The mobile app only reads the API in `internal/monitorapi`.
+  Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`.
 - Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and
   probes must not affect the default exit code.

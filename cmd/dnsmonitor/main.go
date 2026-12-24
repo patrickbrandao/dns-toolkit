@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,17 +16,12 @@ import (
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/monitor"
-	"dnstoolkit/internal/monitorapi"
-	"dnstoolkit/internal/monitorconf"
 	"dnstoolkit/internal/notify"
 	"dnstoolkit/internal/sensor"
 	"dnstoolkit/internal/version"
 )
 
 const prog = "dnsmonitor"
-
-// tokenEnv holds the API token: a flag would show it in the process list.
-const tokenEnv = "DNSMONITOR_API_TOKEN"
 
 // closeGrace is how long pending notifications may take at exit.
 const closeGrace = 15 * time.Second
@@ -36,6 +30,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// config is the -config file: sensors, their defaults and the destinations.
+type config struct {
+	sensor.Config
+	Notify notify.Config `json:"notify"`
 }
 
 type options struct {
@@ -52,7 +52,6 @@ type options struct {
 	insecure                     bool
 	tlsServerName, dohURL        string
 	jsonl, syslogAddr, webhookTo string
-	api                          string
 }
 
 // sensorFlags describe the command-line sensor; they conflict with -config.
@@ -85,7 +84,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.jsonl, "jsonl", "", "append events to this JSON Lines file")
 	fs.StringVar(&o.syslogAddr, "syslog", "", `send events to syslog: "local", udp://host:514 or tcp://host:514`)
 	fs.StringVar(&o.webhookTo, "webhook", "", "POST events as JSON to this URL")
-	fs.StringVar(&o.api, "api", "", "serve the read-only status API on this address, such as :8053 (token in $"+tokenEnv+")")
 	fs.BoolVar(&o.version, "version", false, "print version and exit")
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, `%[1]s %[2]s — DNS server monitor
@@ -102,10 +100,9 @@ Examples:
   %[1]s -interval 10s -syslog local 1.1.1.1 example.com
   %[1]s -kind authoritative ns1.example.com example.com example.org
   %[1]s -config monitor.json -jsonl events.jsonl
-  %[3]s=... %[1]s -config monitor.json -api :8053
 
 Flags:
-`, prog, version.Version, tokenEnv)
+`, prog, version.Version)
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -130,12 +127,6 @@ Flags:
 	notifiers, err := cfg.Notify.Build()
 	if err != nil {
 		return fail(err)
-	}
-	var apiListener net.Listener
-	if cfg.API != nil && !o.once {
-		if apiListener, err = cfg.API.Open(); err != nil {
-			return fail(err)
-		}
 	}
 	// In a one-shot run stdout gets the full results, not the events.
 	if !o.once && !o.quiet {
@@ -175,42 +166,18 @@ Flags:
 		targets += len(s.Targets())
 	}
 	fmt.Fprintf(stderr, "Monitoring %d sensor(s), %d target(s); Ctrl-C to stop\n", len(cfg.Sensors), targets)
-	board := monitor.NewBoard()
-	mon.OnResult = func(r monitor.Result) {
-		board.Result(r)
-		if o.verbose && !o.quiet {
-			printResult(r)
-		}
+	if o.verbose && !o.quiet {
+		mon.OnResult = printResult
 	}
-	mon.OnEvent = func(ev monitor.Event) {
-		board.Event(ev)
-		fanout.Send(ev)
-	}
-	if apiListener != nil {
-		fmt.Fprintf(stderr, "Status API on %s\n", apiListener.Addr())
-		if cfg.API.Exposed() {
-			fmt.Fprintln(stderr, "warning: the API is plain HTTP: anyone on the network path can read the token; use tls_cert and tls_key or an HTTPS proxy")
-		}
-		served := make(chan struct{})
-		go func() {
-			defer close(served)
-			err := monitorapi.Serve(ctx, apiListener, cfg.API.Token, func() monitorapi.Status {
-				return monitorapi.Status{Version: version.Version, Sensors: board.Status(cfg.Sensors), Events: board.Events(monitorapi.MaxEvents)}
-			})
-			if err != nil { // monitoring matters more: keep going
-				fmt.Fprintln(stderr, "error: api:", err)
-			}
-		}()
-		defer func() { <-served }()
-	}
+	mon.OnEvent = fanout.Send
 	mon.Run(ctx)
 	return 0
 }
 
 // buildConfig reads the -config file or describes the command-line sensor,
 // and applies the destination flags on top.
-func buildConfig(o options, fs *flag.FlagSet) (monitorconf.Config, error) {
-	var cfg monitorconf.Config
+func buildConfig(o options, fs *flag.FlagSet) (config, error) {
+	var cfg config
 	if o.configPath != "" {
 		if fs.NArg() > 0 {
 			return cfg, fmt.Errorf("-config and a <server> argument cannot be combined")
@@ -224,9 +191,15 @@ func buildConfig(o options, fs *flag.FlagSet) (monitorconf.Config, error) {
 		if conflict != "" {
 			return cfg, fmt.Errorf("-%s describes a command-line sensor; with -config, set it in the file", conflict)
 		}
-		var err error
-		if cfg, err = monitorconf.Load(o.configPath); err != nil {
+		f, err := os.Open(o.configPath)
+		if err != nil {
 			return cfg, err
+		}
+		defer f.Close()
+		dec := json.NewDecoder(f)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&cfg); err != nil {
+			return cfg, fmt.Errorf("%s: %w", o.configPath, err)
 		}
 	} else {
 		if fs.NArg() < 2 {
@@ -257,17 +230,6 @@ func buildConfig(o options, fs *flag.FlagSet) (monitorconf.Config, error) {
 	}
 	if o.webhookTo != "" {
 		cfg.Notify.Webhook = &notify.WebhookConfig{URL: o.webhookTo}
-	}
-	if token := os.Getenv(tokenEnv); o.api != "" || (cfg.API != nil && token != "") {
-		if cfg.API == nil {
-			cfg.API = &monitorapi.Config{}
-		}
-		if o.api != "" {
-			cfg.API.Listen = o.api
-		}
-		if token != "" {
-			cfg.API.Token = token
-		}
 	}
 	return cfg, cfg.Normalize()
 }

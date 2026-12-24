@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -148,14 +147,4 @@ func (s *Syslog) format(ev monitor.Event) []byte {
 		msg = fmt.Sprintf("%d %s", len(msg), msg)
 	}
 	return []byte(msg)
-}
-
-// Facilities lists the names accepted in SyslogConfig.Facility.
-func Facilities() []string {
-	names := make([]string, 0, len(facilities))
-	for name := range facilities {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }

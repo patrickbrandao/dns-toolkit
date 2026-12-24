@@ -54,27 +54,17 @@ Run against the built-in mock (offline):
 - `internal/sensor/` — what is monitored: sensor model, defaults, validation.
 - `internal/monitor/` — `Probe`, `Monitor.RunOnce`/`Run`, failure and recovery
   events. `internal/notify/` — event delivery (stdout, JSONL, syslog, webhook).
-  Neither depends on flags or files. `Manager` applies sensor edits while
-  running, for programs where the user changes sensors.
-- `internal/monitorconf/` — the monitoring configuration file, shared by
-  `dnsmonitor` and the graphical apps.
-- `internal/monitorapi/` — read-only HTTP status API served by
-  `dnsmonitor -api`, and its client. The path is versioned: only add fields.
-- `apps/` — the graphical programs, one Go module apart so that the root module
-  stays stdlib only. They use Fyne and CGO. `make apps-check` tests both
-  without a display; `make check` does not cover them.
-  - `dnsmonitor-desktop`: `engine.go` has no interface code.
-  - `dnsmonitor-mobile`: never probes; it polls the API while in front. Run it
-    on a computer with `go run -tags mobile .` in its folder.
-  - `internal/statusui`: texts and widgets that both use.
-  - Widgets are only touched on Fyne's main goroutine (`fyne.Do`). Refresh what
-    was hidden when showing it, or it keeps the previous theme. Do not use
-    `test.LaidOutObjects` on a live window: it recreates renderers and leaves
-    labels blank.
+  Neither depends on flags or files.
 - `internal/ui/` — ANSI report renderer (respects `NO_COLOR`, TTY detection,
   `-color`/`-no-color`).
 - `internal/mockdns/` — mock zone `example.test` and UDP/TCP/DoT/DoH servers
   used by tests and demos.
+
+## Out of scope for now
+
+Do not design, write or prepare code for desktop or mobile apps. They start only
+after every Linux (Docker) and Mac (terminal) tool is finished and approved, when
+the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 
 ## Invariants and conventions
 
