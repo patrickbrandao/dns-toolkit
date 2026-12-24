@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 
 REPO=patrickbrandao/dns-toolkit
 HUB=tmsoftbrasil
-NOTES="${1:-}"
+NOTES="${1:-${NOTES:-}}"
 VERSION="$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/version/version.go)"
 TAG="v$VERSION"
 PLATFORMS="linux/amd64,linux/arm64"

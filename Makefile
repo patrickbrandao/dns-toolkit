@@ -30,8 +30,10 @@ $(IMAGES:%=docker-%): docker-%:
 	$(DOCKER) build --target $* -t $(call image,$*):$(VERSION) -t $(call image,$*):latest .
 
 # Publishes the current commit; see scripts/release.sh.
+# NOTES goes through the environment, so that it may have any text.
+release: export NOTES := $(value NOTES)
 release:
-	bash scripts/release.sh "$(NOTES)"
+	@bash scripts/release.sh
 
 test:
 	$(GO) test -count=1 ./...
