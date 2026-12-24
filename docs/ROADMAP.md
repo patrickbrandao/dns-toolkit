@@ -35,7 +35,7 @@ Regras:
 | `dnsmonitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
 | `dnsdelegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | pronto |
 | `dnscompare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | pronto, sem leitura de PCAP |
-| `dnspropagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | proposto |
+| `dnspropagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
 | `dnsbench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | proposto, a confirmar |
 
 Os nomes dos programas propostos são provisórios. "Pronto" quer dizer implementado e

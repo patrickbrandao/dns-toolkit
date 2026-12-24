@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/pool"
 )
 
 // Options selects what counts as a difference besides the RCODE and records.
@@ -77,22 +77,13 @@ func sortedKeys(m map[string]uint32) []string {
 // the same time. The result is indexed by server, then by question.
 func Collect(servers []answer.Server, questions []answer.Question, parallel int) [][]answer.Answer {
 	out := make([][]answer.Answer, len(servers))
-	slots := make(chan struct{}, parallel)
-	var wg sync.WaitGroup
-	for q := range questions {
-		for s := range servers {
-			if out[s] == nil {
-				out[s] = make([]answer.Answer, len(questions))
-			}
-			wg.Add(1)
-			slots <- struct{}{}
-			go func(s, q int) {
-				defer func() { <-slots; wg.Done() }()
-				out[s][q] = servers[s].Ask(questions[q])
-			}(s, q)
-		}
+	for s := range servers {
+		out[s] = make([]answer.Answer, len(questions))
 	}
-	wg.Wait()
+	pool.Run(len(servers)*len(questions), parallel, func(i int) {
+		s, q := i%len(servers), i/len(servers)
+		out[s][q] = servers[s].Ask(questions[q])
+	})
 	return out
 }
 

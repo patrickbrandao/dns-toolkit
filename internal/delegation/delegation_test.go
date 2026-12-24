@@ -1,7 +1,6 @@
 package delegation
 
 import (
-	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -15,30 +14,10 @@ import (
 )
 
 func labConfig(zone string) Config {
-	lab := mockdns.Lab()
 	return Config{
-		Zone:  zone,
-		Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}},
-		Exchange: func(addr netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
-			a, ok := lab[addr.String()]
-			if !ok {
-				return nil, 0, errors.New("timeout")
-			}
-			raw, _, err := client.BuildQuery(spec)
-			if err != nil {
-				return nil, 0, err
-			}
-			req, err := dnsmsg.Unpack(raw)
-			if err != nil {
-				return nil, 0, err
-			}
-			out, err := a.Handle(req).Pack()
-			if err != nil {
-				return nil, 0, err
-			}
-			m, err := dnsmsg.Unpack(out)
-			return m, time.Millisecond, err
-		},
+		Zone:     zone,
+		Roots:    []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}},
+		Exchange: mockdns.LabExchange(),
 	}
 }
 
@@ -77,7 +56,7 @@ func TestLab(t *testing.T) {
 			{"consistency.serial", "", skip, "nothing to compare"},
 		}},
 		{"dead.test", 1, []want{
-			{"ns.udp", "ns2", fail, "timeout"}, {"ns.tcp", "ns2", fail, "timeout"}, {"ns.authoritative", "ns2", skip, ""},
+			{"ns.udp", "ns2", fail, "no server"}, {"ns.tcp", "ns2", fail, "no server"}, {"ns.authoritative", "ns2", skip, ""},
 		}},
 		{"stale.test", 0, []want{{"consistency.serial", "", warn, "serial 2026010102 on ns2.stale.test"}}},
 		{"mismatch.test", 0, []want{
@@ -137,11 +116,7 @@ func TestParentServesZone(t *testing.T) {
 	}
 	cfg := labConfig("test")
 	cfg.Exchange = func(_ netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
-		raw, _, _ := client.BuildQuery(spec)
-		req, _ := dnsmsg.Unpack(raw)
-		out, _ := a.Handle(req).Pack()
-		m, err := dnsmsg.Unpack(out)
-		return m, time.Millisecond, err
+		return a.Exchange(spec)
 	}
 	r := Run(cfg)
 	for _, id := range []string{"delegation.glue", "consistency.parent-child"} {

@@ -71,6 +71,23 @@ func RootServers() []Server {
 	return out
 }
 
+// ParseRoots reads a comma-separated list of addresses to use as the root; an
+// empty list means the Internet root.
+func ParseRoots(list string) ([]Server, error) {
+	if strings.TrimSpace(list) == "" {
+		return RootServers(), nil
+	}
+	var out []Server
+	for _, s := range strings.Split(list, ",") {
+		addr, err := netip.ParseAddr(strings.TrimSpace(s))
+		if err != nil {
+			return nil, fmt.Errorf("root servers must be IP addresses: %w", err)
+		}
+		out = append(out, Server{Name: "root", Addr: addr})
+	}
+	return out, nil
+}
+
 // Referral is what one parent server says about a zone.
 type Referral struct {
 	NS   []string                // lowercase, sorted
@@ -395,4 +412,11 @@ func (w *Walker) Ask(servers []Server, spec client.QuerySpec) (*dnsmsg.Message, 
 		}
 	}
 	return nil, err
+}
+
+// Enclosing returns the closest delegated zone holding name, which need not
+// exist.
+func (w *Walker) Enclosing(name string) (*Cut, error) {
+	cut, _, err := w.walk(normalize(name))
+	return cut, err
 }

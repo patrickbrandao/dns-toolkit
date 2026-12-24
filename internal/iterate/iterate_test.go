@@ -6,39 +6,16 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
-	"dnstoolkit/internal/client"
-	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 )
 
-// labWalker walks the mock lab in memory; unknown addresses time out.
+// labWalker walks the mock lab in memory.
 func labWalker(t *testing.T) *Walker {
 	t.Helper()
-	lab := mockdns.Lab()
 	return &Walker{
-		Roots: []Server{{"lab-root", netip.MustParseAddr(mockdns.LabRoot)}},
-		Exchange: func(addr netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
-			a, ok := lab[addr.String()]
-			if !ok {
-				return nil, 0, errors.New("no server at " + addr.String())
-			}
-			raw, _, err := client.BuildQuery(spec)
-			if err != nil {
-				return nil, 0, err
-			}
-			req, err := dnsmsg.Unpack(raw)
-			if err != nil {
-				return nil, 0, err
-			}
-			out, err := a.Handle(req).Pack()
-			if err != nil {
-				return nil, 0, err
-			}
-			m, err := dnsmsg.Unpack(out)
-			return m, time.Millisecond, err
-		},
+		Roots:    []Server{{"lab-root", netip.MustParseAddr(mockdns.LabRoot)}},
+		Exchange: mockdns.LabExchange(),
 	}
 }
 
@@ -103,5 +80,17 @@ func TestUnreachableRoot(t *testing.T) {
 	var nd *NotDelegatedError
 	if _, err := w.Find("good.test"); err == nil || errors.As(err, &nd) {
 		t.Errorf("err = %v, want a failure to ask", err)
+	}
+}
+
+func TestParseRoots(t *testing.T) {
+	if r, err := ParseRoots(""); err != nil || len(r) != 13 {
+		t.Errorf("default roots: %v, %v", r, err)
+	}
+	if r, err := ParseRoots("127.0.0.1, ::1"); err != nil || len(r) != 2 {
+		t.Errorf("custom roots: %v, %v", r, err)
+	}
+	if _, err := ParseRoots("ns.example"); err == nil {
+		t.Error("host name accepted as a root address")
 	}
 }

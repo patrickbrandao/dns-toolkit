@@ -1,0 +1,252 @@
+// Command dnspropagation shows which public resolvers already have the
+// current answer for a name, and can wait until all of them do.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/iterate"
+	"dnstoolkit/internal/propagation"
+	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/ui"
+	"dnstoolkit/internal/version"
+)
+
+const prog = "dnspropagation"
+
+// minInterval keeps -wait from hammering public resolvers.
+const minInterval = 5 * time.Second
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+type listFlag []string
+
+func (l *listFlag) String() string     { return strings.Join(*l, ", ") }
+func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
+
+// run returns 0 when the propagation is complete, 1 when it is not or could
+// not be judged, and 2 on usage errors.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(prog, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var expect listFlag
+	fs.Var(&expect, "expect", "value the answer must have; repeat for several (default: ask the zone's own servers)")
+	var (
+		resolvers = fs.String("resolvers", "", "comma-separated resolvers to use instead of the built-in list")
+		file      = fs.String("resolvers-file", "", `file with one "server [name]" per line, instead of the built-in list`)
+		list      = fs.Bool("list", false, "print the built-in resolvers and exit")
+		wait      = fs.Duration("wait", 0, "keep checking until complete, for at most this long")
+		interval  = fs.Duration("interval", 30*time.Second, "time between checks with -wait")
+		timeout   = fs.Duration("timeout", 3*time.Second, "timeout per DNS query")
+		insecure  = fs.Bool("insecure", false, "skip TLS certificate verification")
+		roots     = fs.String("root", "", "comma-separated root server addresses (default: the Internet root)")
+		port      = fs.Int("port", 53, "port of the zone's own servers, for labs")
+		asJSON    = fs.Bool("json", false, "emit JSON on stdout")
+		noColor   = fs.Bool("no-color", false, "disable ANSI colours")
+		color     = fs.Bool("color", false, "force ANSI colours even when stdout is not a TTY")
+		showVer   = fs.Bool("version", false, "print version and exit")
+	)
+	fs.Usage = func() {
+		fmt.Fprintf(stderr, `%[1]s %[2]s — DNS propagation checker
+
+Usage:
+  %[1]s [flags] <name> [type]
+
+  The type is A by default. A resolver is host[:port], tcp://host, dot://host
+  or https://host/dns-query.
+
+Examples:
+  %[1]s www.example.com
+  %[1]s -expect 192.0.2.10 www.example.com A
+  %[1]s -wait 30m example.com MX
+  %[1]s -resolvers 192.0.2.1,192.0.2.2 example.com NS
+
+Flags:
+`, prog, version.Version)
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if *showVer {
+		fmt.Fprintf(stdout, "%s %s\n", prog, version.Version)
+		return 0
+	}
+	if *list {
+		for _, r := range propagation.PublicResolvers {
+			fmt.Fprintln(stdout, r)
+		}
+		return 0
+	}
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "error: "+format+"\n", a...)
+		return 2
+	}
+
+	if fs.NArg() < 1 || fs.NArg() > 2 {
+		return fail("need a name and at most one record type (see -h)")
+	}
+	questions, err := answer.ParseQuestions([]string{strings.Join(fs.Args(), " ")}, []string{"A"})
+	switch {
+	case err != nil:
+		return fail("%v", err)
+	case len(questions) != 1:
+		return fail("need exactly one name and one record type")
+	case *resolvers != "" && *file != "":
+		return fail("-resolvers and -resolvers-file cannot be combined")
+	case *timeout <= 0:
+		return fail("the timeout must be positive")
+	case *wait < 0 || *wait > 0 && *interval < minInterval:
+		return fail("-interval must be at least %s", minInterval)
+	case *port < 1 || *port > 65535:
+		return fail("invalid port %d", *port)
+	}
+	q := questions[0]
+
+	lines := propagation.PublicResolvers
+	if *resolvers != "" {
+		lines = strings.Split(*resolvers, ",")
+	} else if *file != "" {
+		data, err := os.ReadFile(*file)
+		if err != nil {
+			return fail("%v", err)
+		}
+		lines = strings.Split(string(data), "\n")
+	}
+	targets, err := propagation.ParseResolvers(lines, *timeout, *insecure)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if len(targets) == 0 {
+		return fail("no resolvers to check")
+	}
+	rootServers, err := iterate.ParseRoots(*roots)
+	if err != nil {
+		return fail("%v", err)
+	}
+
+	check := func() (propagation.Round, error) {
+		exp := propagation.Expected{Values: expect}
+		if len(expect) == 0 {
+			// A new walk each time: the delegation itself may be changing.
+			w := &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, *timeout), IPv6: iterate.HasIPv6()}
+			var err error
+			if exp, err = propagation.Authoritative(w, q); err != nil {
+				return propagation.Round{}, fmt.Errorf("cannot tell the current answer: %w (use -expect to give it)", err)
+			}
+		}
+		return propagation.Check(q, exp, targets), nil
+	}
+
+	deadline := time.Now().Add(*wait)
+	for {
+		round, err := check()
+		if err == nil && round.Complete || time.Until(deadline) < *interval {
+			if err != nil {
+				fmt.Fprintln(stderr, "error:", err)
+				return 1
+			}
+			if *asJSON {
+				printJSON(stdout, q, round)
+			} else {
+				printText(ui.New(stdout, *color, *noColor), stdout, q, round)
+			}
+			if !round.Complete {
+				return 1
+			}
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+		} else {
+			fmt.Fprintf(stderr, "%s %s; next check in %s\n", round.Time.Format(time.RFC3339), summary(round), *interval)
+		}
+		select {
+		case <-ctx.Done():
+			fmt.Fprintln(stderr, "interrupted")
+			return 1
+		case <-time.After(*interval):
+		}
+	}
+}
+
+func summary(r propagation.Round) string {
+	c := r.Counts
+	s := fmt.Sprintf("%d of %d resolver(s) have the current answer", c.Current, c.Current+c.Outdated+c.Failing)
+	if c.Unavailable > 0 {
+		s += fmt.Sprintf("; %d gave no answer", c.Unavailable)
+	}
+	if len(r.Expected.Sets) > 1 {
+		s += "; the zone's own servers disagree"
+	}
+	return s
+}
+
+func printJSON(w io.Writer, q answer.Question, r propagation.Round) {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(struct {
+		Tool string `json:"tool_version"`
+		answer.Question
+		propagation.Round
+	}{version.Version, q, r})
+}
+
+func printText(p *ui.Printer, w io.Writer, q answer.Question, r propagation.Round) {
+	fmt.Fprintf(w, "%s\n", q)
+	if r.Expected.Values != nil {
+		fmt.Fprintf(w, "Expected: %s\n", strings.Join(r.Expected.Values, ", "))
+	}
+	for _, s := range r.Expected.Sets {
+		fmt.Fprintf(w, "Zone's servers: %s  %s\n", s, p.Dim(fmt.Sprintf("(%d server(s))", len(s.Servers))))
+		if len(r.Expected.Sets) > 1 {
+			fmt.Fprintln(w, "    "+p.Dim(strings.Join(s.Servers, ", ")))
+		}
+	}
+	for _, u := range r.Expected.Unanswered {
+		fmt.Fprintln(w, p.Mark(report.StatusWarn, "zone's server "+u))
+	}
+	fmt.Fprintln(w)
+	marks := map[propagation.State]report.Status{
+		propagation.Current: report.StatusPass, propagation.Outdated: report.StatusFail,
+		propagation.Failing: report.StatusFail, propagation.Unavailable: report.StatusSkip,
+	}
+	for _, s := range r.Statuses {
+		detail := strings.Join(s.Answer, ", ")
+		switch {
+		case s.Error != "":
+			detail = s.Error
+		case detail == "" && s.Rcode == "NOERROR":
+			detail = "no record of this type"
+		case detail == "":
+			detail = s.Rcode
+		}
+		if s.State == propagation.Outdated && s.TTL > 0 {
+			detail += fmt.Sprintf("  (expires within %s)", time.Duration(s.TTL)*time.Second)
+		}
+		fmt.Fprintf(w, "%s %s %s\n", p.Mark(marks[s.State], fmt.Sprintf("%-11s", s.State)),
+			p.Dim(fmt.Sprintf("%-16s %-28s", s.Resolver, s.Name)), detail)
+	}
+	status := report.StatusFail
+	if r.Complete {
+		status = report.StatusPass
+	}
+	fmt.Fprintln(w, "\n"+p.Mark(status, summary(r)))
+}

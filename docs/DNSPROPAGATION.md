@@ -1,0 +1,64 @@
+# dnspropagation
+
+Mostra quais resolvedores públicos já têm a resposta atual de um nome e, se pedido, espera
+até todos terem.
+
+## Uso
+
+```bash
+dnspropagation www.example.com                      # tipo A
+dnspropagation example.com MX
+dnspropagation -expect 192.0.2.10 www.example.com   # valor esperado
+dnspropagation -wait 30m example.com NS             # espera; sai com 0 ao completar
+docker run --rm dns-toolkit/dnspropagation www.example.com
+```
+
+## Como a resposta atual é definida
+
+- **Por padrão**, perguntando a todos os servidores autoritativos da zona, encontrados a
+  partir da raiz. Funciona também para nomes removidos: a resposta atual passa a ser
+  NXDOMAIN. Se o nome é um CNAME, é o CNAME que se compara, não o endereço final.
+- **Com `-expect`**, a resposta precisa conter todos os valores informados (repita a flag
+  para mais de um).
+
+## Estados
+
+| Estado | Significado |
+|---|---|
+| `current` | Tem a resposta atual |
+| `outdated` | Tem outra resposta; o tempo mostrado é o que resta no cache dele |
+| `failing` | Respondeu SERVFAIL ou outro erro: não consegue resolver o nome |
+| `unavailable` | Não respondeu ou recusou a consulta; não conta contra nem a favor |
+
+A propagação está completa quando todos os que responderam estão em `current` e os
+servidores da zona concordam entre si.
+
+Códigos de saída: `0` = completa; `1` = incompleta, ou não foi possível saber; `2` = erro
+de uso.
+
+## Flags
+
+| Flag | Padrão | Descrição |
+|---|---|---|
+| `-expect` | servidores da zona | Valor esperado; pode repetir |
+| `-resolvers` | lista embutida | Resolvedores separados por vírgula |
+| `-resolvers-file` | — | Arquivo com um `servidor [nome]` por linha |
+| `-list` | — | Mostra a lista embutida |
+| `-wait` | `0` | Repete até completar, no máximo por este tempo |
+| `-interval` | `30s` | Intervalo com `-wait`; mínimo de 5 s |
+| `-timeout` | `3s` | Limite por consulta; por UDP há uma segunda tentativa |
+| `-insecure` | `false` | Não valida certificados de DoT e DoH |
+| `-root`, `-port` | Internet | Outra raiz e porta dos servidores da zona (laboratório) |
+| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dnscompliance` |
+
+Um resolvedor é `host[:porta]`, `tcp://host`, `dot://host` ou `https://host/dns-query`.
+
+## Limites
+
+- Quase todos os resolvedores da lista são anycast: quem responde é o ponto mais próximo
+  de você. O resultado mostra operadores diferentes, não lugares diferentes do mundo.
+- Nomes servidos por CDN ou com balanceamento podem dar respostas diferentes a cada
+  consulta e aparecer como `outdated`. Nesses casos, use `-expect`.
+- Uma resposta negativa (NXDOMAIN) em cache aparece como `outdated` sem o tempo restante.
+- Sua rede pode interceptar a porta 53 e responder no lugar dos resolvedores. Se
+  desconfiar, compare com `-resolvers https://dns.google/dns-query`.

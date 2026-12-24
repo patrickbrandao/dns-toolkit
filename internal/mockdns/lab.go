@@ -5,10 +5,12 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 )
 
@@ -128,6 +130,37 @@ func Lab() map[string]*Authority {
 	}
 	out[ns3].RA = true
 	return out
+}
+
+// LabExchange answers queries from the lab in memory, for tests on systems
+// without the addresses StartLab needs. Other addresses give an error.
+func LabExchange() func(netip.Addr, string, client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+	lab := Lab()
+	return func(addr netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		a, ok := lab[addr.String()]
+		if !ok {
+			return nil, 0, fmt.Errorf("no server at %s", addr)
+		}
+		return a.Exchange(spec)
+	}
+}
+
+// Exchange answers spec in memory, through the wire format.
+func (a *Authority) Exchange(spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+	raw, _, err := client.BuildQuery(spec)
+	if err != nil {
+		return nil, 0, err
+	}
+	req, err := dnsmsg.Unpack(raw)
+	if err != nil {
+		return nil, 0, err
+	}
+	out, err := a.Handle(req).Pack()
+	if err != nil {
+		return nil, 0, err
+	}
+	m, err := dnsmsg.Unpack(out)
+	return m, time.Millisecond, err
 }
 
 // StartLab serves the lab over UDP and TCP on port, one listener per address.

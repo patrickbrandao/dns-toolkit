@@ -60,6 +60,8 @@ Run against the built-in mock (offline):
   `checks.go`.
 - `internal/answer/` — asks a server and normalizes the response so that it can
   be compared. `internal/compare/` — differences and snapshots of `dnscompare`.
+- `internal/propagation/` — the current answer of a name and the state of each
+  resolver, for `dnspropagation`. `internal/pool/` — bounded concurrency.
 - `internal/ui/` — ANSI report renderer (respects `NO_COLOR`, TTY detection,
   `-color`/`-no-color`).
 - `internal/mockdns/` — mock zone `example.test` and UDP/TCP/DoT/DoH servers

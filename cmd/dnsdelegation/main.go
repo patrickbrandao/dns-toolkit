@@ -6,9 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
-	"strings"
 	"time"
 
 	"dnstoolkit/internal/delegation"
@@ -85,26 +83,19 @@ Flags:
 	if *timeout <= 0 {
 		return fail("the timeout must be positive")
 	}
-	cfg := delegation.Config{
-		Zone: zone, Roots: iterate.RootServers(),
-		Exchange: iterate.NetExchanger(*port, *timeout),
-		IPv6:     !*noIPv6 && iterate.HasIPv6(),
-	}
-	if *roots != "" {
-		cfg.Roots = nil
-		for _, s := range strings.Split(*roots, ",") {
-			addr, err := netip.ParseAddr(strings.TrimSpace(s))
-			if err != nil {
-				return fail("-root needs IP addresses: %v", err)
-			}
-			cfg.Roots = append(cfg.Roots, iterate.Server{Name: "root", Addr: addr})
-		}
+	rootServers, err := iterate.ParseRoots(*roots)
+	if err != nil {
+		return fail("%v", err)
 	}
 
 	if !*asJSON {
 		fmt.Fprintf(stderr, "Following the delegation of %s from the root...\n", dnsmsg.Fqdn(zone))
 	}
-	r := delegation.Run(cfg)
+	r := delegation.Run(delegation.Config{
+		Zone: zone, Roots: rootServers,
+		Exchange: iterate.NetExchanger(*port, *timeout),
+		IPv6:     !*noIPv6 && iterate.HasIPv6(),
+	})
 	if *asJSON {
 		data, err := r.JSON()
 		if err != nil {

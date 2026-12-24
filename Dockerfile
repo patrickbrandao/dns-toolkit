@@ -41,6 +41,10 @@ COPY --from=build /out/dnsmonitor /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/dnsmonitor"]
 CMD ["-config", "/etc/dnsmonitor.json"]
 
+FROM base AS dnspropagation
+COPY --from=build /out/dnspropagation /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dnspropagation"]
+
 # All programs, with a shell to call them by name.
 FROM alpine:3 AS bundle
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

@@ -9,6 +9,7 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | `dnscompare` | Mostra diferenças entre servidores, ou antes e depois de uma mudança ([documentação](docs/DNSCOMPARE.md)) |
 | `dnsdelegation` | Verifica a delegação de uma zona: pai, glue, servidores, consistência e DS ([documentação](docs/DNSDELEGATION.md)) |
 | `dnsmonitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNSMONITOR.md)) |
+| `dnspropagation` | Mostra quais resolvedores públicos já têm a resposta atual ([documentação](docs/DNSPROPAGATION.md)) |
 | `dnsmock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
 
 O que vem a seguir está em [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -172,6 +173,7 @@ cmd/dnscompliance/   testador de conformidade
 cmd/dnscompare/      comparador de respostas
 cmd/dnsdelegation/   verificador de delegação
 cmd/dnsmonitor/      monitor de servidores
+cmd/dnspropagation/  verificador de propagação
 cmd/dnsmock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
 internal/dnsmsg/     codec DNS (wire format) sem dependências
 internal/client/     trocas DNS por UDP, TCP, DoT e DoH
@@ -181,6 +183,8 @@ internal/iterate/    percurso das delegações a partir da raiz
 internal/delegation/ verificações de delegação
 internal/answer/     respostas em forma comparável
 internal/compare/    diferenças e arquivos de referência
+internal/propagation/  resposta atual e estado de cada resolvedor
+internal/pool/       concorrência limitada
 internal/sensor/     cadastro e validação de sensores
 internal/monitor/    sondagem e mudança de estado
 internal/notify/     stdout, JSON Lines, syslog e webhook

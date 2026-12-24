@@ -9,12 +9,12 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
+	"dnstoolkit/internal/pool"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/version"
 )
@@ -125,7 +125,7 @@ func (c *run) checkParents() []iterate.Server {
 	}
 	refs := make([]*iterate.Referral, len(parents))
 	errs := make([]error, len(parents))
-	parallel(len(parents), func(i int) {
+	pool.Run(len(parents), maxParallel, func(i int) {
 		refs[i], _, errs[i] = c.w.AskReferral(parents[i], c.cut.Parent.Zone, c.zone)
 	})
 	want := strings.Join(c.cut.NS, ", ")
@@ -296,7 +296,7 @@ func (c *run) probeAll(hosts map[string]host) {
 			}
 		}
 	}
-	parallel(len(batch), func(i int) { c.probe(batch[i]) })
+	pool.Run(len(batch), maxParallel, func(i int) { c.probe(batch[i]) })
 	c.probes = append(c.probes, batch...)
 }
 
@@ -551,7 +551,7 @@ func (c *run) checkSignatures(ok []*probe) {
 	now := time.Now()
 	problems := make([]string, len(ok))
 	until := make([]time.Time, len(ok))
-	parallel(len(ok), func(i int) {
+	pool.Run(len(ok), maxParallel, func(i int) {
 		m, err := c.w.Ask([]iterate.Server{ok[i].Server}, client.QuerySpec{Name: c.zone, Type: dnsmsg.TypeSOA, EDNS: true, DO: true})
 		if err != nil {
 			problems[i] = err.Error()
@@ -599,21 +599,6 @@ func records(m *dnsmsg.Message, typ uint16) []dnsmsg.RR {
 		}
 	}
 	return out
-}
-
-// parallel runs f(0..n-1) with at most maxParallel at the same time.
-func parallel(n int, f func(int)) {
-	slots := make(chan struct{}, maxParallel)
-	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		slots <- struct{}{}
-		go func(i int) {
-			defer func() { <-slots; wg.Done() }()
-			f(i)
-		}(i)
-	}
-	wg.Wait()
 }
 
 func addrList(addrs []netip.Addr) string {
