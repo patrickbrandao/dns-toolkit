@@ -6,7 +6,8 @@ Um conjunto de programas para testar e monitorar servidores DNS, recursivos e
 autoritativos:
 
 - comandos separados por finalidade, cada um produzido individualmente;
-- novos comandos a partir do relatório [DNS-TOOLS-RESEARCH.md](../DNS-TOOLS-RESEARCH.md);
+- novos comandos a partir do relatório de pesquisa `tmp/DNS-TOOLS-RESEARCH.md`, que é local e não
+  é publicado (as seções citadas abaixo, como §4.1, são dele);
 - monitoramento em execução única ou contínua, com falhas em stdout, syslog,
   JSON Lines e webhook;
 - uma imagem Docker por ferramenta e uma imagem bundle com todas;

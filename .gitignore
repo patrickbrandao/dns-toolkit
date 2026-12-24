@@ -3,6 +3,9 @@
 *.test
 *.prof
 /dist/
+# Reports and task notes of the project owner: local only.
+/tmp/
+/tasks/
 .idea/
 .vscode/
 .DS_Store

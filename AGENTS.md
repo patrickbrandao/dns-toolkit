@@ -91,7 +91,8 @@ For each finished change:
 
 `scripts/release.sh` needs `gh` and `docker` signed in on this computer; no secret is kept
 in GitHub. Everything published is public: never commit credentials, personal data or a
-file the owner left out of git.
+file the owner left out of git. `tmp/` (reports) and `tasks/` are local only: read them
+when useful, never add them to git.
 
 ## Out of scope for now
 

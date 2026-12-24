@@ -2,4 +2,4 @@
 package version
 
 // Version is stamped into reports and printed by -version.
-const Version = "1.3.1"
+const Version = "1.3.2"
