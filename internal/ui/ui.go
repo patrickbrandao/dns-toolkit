@@ -1,0 +1,213 @@
+// Package ui renders the compliance report with ANSI colours.
+package ui
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"dnscompliance/internal/checker"
+)
+
+// ANSI SGR codes.
+const (
+	Reset   = "\033[0m"
+	Bold    = "\033[1m"
+	Dim     = "\033[2m"
+	Red     = "\033[31m"
+	Green   = "\033[32m"
+	Yellow  = "\033[33m"
+	Blue    = "\033[34m"
+	Magenta = "\033[35m"
+	Cyan    = "\033[36m"
+	White   = "\033[37m"
+	Gray    = "\033[90m"
+)
+
+// Printer writes the human-readable report.
+type Printer struct {
+	Out   io.Writer
+	Color bool
+}
+
+// New builds a Printer. forceColor overrides terminal detection, noColor
+// disables colour unconditionally.
+func New(out io.Writer, forceColor, noColor bool) *Printer {
+	p := &Printer{Out: out}
+	p.Color = forceColor || autoColor(out)
+	if noColor || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
+		p.Color = false
+	}
+	return p
+}
+
+func autoColor(out io.Writer) bool {
+	f, ok := out.(*os.File)
+	if !ok {
+		return false
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return st.Mode()&os.ModeCharDevice != 0
+}
+
+func (p *Printer) paint(code, s string) string {
+	if !p.Color || code == "" {
+		return s
+	}
+	return code + s + Reset
+}
+
+func (p *Printer) bold(s string) string   { return p.paint(Bold, s) }
+func (p *Printer) dim(s string) string    { return p.paint(Dim, s) }
+func (p *Printer) cyan(s string) string   { return p.paint(Cyan, s) }
+func (p *Printer) green(s string) string  { return p.paint(Green, s) }
+func (p *Printer) red(s string) string    { return p.paint(Red, s) }
+func (p *Printer) yellow(s string) string { return p.paint(Yellow, s) }
+func (p *Printer) gray(s string) string   { return p.paint(Gray, s) }
+
+func (p *Printer) statusStyle(s checker.Status) (string, string, string) {
+	switch s {
+	case checker.StatusPass:
+		return Green, "✓", "PASS"
+	case checker.StatusFail:
+		return Red, "✗", "FAIL"
+	case checker.StatusWarn:
+		return Yellow, "!", "WARN"
+	case checker.StatusInfo:
+		return Cyan, "i", "INFO"
+	default:
+		return Gray, "-", "SKIP"
+	}
+}
+
+func fmtMS(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	if d < time.Millisecond {
+		return fmt.Sprintf("%.2f ms", float64(d.Microseconds())/1000)
+	}
+	return fmt.Sprintf("%.2f ms", float64(d.Microseconds())/1000)
+}
+
+// PrintReport renders the whole report.
+func (p *Printer) PrintReport(r *checker.Report) {
+	w := p.Out
+	line := strings.Repeat("━", 78)
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, p.cyan(line))
+	fmt.Fprintln(w, p.bold(p.cyan("  DNS COMPLIANCE REPORT"))+"  "+p.dim("RFC 1035 · 6891 · 7766 · 7858 · 8484"))
+	fmt.Fprintln(w, p.cyan(line))
+	fmt.Fprintf(w, "  %s %s\n", p.dim("Server:  "), p.bold(r.Server))
+	fmt.Fprintf(w, "  %s %s\n", p.dim("Names:   "), strings.Join(r.Names, ", "))
+	fmt.Fprintf(w, "  %s %s\n", p.dim("Started: "), r.StartedAt.Format(time.RFC3339))
+	fmt.Fprintf(w, "  %s %.2fs  %s %s\n", p.dim("Duration:"), float64(r.Duration.Microseconds())/1e6,
+		p.dim("Mode:"), r.Mode)
+	fmt.Fprintln(w)
+
+	group := ""
+	for _, res := range r.Results {
+		if res.Group != group {
+			group = res.Group
+			fmt.Fprintln(w, p.bold("  "+strings.ToUpper(group)))
+		}
+		code, icon, label := p.statusStyle(res.Status)
+		iconStr := p.paint(code, icon)
+		labelStr := p.paint(code, fmt.Sprintf("%-4s", label))
+		name := res.Check
+		if res.Name != "" {
+			name = res.Check + " " + p.gray("["+res.Name+"]")
+		}
+		lat := ""
+		if res.HasTime {
+			lat = p.dim(fmtMS(res.Latency))
+		}
+		pad := 54 - len(res.Check) - len(res.Name)
+		if pad < 1 {
+			pad = 1
+		}
+		fmt.Fprintf(w, "  %s %s %s%s  %s\n", iconStr, labelStr, name, strings.Repeat(" ", pad), lat)
+		if res.Detail != "" {
+			fmt.Fprintf(w, "        %s %s\n", p.gray("└"), p.dim(res.Detail))
+		}
+		if res.RFC != "" {
+			fmt.Fprintf(w, "        %s %s\n", p.gray("§"), p.gray(res.RFC))
+		}
+	}
+	p.printStats(r)
+	p.printCapabilities(r)
+	p.printSummary(r)
+}
+
+func (p *Printer) printCapabilities(r *checker.Report) {
+	caps := r.Capabilities()
+	if len(caps) == 0 {
+		return
+	}
+	fmt.Fprintln(p.Out)
+	fmt.Fprintln(p.Out, p.bold("  CAPABILITIES"))
+	for _, c := range caps {
+		var icon, state string
+		switch c.State {
+		case "supported":
+			icon, state = p.green("✓"), p.green(fmt.Sprintf("%-11s", "supported"))
+		case "unsupported":
+			icon, state = p.red("✗"), p.red(fmt.Sprintf("%-11s", "unsupported"))
+		default:
+			icon, state = p.yellow("?"), p.yellow(fmt.Sprintf("%-11s", "unknown"))
+		}
+		detail := c.Detail
+		if len(detail) > 72 {
+			detail = detail[:69] + "..."
+		}
+		fmt.Fprintf(p.Out, "  %s %-18s %s %s\n", icon, c.Name, state, p.dim(detail))
+	}
+}
+
+func (p *Printer) printStats(r *checker.Report) {
+	stats := r.Stats()
+	if len(stats) == 0 {
+		return
+	}
+	fmt.Fprintln(p.Out)
+	fmt.Fprintln(p.Out, p.bold("  LATENCY"))
+	fmt.Fprintf(p.Out, "  %-10s %8s %8s %8s %8s %8s\n",
+		p.dim("transport"), p.dim("min"), p.dim("avg"), p.dim("p50"), p.dim("p95"), p.dim("max"))
+	for _, s := range stats {
+		fmt.Fprintf(p.Out, "  %-10s %8s %8s %8s %8s %8s\n",
+			p.cyan(s.Transport),
+			fmt.Sprintf("%.2f", s.MinMS), fmt.Sprintf("%.2f", s.AvgMS),
+			fmt.Sprintf("%.2f", s.P50MS), fmt.Sprintf("%.2f", s.P95MS),
+			fmt.Sprintf("%.2f", s.MaxMS))
+	}
+	fmt.Fprintf(p.Out, "  %s\n", p.dim("values in milliseconds"))
+}
+
+func (p *Printer) printSummary(r *checker.Report) {
+	s := r.Summary
+	fmt.Fprintln(p.Out)
+	fmt.Fprintln(p.Out, p.cyan(strings.Repeat("━", 78)))
+	parts := []string{
+		p.green(fmt.Sprintf("✓ %d passed", s.Pass)),
+		p.red(fmt.Sprintf("✗ %d failed", s.Fail)),
+		p.yellow(fmt.Sprintf("! %d warnings", s.Warn)),
+		p.cyan(fmt.Sprintf("i %d info", s.Info)),
+		p.gray(fmt.Sprintf("- %d skipped", s.Skip)),
+	}
+	fmt.Fprintln(p.Out, "  "+strings.Join(parts, "   "))
+	switch {
+	case s.RequiredFailure > 0:
+		fmt.Fprintln(p.Out, "  "+p.red(p.bold(fmt.Sprintf("RESULT: NON-COMPLIANT — %d mandatory check(s) failed", s.RequiredFailure))))
+	case s.Fail > 0:
+		fmt.Fprintln(p.Out, "  "+p.yellow(p.bold(fmt.Sprintf("RESULT: COMPLIANT (core) — %d optional check(s) unsupported", s.OptionalFailure))))
+	default:
+		fmt.Fprintln(p.Out, "  "+p.green(p.bold("RESULT: COMPLIANT — all checks passed")))
+	}
+	fmt.Fprintln(p.Out, p.cyan(strings.Repeat("━", 78)))
+	fmt.Fprintln(p.Out)
+}

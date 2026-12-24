@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        go: ["1.22.x", "1.23.x"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test -count=1 ./...
+      - name: build
+        run: make build
+      - name: smoke test against mock
+        run: |
+          ./bin/dnsmock -port 5533 -tls-port 8853 -doh-port 8443 &
+          sleep 1
+          ./bin/dnscompliance -insecure -no-color -port 5533 -tls-port 8853 \
+            -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test

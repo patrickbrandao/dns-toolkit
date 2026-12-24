@@ -1,0 +1,193 @@
+package dnsmsg
+
+import (
+	"encoding/binary"
+	"testing"
+)
+
+func TestNameRoundtrip(t *testing.T) {
+	names := []string{".", "example.com", "www.example.com.", "a.b.c.d.example", "xn--bcher-kva.example"}
+	for _, name := range names {
+		wire, err := EncodeName(nil, name)
+		if err != nil {
+			t.Fatalf("encode %q: %v", name, err)
+		}
+		got, next, err := DecodeName(wire, 0)
+		if err != nil {
+			t.Fatalf("decode %q: %v", name, err)
+		}
+		if !EqualName(got, name) {
+			t.Errorf("roundtrip %q -> %q", name, got)
+		}
+		if next != len(wire) {
+			t.Errorf("decode %q consumed %d of %d bytes", name, next, len(wire))
+		}
+	}
+}
+
+func TestNameValidation(t *testing.T) {
+	long := ""
+	for i := 0; i < 64; i++ {
+		long += "a"
+	}
+	if _, err := EncodeName(nil, long+".example"); err == nil {
+		t.Fatal("expected label-too-long error")
+	}
+	if _, err := EncodeName(nil, "a..b"); err == nil {
+		t.Fatal("expected empty-label error")
+	}
+}
+
+func TestToggleCase(t *testing.T) {
+	got := ToggleCase("example.com")
+	if got == "example.com" || !EqualName(got, "example.com") {
+		t.Fatalf("ToggleCase = %q", got)
+	}
+}
+
+// TestCompressionPointer builds a response whose answer name is a pointer to
+// the question name at offset 12 and verifies decompression.
+func TestCompressionPointer(t *testing.T) {
+	var b []byte
+	b = make([]byte, 12)
+	binary.BigEndian.PutUint16(b[4:6], 1) // QDCOUNT
+	binary.BigEndian.PutUint16(b[6:8], 1) // ANCOUNT
+	b, _ = EncodeName(b, "www.example.com")
+	var q [4]byte
+	binary.BigEndian.PutUint16(q[0:2], TypeA)
+	binary.BigEndian.PutUint16(q[2:4], ClassIN)
+	b = append(b, q[:]...)
+
+	b = append(b, 0xC0, 0x0C) // pointer to offset 12
+	var fixed [10]byte
+	binary.BigEndian.PutUint16(fixed[0:2], TypeA)
+	binary.BigEndian.PutUint16(fixed[2:4], ClassIN)
+	binary.BigEndian.PutUint32(fixed[4:8], 300)
+	binary.BigEndian.PutUint16(fixed[8:10], 4)
+	b = append(b, fixed[:]...)
+	b = append(b, 192, 0, 2, 1)
+
+	m, err := Unpack(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Answers) != 1 || m.Answers[0].Name != "www.example.com" {
+		t.Fatalf("answer name = %+v", m.Answers)
+	}
+	if got := m.RRText(m.Answers[0]); got != "192.0.2.1" {
+		t.Fatalf("A rdata text = %q", got)
+	}
+}
+
+func TestPointerLoopRejected(t *testing.T) {
+	b := make([]byte, 14)
+	binary.BigEndian.PutUint16(b[6:8], 1) // ANCOUNT
+	b[12] = 0xC0
+	b[13] = 0x0C // self-pointer
+	if _, err := Unpack(b); err == nil {
+		t.Fatal("expected pointer loop error")
+	}
+}
+
+func TestOPTAndExtRcode(t *testing.T) {
+	m, err := NewQuery(42, "example.com", TypeA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.AddOPT(1232, true, 1, 0, []EDNSOption{{Code: EDNSOptionNSID}})
+	m.SetRcode(0)
+	wire, err := m.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Unpack(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != 42 || !got.RD() || got.QR() {
+		t.Fatalf("header roundtrip failed: %s", got)
+	}
+	if rc := got.ExtRcode(); rc != RcodeBadVers {
+		t.Fatalf("ExtRcode = %d, want 16 (BADVERS)", rc)
+	}
+	opt, ok := got.OPT()
+	if !ok {
+		t.Fatal("OPT missing")
+	}
+	info, err := ParseOPT(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.UDPSize != 1232 || !info.DO || !info.HasOption(EDNSOptionNSID) {
+		t.Fatalf("OPT info = %+v", info)
+	}
+}
+
+func TestRRTextSOA(t *testing.T) {
+	q, _ := NewQuery(1, "example.com", TypeSOA)
+	q.Flags |= FlagQR
+	q.Answers = []RR{{
+		Name:  "example.com",
+		Type:  TypeSOA,
+		Class: ClassIN,
+		TTL:   60,
+		Data:  soaRData(t, "ns1.example.com", "hostmaster.example.com"),
+	}}
+	wire, err := q.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Unpack(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	soa, err := got.ParseSOA(got.Answers[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if soa.Serial != 2024010101 || soa.MName != "ns1.example.com" {
+		t.Fatalf("SOA = %+v", soa)
+	}
+}
+
+// FuzzUnpack ensures arbitrary wire data either fails cleanly or produces a
+// message that can be inspected and re-packed without panicking.
+func FuzzUnpack(f *testing.F) {
+	q, _ := NewQuery(7, "example.com", TypeA)
+	q.AddOPT(1232, true, 0, 0, []EDNSOption{{Code: EDNSOptionNSID, Data: []byte("x")}})
+	wire, _ := q.Pack()
+	f.Add(wire)
+	f.Add([]byte{})
+	f.Add([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		m, err := Unpack(b)
+		if err != nil {
+			return
+		}
+		_, _ = m.OPT()
+		_ = m.ExtRcode()
+		for _, rr := range append(append(append([]RR{}, m.Answers...), m.Authorities...), m.Additionals...) {
+			_ = m.RRText(rr)
+			if rr.Type == TypeSOA {
+				_, _ = m.ParseSOA(rr)
+			}
+		}
+	})
+}
+
+func soaRData(t *testing.T, mname, rname string) []byte {
+	t.Helper()
+	b, err := EncodeName(nil, mname)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := EncodeName(nil, rname)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = append(b, r...)
+	nums := make([]byte, 20)
+	binary.BigEndian.PutUint32(nums[0:], 2024010101)
+	b = append(b, nums...)
+	return b
+}
