@@ -10,7 +10,7 @@ nenhum resolvedor.
 dnsdelegation example.com
 dnsdelegation -strict example.com            # avisos também saem com 1
 dnsdelegation -json example.com > delegacao.json
-docker run --rm dns-toolkit/dnsdelegation example.com
+docker run --rm tmsoftbrasil/dnsdelegation example.com
 ```
 
 | Flag | Padrão | Descrição |
@@ -65,7 +65,7 @@ foi possível consultar o pai; `2` = erro de uso.
 endereços 127.x, que só o Linux tem prontos; no Mac, use o bundle:
 
 ```bash
-docker run --rm dns-toolkit/bundle sh -c \
+docker run --rm tmsoftbrasil/dns-toolkit sh -c \
   'dnsmock -lab >/dev/null & sleep 1; dnsdelegation -root 127.0.0.1 -port 5533 lame.test'
 ```
 

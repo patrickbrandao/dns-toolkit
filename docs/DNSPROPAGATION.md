@@ -10,7 +10,7 @@ dnspropagation www.example.com                      # tipo A
 dnspropagation example.com MX
 dnspropagation -expect 192.0.2.10 www.example.com   # valor esperado
 dnspropagation -wait 30m example.com NS             # espera; sai com 0 ao completar
-docker run --rm dns-toolkit/dnspropagation www.example.com
+docker run --rm tmsoftbrasil/dnspropagation www.example.com
 ```
 
 ## Como a resposta atual é definida

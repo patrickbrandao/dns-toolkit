@@ -182,8 +182,12 @@ func stopServers() {
 
 // dig runs BIND's dig in the "a" container.
 func dig(ctx context.Context, args ...string) (string, error) {
-	return docker(ctx, append([]string{"exec", network + "-a", "dig"}, args...)...)
+	out, err := docker(ctx, append([]string{"exec", network + "-a", "dig"}, args...)...)
+	// When dig repeats a lost query it says so even with +short.
+	return digRetry.ReplaceAllString(out, ""), err
 }
+
+var digRetry = regexp.MustCompile(`(?m)^;; communications error to .*: timed out\n`)
 
 // update changes the address of name.change.test, on b.
 func update(ctx context.Context, name, addr string) error {

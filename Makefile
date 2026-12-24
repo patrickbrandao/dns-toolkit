@@ -1,14 +1,14 @@
 GO           ?= go
 BIN          ?= bin
 DOCKER       ?= docker
-IMAGE_PREFIX ?= dns-toolkit
+IMAGE_PREFIX ?= tmsoftbrasil
 VERSION      ?= $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/version/version.go)
 
 # Every directory in cmd/ is one independent program.
 PROGRAMS := $(notdir $(wildcard cmd/*))
 IMAGES   := $(PROGRAMS) bundle
 
-.PHONY: all build $(PROGRAMS) test vet fmt check homologation demo mock run clean docker $(IMAGES:%=docker-%)
+.PHONY: all build $(PROGRAMS) test vet fmt check homologation demo mock run clean release docker $(IMAGES:%=docker-%)
 
 all: build
 
@@ -23,8 +23,15 @@ $(PROGRAMS):
 # One image per program plus the bundle; "make docker-dnsmock" builds just one.
 docker: $(IMAGES:%=docker-%)
 
+# The bundle image is called dns-toolkit.
+image = $(IMAGE_PREFIX)/$(if $(filter bundle,$1),dns-toolkit,$1)
+
 $(IMAGES:%=docker-%): docker-%:
-	$(DOCKER) build --target $* -t $(IMAGE_PREFIX)/$*:$(VERSION) -t $(IMAGE_PREFIX)/$*:latest .
+	$(DOCKER) build --target $* -t $(call image,$*):$(VERSION) -t $(call image,$*):latest .
+
+# Publishes the current commit; see scripts/release.sh.
+release:
+	bash scripts/release.sh "$(NOTES)"
 
 test:
 	$(GO) test -count=1 ./...

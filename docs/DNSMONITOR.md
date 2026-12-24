@@ -94,9 +94,9 @@ precisa poder ler esse arquivo:
 
 ```bash
 docker run -d --name dnsmonitor --restart unless-stopped \
-  -v "$PWD/monitor.json:/etc/dnsmonitor.json:ro" dns-toolkit/dnsmonitor
+  -v "$PWD/monitor.json:/etc/dnsmonitor.json:ro" tmsoftbrasil/dnsmonitor
 
-docker run --rm dns-toolkit/dnsmonitor -once 1.1.1.1 example.com
+docker run --rm tmsoftbrasil/dnsmonitor -once 1.1.1.1 example.com
 ```
 
 Dentro de um contêiner não há soquete de syslog local; use um endereço remoto.

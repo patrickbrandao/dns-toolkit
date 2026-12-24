@@ -68,6 +68,6 @@ Para gravar ou ler arquivos, monte uma pasta. A imagem roda com o usuário 65532
 para poder gravar:
 
 ```bash
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" dns-toolkit/dnscompare \
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" tmsoftbrasil/dnscompare \
   -servers 192.0.2.53 -save /data/antes.json example.com
 ```

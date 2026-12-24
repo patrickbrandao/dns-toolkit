@@ -76,6 +76,23 @@ Run against the built-in mock (offline):
   is a tree of correct and broken delegations. Tests use it in memory, because
   macOS lacks the loopback addresses it needs; `dnsmock -lab` serves it on Linux.
 
+## Publishing: every change goes out at once
+
+The project owner requires every local change to be published immediately: pushed to
+`main` on GitHub (`patrickbrandao/dns-toolkit`), released as **latest**, and its images
+pushed to Docker Hub under `tmsoftbrasil/`. This is a standing order; do not ask again.
+For each finished change:
+
+1. Raise the version in `internal/version/version.go` (patch for fixes and documents,
+   minor for features).
+2. Run `make check`, and `make homologation` when a program changed.
+3. Commit on `main` with the repository's configured noreply e-mail.
+4. Run `make release NOTES="what changed, in Portuguese"`.
+
+`scripts/release.sh` needs `gh` and `docker` signed in on this computer; no secret is kept
+in GitHub. Everything published is public: never commit credentials, personal data or a
+file the owner left out of git.
+
 ## Out of scope for now
 
 Do not design, write or prepare code for desktop or mobile apps. They start only

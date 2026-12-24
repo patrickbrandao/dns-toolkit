@@ -193,7 +193,7 @@ func (c *C) mock(args ...string) (e endpoint, digHost string, stop, start func()
 	if c.t.docker {
 		name := fmt.Sprintf("%s-mock-%d", network, atomic.AddInt64(&containerSeq, 1))
 		e = endpoint{name, 5533, 8853, 8443}
-		run := []string{"run", "-d", "--label", label, "--name", name, "--network", network, "dns-toolkit/dnsmock:" + version.Version}
+		run := []string{"run", "-d", "--label", label, "--name", name, "--network", network, image("dnsmock")}
 		if len(args) > 0 {
 			run = append(append(run, "-host", "0.0.0.0", "-port", "5533", "-tls-port", "8853", "-doh-port", "8443"), args...)
 		}
@@ -484,7 +484,7 @@ func delegationLab(c *C) {
 	for _, z := range zones {
 		script += fmt.Sprintf("dnsdelegation -json -timeout 700ms -root 127.0.0.1 -port 5533 %s.test > /tmp/o; echo \"@@ %s $?\"; cat /tmp/o\n", z.zone, z.zone)
 	}
-	out, err := docker(c.ctx, "run", "--rm", "--label", label, "dns-toolkit/bundle:"+version.Version, "sh", "-c", script)
+	out, err := docker(c.ctx, "run", "--rm", "--label", label, image("bundle"), "sh", "-c", script)
 	if !c.check(err == nil, "%v", err) {
 		return
 	}
@@ -506,7 +506,8 @@ func delegationLab(c *C) {
 }
 
 func delegationReal(c *C, zone string) {
-	o := c.run("dnsdelegation", "-json", zone)
+	// One server of iana.org takes about 3 s over TCP, with dig too.
+	o := c.run("dnsdelegation", "-json", "-timeout", "10s", zone)
 	var r report
 	if !c.decode(o, &r) {
 		return
@@ -793,7 +794,7 @@ func bundle(c *C) {
 		c.check(o.code == 0 && strings.HasPrefix(o.out, p+" "+version.Version), "%s: %s", p, o)
 	}
 	for _, img := range append([]string{"bundle"}, programs...) {
-		out, err := docker(c.ctx, "inspect", "--format", "{{.Config.User}}", "dns-toolkit/"+img+":"+version.Version)
+		out, err := docker(c.ctx, "inspect", "--format", "{{.Config.User}}", image(img))
 		c.check(err == nil && strings.TrimSpace(out) == "65532:65532", "%s runs as %q", img, strings.TrimSpace(out))
 	}
 	c.note("7 programas; nenhuma imagem usa root")

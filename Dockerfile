@@ -1,7 +1,7 @@
 # One target per program plus "bundle", which carries all of them:
 #
-#   docker build --target dnscompliance -t dns-toolkit/dnscompliance .
-#   docker build --target bundle -t dns-toolkit/bundle .
+#   docker build --target dnscompliance -t tmsoftbrasil/dnscompliance .
+#   docker build --target bundle -t tmsoftbrasil/dns-toolkit .
 #
 # "make docker" builds every target. A new program in cmd/ needs its own stage.
 
@@ -13,8 +13,11 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/...
 
-# Common base of the single-program images: CA certificates and nothing else.
+# Common base of the single-program images: the licence and CA certificates.
 FROM scratch AS base
+LABEL org.opencontainers.image.source="https://github.com/patrickbrandao/dns-toolkit" \
+      org.opencontainers.image.licenses="Apache-2.0"
+COPY LICENSE NOTICE /
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 USER 65532:65532
 
@@ -51,6 +54,9 @@ ENTRYPOINT ["/usr/local/bin/dnspropagation"]
 
 # All programs, with a shell to call them by name.
 FROM alpine:3 AS bundle
+LABEL org.opencontainers.image.source="https://github.com/patrickbrandao/dns-toolkit" \
+      org.opencontainers.image.licenses="Apache-2.0"
+COPY LICENSE NOTICE /
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /out/ /usr/local/bin/
 USER 65532:65532

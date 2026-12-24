@@ -22,6 +22,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -116,6 +117,14 @@ func (c *C) path(o opts, file string) string {
 	return filepath.Join(o.dir, file)
 }
 
+// image is the name "make docker" gives to a program's image.
+func image(program string) string {
+	if program == "bundle" {
+		program = "dns-toolkit"
+	}
+	return "tmsoftbrasil/" + program + ":" + version.Version
+}
+
 var containerSeq int64
 
 func (c *C) command(o opts, tool string, args ...string) *exec.Cmd {
@@ -131,9 +140,9 @@ func (c *C) command(o opts, tool string, args ...string) *exec.Cmd {
 		a = append(a, "-v", m)
 	}
 	if o.image != "" {
-		a = append(a, "dns-toolkit/"+o.image+":"+version.Version, tool)
+		a = append(a, image(o.image), tool)
 	} else {
-		a = append(a, "dns-toolkit/"+tool+":"+version.Version)
+		a = append(a, image(tool))
 	}
 	return exec.CommandContext(c.ctx, "docker", append(a, args...)...)
 }
@@ -147,8 +156,23 @@ func (c *C) runWith(o opts, tool string, args ...string) output {
 		return output{code: -1, err: err.Error()}
 	}
 	if o.sig != nil {
-		t := time.AfterFunc(o.after, func() { _ = cmd.Process.Signal(o.sig) })
-		defer t.Stop()
+		// A signal sent before the container runs is lost, so the time counts
+		// from there. Under emulation starting can take seconds.
+		stopped := make(chan struct{})
+		defer close(stopped)
+		go func() {
+			if c.t.docker {
+				name := cmd.Args[slices.Index(cmd.Args, "--name")+1]
+				for out := ""; strings.TrimSpace(out) != "true" && c.ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+					out, _ = sh(c.ctx, "", "docker", "inspect", "--format", "{{.State.Running}}", name)
+				}
+			}
+			select {
+			case <-time.After(o.after):
+				_ = cmd.Process.Signal(o.sig)
+			case <-stopped:
+			}
+		}()
 	}
 	_ = cmd.Wait()
 	return output{cmd.ProcessState.ExitCode(), out.String(), errOut.String(), time.Since(start)}

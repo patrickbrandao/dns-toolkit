@@ -8,6 +8,7 @@ responsável do projeto em 24/12/2026.**
 |---|---|
 | Mac (terminal) | macOS 27.2.1, arm64, binários de `make build` |
 | Linux (Docker) | Docker 29.10.2, linux/arm64, imagens de `make docker` |
+| Linux (Docker), depois da aprovação | As imagens linux/amd64, sob emulação: 38 casos aprovados |
 
 ## Como repetir
 
@@ -55,8 +56,8 @@ diferença na 1.3.1; grave-os de novo.
   usam endereços que o Mac não alcança, e esses casos rodaram no Docker.
 - **IPv6 na internet:** a rede usada não tem. IPv6 foi testado em rede local, no Docker e
   em `::1` no Mac.
-- **Linux amd64:** seis ferramentas e o `dnsmock` rodaram uma vez, à parte, sob emulação e
-  só com o mock. As imagens amd64 não foram geradas.
+- **Linux amd64 em hardware real:** as imagens amd64 passaram nos mesmos 38 casos do
+  Docker, mas sob emulação.
 - **Linux fora do Docker Desktop** e uso contínuo por horas ou dias.
 - **`dnsbench` em taxas altas:** o caso mais rápido usa 2.000 consultas por segundo.
 - **Syslog por TCP:** só nos testes unitários.

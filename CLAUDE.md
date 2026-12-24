@@ -9,6 +9,9 @@ first. Summary:
   `docs/ROADMAP.md`.
 - Verify with `make check` (offline); demo with `make demo` or the two-terminal
   commands in AGENTS.md.
+- **Publish every finished change at once**: raise the version, commit on `main`, then
+  `make release NOTES="..."` (GitHub release latest + Docker Hub `tmsoftbrasil/`). See
+  AGENTS.md.
 - **No desktop or mobile work** until the project owner asks for it and gives the
   specifications (see `docs/ROADMAP.md`).
 - DNS wire codec: `internal/dnsmsg` (no I/O). Transports: `internal/client`.

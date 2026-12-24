@@ -12,7 +12,7 @@ ser tratada como ataque.
 dnsbench 192.168.0.53 example.com                       # 100 consultas/s por 10 s
 dnsbench -qps 2000 -duration 1m -max-loss 0.1 192.168.0.53 example.com
 dnsbench -norecurse -file nomes.txt tcp://10.0.0.53
-docker run --rm dns-toolkit/dnsbench 192.168.0.53 example.com
+docker run --rm tmsoftbrasil/dnsbench 192.168.0.53 example.com
 ```
 
 O servidor é `host[:porta]` (UDP), `tcp://host`, `dot://host` ou `https://host/dns-query`.

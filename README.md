@@ -25,7 +25,11 @@ erros e a RFC relacionada a cada verificação.
 
 ## Instalação
 
-Debian/Ubuntu:
+Binários para Linux e macOS (amd64 e arm64) estão na
+[última release](https://github.com/patrickbrandao/dns-toolkit/releases/latest). As imagens
+Docker estão no [Docker Hub](https://hub.docker.com/u/tmsoftbrasil); veja [Docker](#docker).
+
+Para compilar no Debian ou no Ubuntu:
 
 ```bash
 sudo apt update
@@ -35,7 +39,7 @@ sudo apt install -y bind9-dnsutils ca-certificates
 ```
 
 ```bash
-git clone <repo> dns-toolkit && cd dns-toolkit
+git clone https://github.com/patrickbrandao/dns-toolkit.git && cd dns-toolkit
 make build          # gera todos os programas em bin/
 make dnscompliance  # gera só um programa
 make test           # testes unitários + integração com servidor mock
@@ -49,23 +53,22 @@ offline.
 
 ## Docker
 
-Há uma imagem por programa e uma imagem `bundle` com todos:
+Há uma imagem por programa, com o nome do programa, e a `tmsoftbrasil/dns-toolkit`, com
+todos. Todas existem para amd64 e arm64:
 
 ```bash
-make docker                 # todas as imagens
-make docker-dnscompliance   # só uma
-
-docker run --rm dns-toolkit/dnscompliance 1.1.1.1 example.com
-docker run --rm dns-toolkit/bundle dnscompliance 1.1.1.1 example.com
-docker run --rm -it dns-toolkit/bundle   # shell com todos os programas
+docker run --rm tmsoftbrasil/dnscompliance 1.1.1.1 example.com
+docker run --rm tmsoftbrasil/dns-toolkit dnscompliance 1.1.1.1 example.com
+docker run --rm -it tmsoftbrasil/dns-toolkit   # shell com todos os programas
 
 # servidor de laboratório
 docker run --rm -p 5533:5533/udp -p 5533:5533/tcp -p 8853:8853 -p 8443:8443 \
-  dns-toolkit/dnsmock
+  tmsoftbrasil/dnsmock
 ```
 
-As imagens rodam sem root. Para usar outro registro, passe o prefixo:
-`make docker IMAGE_PREFIX=registro.exemplo/dns-toolkit`.
+As imagens rodam sem root. Para gerá-las localmente, use `make docker` ou, para uma só,
+`make docker-dnscompliance`. Para outro registro, passe o prefixo:
+`make docker IMAGE_PREFIX=registro.exemplo/projeto`.
 
 ## Uso
 
@@ -209,4 +212,5 @@ docs/RFC-CHECKLIST.md  mapa verificação → RFC
 
 ## Licença
 
-MIT — veja [LICENSE](LICENSE).
+Copyright 2026 Patrick Brandão. Apache License 2.0 — veja [LICENSE](LICENSE) e
+[NOTICE](NOTICE).
