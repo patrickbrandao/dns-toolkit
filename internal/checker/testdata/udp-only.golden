@@ -28,6 +28,10 @@ EDNS0 | EDNS version negotiation (BADVERS) | example.test | PASS | required=fals
     EDNS version 1 rejected with BADVERS
 EDNS0 | Unknown EDNS option ignored | example.test | PASS | required=false | RFC 6891 §6.1.2
     option 65001 tolerated (rcode=NOERROR)
+EDNS0 | Unknown EDNS flag ignored | example.test | PASS | required=false | RFC 6891 §6.1.4
+    reserved flag 0x0040 ignored (rcode=NOERROR)
+EDNS0 | Query without EDNS gets a plain answer | example.test | PASS | required=false | RFC 6891 §7
+    answered without an OPT record (rcode=NOERROR)
 EDNS0 | NSID (server identifier) | example.test | PASS | required=false | RFC 5001
     NSID="mockdns"
 EDNS0 | DNS Cookies (RFC 7873) | example.test | PASS | required=false | RFC 7873 §4
@@ -95,6 +99,11 @@ capability DNSSEC signed = unknown
 capability TC + TCP fallback = unknown
 capability AXFR blocked = unsupported
 
-summary {Pass:28 Fail:2 Warn:5 Info:6 Skip:0 RequiredFailure:1 OptionalFailure:1}
+score 49 true
+finding transport.tcp example.test FAIL
+finding protocol.truncation-tcp example.test FAIL
+finding transport.dot example.test WARN
+
+summary {Pass:30 Fail:2 Warn:5 Info:6 Skip:0 RequiredFailure:1 OptionalFailure:1}
 verdict=non-compliant 
 exit=1 strict=1

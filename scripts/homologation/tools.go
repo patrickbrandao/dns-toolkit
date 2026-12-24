@@ -321,7 +321,8 @@ func validateLab(c *C) {
 }
 
 func validateReal(c *C) {
-	theirs := map[string]string{"; fully validated": "secure", "; unsigned answer": "insecure", "resolution failed": "bogus", "; negative response, fully validated": "secure"}
+	// In this order: delv also says that the resolution failed for a proven NXDOMAIN.
+	theirs := [][2]string{{"fully validated", "secure"}, {"; unsigned answer", "insecure"}, {"resolution failed", "bogus"}}
 	for _, name := range []string{"www.nic.br", "cloudflare.com", "google.com", "dnssec-failed.org", "missing-name-homologation.nic.br"} {
 		res := c.run("dns-validate", "-json", "-4", name)
 		var r struct {
@@ -339,9 +340,10 @@ func validateReal(c *C) {
 		// The checking-disabled queries of delv get the data whatever the resolver thinks of it.
 		out, _ := bind(c, "delv", "-4", "@8.8.8.8", name, "A")
 		want := "?"
-		for text, v := range theirs {
-			if strings.Contains(out, text) {
-				want = v
+		for _, v := range theirs {
+			if strings.Contains(out, v[0]) {
+				want = v[1]
+				break
 			}
 		}
 		c.check(got == want, "%s: %s, delv says %s (%s)", name, got, want, clip(out))

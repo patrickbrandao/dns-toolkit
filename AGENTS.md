@@ -88,6 +88,11 @@ Run against the built-in mock (offline):
   used by tests and demos. `zones.go` serves any zones given as text; `lab.go`
   is a tree of correct and broken delegations. Tests use it in memory, because
   macOS lacks the loopback addresses it needs; `dns-mock -lab` serves it on Linux.
+  `faults.go` has the faults of `Options.Faults` and `dns-mock -fault`; add one, with its
+  row in `docs/DNS-MOCK.md`, when a check needs a server that misbehaves in a new way.
+- `docs/report.schema.json` — the JSON of every `report.Report`. A test fails when the
+  output and the schema differ: add new members to it, and raise `report.SchemaVersion`
+  only for changes that break readers.
 
 ## Publishing: every change goes out at once
 
@@ -161,6 +166,7 @@ the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 - `internal/checker/checker_test.go` starts the mock and asserts specific
   group/check results plus latency stats and JSON output. Keep assertions
   stable; use `findResult`.
+- `internal/checker/faults_test.go` runs the checks against each fault of the mock.
 - The mock implements EDNS (NSID, cookie, BADVERS), TC at 512 B with TCP
   fallback, minimal ANY, NXDOMAIN+SOA, NODATA+SOA, REFUSED for AXFR and CHAOS,
   and self-signed DoT/DoH. `-insecure` is required for its TLS.

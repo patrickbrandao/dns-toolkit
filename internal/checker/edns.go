@@ -12,7 +12,8 @@ import (
 )
 
 // runEDNS checks EDNS0 (RFC 6891) behaviour: OPT echo, version negotiation,
-// unknown-option tolerance, NSID and COOKIE (RFC 5001, RFC 7873).
+// tolerance to unknown options and flags, plain queries, NSID and COOKIE
+// (RFC 5001, RFC 7873).
 func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 	name := cfg.Names[0]
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
@@ -86,8 +87,67 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 		}
 	}
 
+	checkUnknownFlag(r, c, name)
+	checkNoOPT(r, c, name)
 	checkNSID(r, c, name)
 	checkCookie(r, c, name)
+}
+
+// unknownFlag is an EDNS flag still reserved in the IANA registry. The ones
+// next to DO are not: 0x4000 is CO (RFC 9824) and 0x2000 is DE.
+const unknownFlag = 0x0040
+
+// checkUnknownFlag verifies that a flag the server does not know is ignored,
+// and not copied to the answer (RFC 6891 §6.1.4).
+func checkUnknownFlag(r *report.Report, c *client.Client, name string) {
+	const rfc = "RFC 6891 §6.1.4"
+	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true, Z: unknownFlag})
+	if err != nil {
+		add(r, chkUnknownFlag, name, report.StatusWarn, client.DescribeErr(err), rfc, lat)
+		return
+	}
+	rcode := m.ExtendedRcodeName()
+	switch m.ExtRcode() {
+	case dnsmsg.RcodeFormErr, dnsmsg.RcodeNotImp, dnsmsg.RcodeBadVers:
+		add(r, chkUnknownFlag, name, report.StatusFail,
+			fmt.Sprintf("reserved flag 0x%04x rejected with %s", unknownFlag, rcode), rfc, lat)
+		return
+	}
+	info, ok := optInfo(m)
+	switch {
+	case !ok:
+		add(r, chkUnknownFlag, name, report.StatusInfo,
+			"no OPT record in the answer; EDNS flags not exercised", rfc, lat)
+	case info.Z&unknownFlag != 0:
+		add(r, chkUnknownFlag, name, report.StatusWarn,
+			fmt.Sprintf("reserved flag 0x%04x copied to the answer; it must be sent as zero", unknownFlag), rfc, lat)
+	default:
+		add(r, chkUnknownFlag, name, report.StatusPass,
+			fmt.Sprintf("reserved flag 0x%04x ignored (rcode=%s)", unknownFlag, rcode), rfc, lat)
+	}
+}
+
+// checkNoOPT verifies that clients without EDNS are still served, and get no
+// OPT record, which they would not understand (RFC 6891 §7).
+func checkNoOPT(r *report.Report, c *client.Client, name string) {
+	const rfc = "RFC 6891 §7"
+	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true})
+	if err != nil {
+		add(r, chkNoOPT, name, report.StatusWarn, client.DescribeErr(err), rfc, lat)
+		return
+	}
+	rcode := m.ExtendedRcodeName()
+	if _, ok := m.OPT(); ok {
+		add(r, chkNoOPT, name, report.StatusFail,
+			"OPT record sent to a client that did not use EDNS", rfc, lat)
+		return
+	}
+	switch m.ExtRcode() {
+	case dnsmsg.RcodeFormErr, dnsmsg.RcodeNotImp:
+		add(r, chkNoOPT, name, report.StatusFail, "query without EDNS rejected with "+rcode, rfc, lat)
+	default:
+		add(r, chkNoOPT, name, report.StatusPass, "answered without an OPT record (rcode="+rcode+")", rfc, lat)
+	}
 }
 
 func checkNSID(r *report.Report, c *client.Client, name string) {

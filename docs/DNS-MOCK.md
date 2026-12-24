@@ -1,0 +1,38 @@
+# dns-mock
+
+Servidor DNS de laboratório, por UDP, TCP, DoT e DoH, para testar outras ferramentas sem
+internet. Responde pela zona `example.test`, ou pela de `-zone`.
+
+```bash
+dns-mock -port 5533 -tls-port 8853 -doh-port 8443
+dns-mock -port 5533 -fault drop=20,delay=50ms   # perde 20% das consultas e atrasa as outras
+dns-mock -lab                                   # raiz, TLD e zonas certas e quebradas
+```
+
+O laboratório de `-lab` está descrito em [DNS-DELEGATION.md](DNS-DELEGATION.md#laboratório-sem-internet).
+
+## Falhas simuladas
+
+`-fault` recebe uma lista separada por vírgulas. As falhas valem para todos os transportes,
+menos onde indicado, e podem ser combinadas.
+
+| Falha | O que o servidor faz |
+|---|---|
+| `drop`, `drop=<porcentagem>` | Não responde, ou deixa essa parte das consultas sem resposta |
+| `delay=<duração>` | Espera antes de cada resposta, no máximo 10 s |
+| `servfail`, `refused` | Responde tudo com esse RCODE |
+| `truncate` | Por UDP, só manda respostas vazias com TC=1 |
+| `oversize` | Por UDP, ignora o tamanho aceito pelo cliente e nunca usa TC |
+| `wrong-id` | Responde com outro ID |
+| `no-edns` | Ignora o EDNS, como servidores muito antigos |
+| `badvers` | Responde BADVERS a qualquer versão de EDNS |
+| `unknown-option`, `unknown-flag` | Responde FORMERR a opções ou flags EDNS desconhecidas |
+| `echo-flags` | Copia flags EDNS desconhecidas para a resposta |
+| `always-opt` | Manda OPT também a quem não usa EDNS |
+
+As consultas perdidas são distribuídas por igual: com `drop=20`, exatamente uma em cada cinco.
+`-fault` não se combina com `-lab`, que tem seus próprios defeitos, entre eles assinaturas
+vencidas (`expired.test`) e dados alterados depois de assinados (`forged.test`).
+
+Códigos de saída: `0` = encerrado por sinal; `1` = não conseguiu abrir as portas; `2` = erro de
+uso.

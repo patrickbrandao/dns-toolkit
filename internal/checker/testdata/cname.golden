@@ -34,6 +34,10 @@ EDNS0 | EDNS version negotiation (BADVERS) | alias.example.test | PASS | require
     EDNS version 1 rejected with BADVERS
 EDNS0 | Unknown EDNS option ignored | alias.example.test | PASS | required=false | RFC 6891 §6.1.2
     option 65001 tolerated (rcode=NOERROR)
+EDNS0 | Unknown EDNS flag ignored | alias.example.test | PASS | required=false | RFC 6891 §6.1.4
+    reserved flag 0x0040 ignored (rcode=NOERROR)
+EDNS0 | Query without EDNS gets a plain answer | alias.example.test | PASS | required=false | RFC 6891 §7
+    answered without an OPT record (rcode=NOERROR)
 EDNS0 | NSID (server identifier) | alias.example.test | PASS | required=false | RFC 5001
     NSID="mockdns"
 EDNS0 | DNS Cookies (RFC 7873) | alias.example.test | PASS | required=false | RFC 7873 §4
@@ -143,6 +147,11 @@ capability DNSSEC signed = unknown
 capability TC + TCP fallback = unknown
 capability AXFR blocked = supported
 
-summary {Pass:40 Fail:0 Warn:16 Info:9 Skip:0 RequiredFailure:0 OptionalFailure:0}
+score 88 true
+finding transport.dot-cert alias.example.test WARN
+finding types.a missing.example.test WARN
+finding types.aaaa missing.example.test WARN
+
+summary {Pass:42 Fail:0 Warn:16 Info:9 Skip:0 RequiredFailure:0 OptionalFailure:0}
 verdict=compliant 
 exit=0 strict=1

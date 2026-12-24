@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/patrickbrandao/dns-toolkit/main/docs/report.schema.json",
+  "title": "dns-toolkit report, version 1",
+  "description": "Output of -json in dns-compliance, dns-delegation, dns-keys, dns-update, dns-validate and dns-zonecheck. New members may appear without a new version; readers must ignore the ones they do not know.",
+  "type": "object",
+  "required": ["schema_version", "names", "started_at", "results", "summary", "mode", "tool_version", "verdict", "duration_ms", "latency_stats", "capabilities"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "server": { "type": "string" },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "names": { "type": ["array", "null"], "items": { "type": "string" } },
+    "started_at": { "type": "string", "format": "date-time" },
+    "duration_ms": { "type": "number", "minimum": 0 },
+    "mode": { "type": "string" },
+    "tool_version": { "type": "string" },
+    "results": { "type": ["array", "null"], "items": { "$ref": "#/$defs/result" } },
+    "summary": {
+      "type": "object",
+      "required": ["pass", "fail", "warn", "info", "skip", "required_failure", "optional_failure"],
+      "properties": {
+        "pass": { "$ref": "#/$defs/count" },
+        "fail": { "$ref": "#/$defs/count" },
+        "warn": { "$ref": "#/$defs/count" },
+        "info": { "$ref": "#/$defs/count" },
+        "skip": { "$ref": "#/$defs/count" },
+        "required_failure": { "$ref": "#/$defs/count" },
+        "optional_failure": { "$ref": "#/$defs/count" }
+      }
+    },
+    "inconclusive": { "type": "string", "description": "Why the server could not be judged; absent when it could." },
+    "verdict": { "enum": ["compliant", "compliant-core", "inconclusive", "non-compliant"] },
+    "score": {
+      "type": "integer", "minimum": 0, "maximum": 100,
+      "description": "Only in dns-compliance, and absent when the verdict is inconclusive. Share of the PASS, WARN (half) and FAIL results that passed; required checks count five times, and a required failure limits it to 49."
+    },
+    "top_findings": {
+      "type": "array", "maxItems": 3, "items": { "$ref": "#/$defs/result" },
+      "description": "Only in dns-compliance: the most serious results, repeated from \"results\". Absent when there are none."
+    },
+    "latency_stats": { "type": ["array", "null"], "items": { "$ref": "#/$defs/latency" } },
+    "capabilities": { "type": "array", "items": { "$ref": "#/$defs/capability" } }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "milliseconds": { "type": "number", "minimum": 0 },
+    "result": {
+      "type": "object",
+      "required": ["id", "group", "check", "status", "required"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+\\.[a-z0-9-]+$", "description": "Stable identifier; never renamed or reused." },
+        "group": { "type": "string" },
+        "check": { "type": "string", "description": "Title for display; it may change." },
+        "name": { "type": "string" },
+        "status": { "enum": ["PASS", "FAIL", "WARN", "INFO", "SKIP"] },
+        "required": { "type": "boolean", "description": "A failure changes the default exit code." },
+        "detail": { "type": "string" },
+        "rfc": { "type": "string" },
+        "latency_ms": { "$ref": "#/$defs/milliseconds" },
+        "has_latency": { "type": "boolean" }
+      }
+    },
+    "latency": {
+      "type": "object",
+      "required": ["transport", "count", "min_ms", "avg_ms", "p50_ms", "p95_ms", "max_ms", "jitter_ms"],
+      "properties": {
+        "transport": { "type": "string" },
+        "count": { "$ref": "#/$defs/count" },
+        "min_ms": { "$ref": "#/$defs/milliseconds" },
+        "avg_ms": { "$ref": "#/$defs/milliseconds" },
+        "p50_ms": { "$ref": "#/$defs/milliseconds" },
+        "p95_ms": { "$ref": "#/$defs/milliseconds" },
+        "max_ms": { "$ref": "#/$defs/milliseconds" },
+        "jitter_ms": { "$ref": "#/$defs/milliseconds" },
+        "samples_ms": { "type": "array", "items": { "$ref": "#/$defs/milliseconds" } }
+      }
+    },
+    "capability": {
+      "type": "object",
+      "required": ["name", "state"],
+      "properties": {
+        "name": { "type": "string" },
+        "state": { "enum": ["supported", "unsupported", "unknown"] },
+        "detail": { "type": "string" }
+      }
+    }
+  }
+}

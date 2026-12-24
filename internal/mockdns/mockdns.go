@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dnstoolkit/internal/dnsmsg"
@@ -44,9 +45,8 @@ type Options struct {
 	DoT   bool
 	DoH   bool
 	Quiet bool
-	// IgnoreUDPLimit is a fault mode: answers larger than the client's buffer
-	// are sent whole over UDP with TC=0.
-	IgnoreUDPLimit bool
+	// Faults makes the server misbehave on purpose.
+	Faults Faults
 	// Handler replaces the fixture zone, for example with Authority.Handle.
 	Handler func(*dnsmsg.Message) *dnsmsg.Message
 	// TSIG makes the server refuse queries that are not signed with the key.
@@ -67,9 +67,10 @@ type Server struct {
 	DoTAddr string
 	DoHAddr string
 
-	ignoreUDPLimit bool
-	tsig           *tsig.Key
-	handler        func(*dnsmsg.Message) *dnsmsg.Message
+	faults  Faults
+	queries atomic.Uint64 // received, to spread the ones that are dropped
+	tsig    *tsig.Key
+	handler func(*dnsmsg.Message) *dnsmsg.Message
 
 	cert       tls.Certificate
 	CertPEM    []byte
@@ -130,7 +131,7 @@ func Start(opts Options) (*Server, error) {
 		opts.UDP, opts.TCP, opts.DoT, opts.DoH = true, true, true, true
 	}
 	s := &Server{Zone: dnsmsg.Fqdn(opts.Zone), closed: make(chan struct{}),
-		ignoreUDPLimit: opts.IgnoreUDPLimit, handler: opts.Handler, tsig: opts.TSIG}
+		faults: opts.Faults, handler: opts.Handler, tsig: opts.TSIG}
 	if s.handler == nil {
 		s.handler = s.Handle
 	}
@@ -253,10 +254,24 @@ func (s *Server) serveUDP() {
 			continue
 		}
 		raw := append([]byte(nil), buf[:n]...)
-		resp := s.process(raw, true)
-		if resp != nil {
-			_, _ = s.udpConn.WriteTo(resp, addr)
+		if s.drop() {
+			continue
 		}
+		resp := s.process(raw, true)
+		if resp == nil {
+			continue
+		}
+		if s.faults.Delay == 0 {
+			_, _ = s.udpConn.WriteTo(resp, addr)
+			continue
+		}
+		s.wg.Add(1)
+		go func() { // one late answer must not hold the others
+			defer s.wg.Done()
+			if s.wait() {
+				_, _ = s.udpConn.WriteTo(resp, addr)
+			}
+		}()
 	}
 }
 
@@ -287,8 +302,11 @@ func (s *Server) serveTCP(ln net.Listener) {
 				if _, err := io.ReadFull(conn, req); err != nil {
 					return
 				}
+				if s.drop() {
+					continue
+				}
 				resp := s.process(req, false)
-				if resp == nil {
+				if resp == nil || !s.wait() {
 					return
 				}
 				out := make([]byte, 2+len(resp))
@@ -334,7 +352,17 @@ func (s *Server) handleDoH(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if s.drop() {
+		select { // the client gives up first
+		case <-req.Context().Done():
+		case <-s.closed:
+		}
+		return
+	}
 	resp := s.process(raw, false)
+	if !s.wait() {
+		return
+	}
 	if resp == nil {
 		http.Error(w, "malformed DNS message", http.StatusBadRequest)
 		return
@@ -361,18 +389,18 @@ func (s *Server) process(raw []byte, udp bool) []byte {
 			return packed
 		}
 		req.Additionals = req.Additionals[:len(req.Additionals)-1]
-		packed, err := s.handler(req).Pack()
+		packed, err := s.answer(req).Pack()
 		if err != nil {
 			return nil
 		}
 		return sign(packed)
 	}
-	resp := s.handler(req)
+	resp := s.answer(req)
 	packed, err := resp.Pack()
 	if err != nil {
 		return nil
 	}
-	if !udp || s.ignoreUDPLimit {
+	if !udp || s.faults.Oversize {
 		return packed
 	}
 	max := 512
@@ -381,7 +409,7 @@ func (s *Server) process(raw []byte, udp bool) []byte {
 			max = int(info.UDPSize)
 		}
 	}
-	if len(packed) <= max {
+	if len(packed) <= max && !s.faults.Truncate {
 		return packed
 	}
 	// Truncate: keep the header, question and OPT; drop records; set TC.

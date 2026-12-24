@@ -217,6 +217,15 @@ func (p *Printer) printSummary(r *report.Report) {
 		p.gray(fmt.Sprintf("- %d skipped", s.Skip)),
 	}
 	fmt.Fprintln(p.Out, "  "+strings.Join(parts, "   "))
+	if score, ok := r.Score(); ok {
+		fmt.Fprintf(p.Out, "  %s %s\n", p.dim("Score:"), p.bold(fmt.Sprintf("%d/100", score)))
+	}
+	if top := r.TopFindings(); len(top) > 0 {
+		fmt.Fprintln(p.Out, "  "+p.dim("Main findings:"))
+		for _, res := range top {
+			fmt.Fprintf(p.Out, "    %s %s\n", p.Mark(res.Status, res.Check+":"), res.Detail)
+		}
+	}
 	switch r.Verdict() {
 	case report.VerdictNonCompliant:
 		fmt.Fprintln(p.Out, "  "+p.red(p.bold(fmt.Sprintf("RESULT: %s — %d mandatory check(s) failed", l.Fail, s.RequiredFailure))))

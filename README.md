@@ -19,7 +19,7 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | `dns-update` | Testa e envia atualizações dinâmicas ([documentação](docs/DNS-UPDATE.md)) |
 | `dns-capture` | Conta e lista mensagens DNS de capturas ([documentação](docs/DNS-CAPTURE.md)) |
 | `dns-mdns` | Consulta a rede local por mDNS e descobre serviços ([documentação](docs/DNS-MDNS.md)) |
-| `dns-mock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
+| `dns-mock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH), que pode simular falhas ([documentação](docs/DNS-MOCK.md)) |
 
 A relação com `dig`, `delv`, `nsupdate`, `dnstop`, `dnsperf` e outras ferramentas conhecidas está
 em [docs/EQUIVALENCIAS.md](docs/EQUIVALENCIAS.md).
@@ -138,6 +138,16 @@ opcionais falharam), `inconclusive` (o servidor não responde pelo nome testado,
 por exemplo com REFUSED) ou `non-compliant`. Um resultado inconclusivo sai com
 código `0`, ou `1` com `-strict`.
 
+O relatório termina com uma nota de 0 a 100 e até três achados principais (`score` e
+`top_findings` no JSON). A nota é a parte das verificações que passaram: um aviso vale metade,
+um item obrigatório conta como cinco, e INFO e SKIP não contam. Com uma falha obrigatória, a
+nota não passa de 49. Um resultado inconclusivo não tem nota.
+
+O JSON segue o esquema [docs/report.schema.json](docs/report.schema.json), também usado por
+`dns-delegation`, `dns-keys`, `dns-update`, `dns-validate` e `dns-zonecheck`. O campo
+`schema_version` só muda quando um campo é removido ou muda de sentido; campos novos podem
+aparecer sem aviso.
+
 Códigos de saída: `0` = todos os testes obrigatórios passaram; `1` = alguma
 verificação obrigatória falhou (ou aviso, com `-strict`); `2` = erro de uso.
 
@@ -155,7 +165,8 @@ verificação obrigatória falhou (ou aviso, com `-strict`); `2` = erro de uso.
 - ANY minimalista / recusa (RFC 8482).
 - Eco de caixa 0x20 (informativo).
 - EDNS0: presença do OPT, tamanho anunciado, versão, negociação BADVERS (RFC 6891),
-  opção desconhecida ignorada, NSID (RFC 5001), DNS Cookies (RFC 7873).
+  opção e flag desconhecidas ignoradas, consulta sem EDNS respondida sem OPT, NSID (RFC 5001),
+  DNS Cookies (RFC 7873).
 - Recursão (RD/RA) e comportamento com RD=0.
 
 ### Tipos de registro
@@ -231,12 +242,16 @@ internal/ui/         renderização ANSI
 internal/mockdns/    zona de teste + servidor mock
 scripts/homologation/  casos de homologação
 docs/RFC-CHECKLIST.md  mapa verificação → RFC
+docs/report.schema.json  esquema do JSON dos relatórios
 ```
 
 ## Limitações
 
 - O `dns-compliance` não substitui ferramentas como `zonemaster`/`dnsviz`; é um smoke test de
   conformidade e interoperabilidade, não uma validação exaustiva de cada RFC.
+- O `dns-compliance` e o `dns-delegation` testam o que está publicado nos servidores. Para
+  conferir o arquivo de zona, use o `dns-zonecheck`.
+- DNS sobre QUIC (DoQ, RFC 9250) não é testado: a biblioteca padrão do Go não tem QUIC.
 - DoT/DoH são opcionais por natureza: indisponibilidade gera **WARN**, não falha
   obrigatória. AXFR aceito gera **FAIL** (opcional) por risco de segurança.
 - Testes de truncamento dependem de respostas grandes; se o nome não produzir

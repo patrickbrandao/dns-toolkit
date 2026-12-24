@@ -80,6 +80,8 @@ var (
 	chkEDNSSize      = define("edns.udp-size", groupEDNS, "EDNS0 advertised UDP size", false)
 	chkBadVers       = define("edns.badvers", groupEDNS, "EDNS version negotiation (BADVERS)", false)
 	chkUnknownOption = define("edns.unknown-option", groupEDNS, "Unknown EDNS option ignored", false)
+	chkUnknownFlag   = define("edns.unknown-flag", groupEDNS, "Unknown EDNS flag ignored", false)
+	chkNoOPT         = define("edns.no-opt", groupEDNS, "Query without EDNS gets a plain answer", false)
 	chkNSID          = define("edns.nsid", groupEDNS, "NSID (server identifier)", false)
 	chkCookies       = define("edns.cookies", groupEDNS, "DNS Cookies (RFC 7873)", false)
 

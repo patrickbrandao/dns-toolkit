@@ -42,7 +42,7 @@ func TestGolden(t *testing.T) {
 		{"cname", mockdns.Options{}, []string{"alias.example.test", "missing.example.test"}},
 		{"refused", mockdns.Options{}, []string{"outside.invalid"}},
 		{"signed", mockdns.Options{}, []string{"signed.example.test"}},
-		{"oversized", mockdns.Options{IgnoreUDPLimit: true}, []string{"example.test"}},
+		{"oversized", mockdns.Options{Faults: mockdns.Faults{Oversize: true}}, []string{"example.test"}},
 		{"udp-only", mockdns.Options{UDP: true}, []string{"example.test"}},
 	}
 	for _, tc := range cases {
@@ -76,6 +76,11 @@ func TestGolden(t *testing.T) {
 			sb.WriteString("\n")
 			for _, c := range rep.Capabilities() {
 				fmt.Fprintf(&sb, "capability %s = %s\n", c.Name, c.State)
+			}
+			score, scored := rep.Score()
+			fmt.Fprintf(&sb, "\nscore %d %v\n", score, scored)
+			for _, r := range rep.TopFindings() {
+				fmt.Fprintf(&sb, "finding %s %s %s\n", r.ID, r.Name, r.Status)
 			}
 			fmt.Fprintf(&sb, "\nsummary %+v\nverdict=%s %s\nexit=%d strict=%d\n",
 				rep.Summary, rep.Verdict(), rep.Inconclusive, rep.ExitCode(false), rep.ExitCode(true))

@@ -38,6 +38,8 @@ default exit code; optional findings are reported but do not fail a run unless
 | Advertised UDP payload size ≥ 512 | RFC 6891 §6.2.5 | no |
 | BADVERS for unsupported EDNS version | RFC 6891 §6.1.3 | no |
 | Unknown option ignored | RFC 6891 §6.1.2 | no |
+| Unknown flag ignored, and not copied to the answer | RFC 6891 §6.1.4 | no |
+| Query without EDNS answered without an OPT record | RFC 6891 §7 | no |
 | NSID | RFC 5001 | no |
 | DNS Cookies | RFC 7873 | no |
 
@@ -101,6 +103,8 @@ Stable identifiers used in the JSON report (`id`). Record types use
 | `edns.udp-size` | EDNS0 advertised UDP size |
 | `edns.badvers` | EDNS version negotiation (BADVERS) |
 | `edns.unknown-option` | Unknown EDNS option ignored |
+| `edns.unknown-flag` | Unknown EDNS flag ignored |
+| `edns.no-opt` | Query without EDNS gets a plain answer |
 | `edns.nsid` | NSID (server identifier) |
 | `edns.cookies` | DNS Cookies (RFC 7873) |
 | `negative.nxdomain` | NXDOMAIN for nonexistent name |
@@ -121,5 +125,7 @@ These are about `dns-compliance`; other programs cover some of them, as shown in
 
 - No QNAME minimisation, 0x20 enforcement, DNS64, EDNS Client Subnet,
   keepalive (RFC 7828), or padding (RFC 7830) probes.
+- No DNS over QUIC (RFC 9250): Go's standard library has no QUIC.
+- Results say whether they are required, but not whether the RFC says MUST or SHOULD.
 - No multi-message AXFR analysis (only the first message is inspected).
 - DoH/DoT availability depends on the deployment and is therefore optional.

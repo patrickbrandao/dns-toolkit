@@ -49,7 +49,7 @@ nosso faz cada **teste ou verificação** que eles fazem, e o que ficou de fora.
 | `expchk` | `dns-zonecheck -expires` | não |
 | `getds`, `getdnskeys`, `lsdnssec`, `trustman`, `tachk` | `dns-keys` | não |
 | `dnspktflow` | `dns-capture`, tabela `flows` | não |
-| `maketestzone` | `dns-mock -lab`, zonas com defeitos conhecidos | não |
+| `maketestzone` | [`dns-mock -lab`](DNS-MOCK.md), zonas com defeitos conhecidos | não |
 
 ## Demais pacotes
 

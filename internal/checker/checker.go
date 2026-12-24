@@ -64,6 +64,7 @@ func Run(cfg Config) *report.Report {
 		ToolVersion: version.Version,
 
 		CapabilityDefs: capabilityDefs,
+		Overview:       true,
 	}
 
 	collectLatency(r, c, cfg.Names[0], cfg.Samples)

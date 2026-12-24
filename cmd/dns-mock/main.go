@@ -34,10 +34,19 @@ func run(args []string) int {
 		tlsPort = fs.Int("tls-port", 0, "DoT listen port (0 = ephemeral)")
 		dohPort = fs.Int("doh-port", 0, "DoH listen port (0 = ephemeral)")
 		lab     = fs.Bool("lab", false, "serve the delegation lab instead: root, TLD and zones on 127.0.0.1, 127.0.0.2, 127.0.1.1, ...")
+		fault   = fs.String("fault", "", "comma-separated ways to misbehave, listed below")
 		certOut = fs.String("cert-out", "", "write the self-signed certificate PEM here")
 		showVer = fs.Bool("version", false, "print version and exit")
 		keyOut  = fs.String("key-out", "", "write the private key PEM here")
 	)
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "%s %s — local DNS server for tests\n\nUsage:\n  %[1]s [flags]\n\nFlags:\n", prog, version.Version)
+		fs.PrintDefaults()
+		fmt.Fprintln(fs.Output(), "\nFaults, for -fault:")
+		for _, f := range mockdns.FaultNames {
+			fmt.Fprintf(fs.Output(), "  %-17s %s\n", f[0], f[1])
+		}
+	}
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -50,6 +59,14 @@ func run(args []string) int {
 		return 0
 	}
 
+	faults, err := mockdns.ParseFaults(*fault)
+	if err == nil && *lab && *fault != "" {
+		err = fmt.Errorf("-fault does not apply to -lab, whose zones have their own defects")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 2
+	}
 	if *lab {
 		return runLab(*udpPort)
 	}
@@ -65,6 +82,7 @@ func run(args []string) int {
 		TCPPort: *tcpPort,
 		DoTPort: *tlsPort,
 		DoHPort: *dohPort,
+		Faults:  faults,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, prog+":", err)
@@ -86,6 +104,9 @@ func run(args []string) int {
 	}
 
 	fmt.Printf("mockdns zone %s\n", srv.Zone)
+	if *fault != "" {
+		fmt.Printf("  faults: %s\n", *fault)
+	}
 	if srv.UDPAddr != "" {
 		fmt.Printf("  UDP: %s\n", srv.UDPAddr)
 	}

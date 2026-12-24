@@ -24,7 +24,8 @@ type QuerySpec struct {
 	EDNS    bool
 	UDPSize uint16 // advertised EDNS buffer, default 1232
 	DO      bool
-	Version uint8 // EDNS version
+	Version uint8  // EDNS version
+	Z       uint16 // EDNS flags other than DO
 	Options []dnsmsg.EDNSOption
 	CaseMix bool // DNS 0x20 mixed-case QNAME
 	CD      bool
@@ -63,6 +64,7 @@ func BuildQuery(spec QuerySpec) ([]byte, uint16, error) {
 			size = 1232 // DNS flag day 2020 recommendation
 		}
 		m.AddOPT(size, spec.DO, 0, spec.Version, spec.Options)
+		m.Additionals[len(m.Additionals)-1].TTL |= uint32(spec.Z & 0x7FFF)
 	}
 	raw, err := m.Pack()
 	if err != nil {

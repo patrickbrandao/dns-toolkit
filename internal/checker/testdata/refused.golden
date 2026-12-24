@@ -34,6 +34,10 @@ EDNS0 | EDNS version negotiation (BADVERS) | outside.invalid | PASS | required=f
     EDNS version 1 rejected with BADVERS
 EDNS0 | Unknown EDNS option ignored | outside.invalid | PASS | required=false | RFC 6891 §6.1.2
     option 65001 tolerated (rcode=REFUSED)
+EDNS0 | Unknown EDNS flag ignored | outside.invalid | PASS | required=false | RFC 6891 §6.1.4
+    reserved flag 0x0040 ignored (rcode=REFUSED)
+EDNS0 | Query without EDNS gets a plain answer | outside.invalid | PASS | required=false | RFC 6891 §7
+    answered without an OPT record (rcode=REFUSED)
 EDNS0 | NSID (server identifier) | outside.invalid | PASS | required=false | RFC 5001
     NSID="mockdns"
 EDNS0 | DNS Cookies (RFC 7873) | outside.invalid | PASS | required=false | RFC 7873 §4
@@ -97,6 +101,11 @@ capability DNSSEC signed = unsupported
 capability TC + TCP fallback = unknown
 capability AXFR blocked = supported
 
-summary {Pass:16 Fail:0 Warn:20 Info:6 Skip:0 RequiredFailure:0 OptionalFailure:0}
+score 0 false
+finding transport.rcode outside.invalid WARN
+finding transport.dot-cert outside.invalid WARN
+finding types.a outside.invalid WARN
+
+summary {Pass:18 Fail:0 Warn:20 Info:6 Skip:0 RequiredFailure:0 OptionalFailure:0}
 verdict=inconclusive server answered REFUSED for outside.invalid
 exit=0 strict=1

@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+// SchemaVersion is the version of docs/report.schema.json that the JSON output
+// follows. Raise it only for changes that can break a reader, such as removing
+// or renaming a member; new members do not count.
+const SchemaVersion = 1
+
 // Status is the outcome of a single compliance check.
 type Status string
 
@@ -77,6 +82,9 @@ type Report struct {
 
 	// Labels is the wording of the printed report.
 	Labels Labels `json:"-"`
+
+	// Overview adds the score and the main findings.
+	Overview bool `json:"-"`
 
 	// CapabilityDefs selects the checks summarized by Capabilities.
 	CapabilityDefs []CapabilityDef `json:"-"`
@@ -164,6 +172,78 @@ func (r *Report) Verdict() Verdict {
 		return VerdictCore
 	}
 	return VerdictCompliant
+}
+
+// Weights of the score. A server that fails a required check stays below half,
+// however many optional ones it passes.
+const (
+	requiredWeight  = 5
+	scoreWithFailed = 49
+)
+
+// Score is the share of the conclusive checks that passed, from 0 to 100: a
+// warning is worth half, and a required check counts as five. INFO and SKIP do
+// not count. ok is false when the report has no overview or could not judge the
+// server.
+func (r *Report) Score() (score int, ok bool) {
+	if !r.Overview || r.Verdict() == VerdictInconclusive {
+		return 0, false
+	}
+	got, total := 0, 0 // in halves
+	for _, res := range r.Results {
+		weight := 1
+		if res.Required {
+			weight = requiredWeight
+		}
+		switch res.Status {
+		case StatusPass:
+			got += 2 * weight
+		case StatusWarn:
+			got += weight
+		case StatusFail:
+		default:
+			continue
+		}
+		total += 2 * weight
+	}
+	if total == 0 {
+		return 0, false
+	}
+	score = got * 100 / total // rounded down: 100 means that nothing is wrong
+	if r.Summary.RequiredFailure > 0 && score > scoreWithFailed {
+		score = scoreWithFailed
+	}
+	return score, true
+}
+
+// maxFindings is how many results TopFindings returns.
+const maxFindings = 3
+
+// TopFindings returns the most serious problems: required failures, then other
+// failures, then warnings, each in report order. A check that failed for
+// several names appears once.
+func (r *Report) TopFindings() []Result {
+	if !r.Overview {
+		return nil
+	}
+	var out []Result
+	seen := map[string]bool{}
+	for _, wanted := range []func(Result) bool{
+		func(res Result) bool { return res.Status == StatusFail && res.Required },
+		func(res Result) bool { return res.Status == StatusFail },
+		func(res Result) bool { return res.Status == StatusWarn },
+	} {
+		for _, res := range r.Results {
+			if len(out) == maxFindings {
+				return out
+			}
+			if wanted(res) && !seen[res.ID] {
+				seen[res.ID] = true
+				out = append(out, res)
+			}
+		}
+	}
+	return out
 }
 
 // LatencyStats summarizes one transport's samples.
@@ -273,15 +353,26 @@ func (r *Report) Find(id string) *Result {
 // JSON renders the report as indented JSON including latency statistics.
 func (r *Report) JSON() ([]byte, error) {
 	type jsonReport struct {
+		SchemaVersion int `json:"schema_version"`
 		*Report
 		Verdict      Verdict        `json:"verdict"`
+		Score        *int           `json:"score,omitempty"`
+		TopFindings  []Result       `json:"top_findings,omitempty"`
 		DurationMS   float64        `json:"duration_ms"`
 		Latency      []LatencyStats `json:"latency_stats"`
 		Capabilities []Capability   `json:"capabilities"`
 	}
+	var score *int
+	if n, ok := r.Score(); ok {
+		score = &n
+	}
 	return json.MarshalIndent(jsonReport{
+		SchemaVersion: SchemaVersion,
+
 		Report:       r,
 		Verdict:      r.Verdict(),
+		Score:        score,
+		TopFindings:  r.TopFindings(),
 		DurationMS:   Millis(r.Duration),
 		Latency:      r.Stats(),
 		Capabilities: r.Capabilities(),

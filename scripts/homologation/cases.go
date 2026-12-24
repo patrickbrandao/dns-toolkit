@@ -49,6 +49,8 @@ func cases() []testCase {
 		testCase{tool: "dns-compliance", name: "transferência de zona aberta e -strict", run: complianceAXFR},
 		testCase{tool: "dns-compliance", name: "servidor sem TCP, sem UDP e desligado", slow: true, run: complianceBroken},
 		testCase{tool: "dns-compliance", name: "um pacote UDP perdido", run: complianceLoss},
+		testCase{tool: "dns-compliance", name: "defeitos de EDNS, nota e achados", run: complianceFaults},
+		testCase{tool: "dns-mock", name: "falhas simuladas conferidas com o dig", run: mockFaults},
 		testCase{tool: "dns-mock", name: "respostas conferidas com o dig", run: mockDig},
 		testCase{tool: "dns-mock", name: "encerramento e porta ocupada", run: mockStop},
 		testCase{tool: "dns-mock", name: "aviso de -lab no macOS", only: "mac", why: dockerOnlyLab, run: mockLabMac},
@@ -100,6 +102,9 @@ type report struct {
 	Inconclusive string
 	Results      []struct{ ID, Name, Status, Detail string }
 	Summary      struct{ Pass, Fail, Warn int }
+	Schema       int `json:"schema_version"`
+	Score        *int
+	TopFindings  []struct{ ID, Status string } `json:"top_findings"`
 }
 
 // status returns the status of the first result with this ID whose name contains name.
@@ -143,8 +148,10 @@ func complianceBIND(c *C) {
 	}
 	c.check(r.Verdict == "compliant", "verdict %q", r.Verdict)
 	c.want(r, "PASS", "", "transport.udp", "transport.tcp", "transport.header", "transport.tcp-reuse", "transport.dot", "transport.doh-post",
-		"transport.doh-get", "edns.support", "edns.badvers", "negative.nxdomain", "negative.nodata", "security.axfr")
-	c.note("%d PASS, %d WARN, %d FAIL", r.Summary.Pass, r.Summary.Warn, r.Summary.Fail)
+		"transport.doh-get", "edns.support", "edns.badvers", "edns.unknown-flag", "edns.no-opt", "negative.nxdomain", "negative.nodata", "security.axfr")
+	if c.check(r.Schema == 1 && r.Score != nil && *r.Score >= 90, "schema %d, score %v", r.Schema, r.Score) {
+		c.note("%d PASS, %d WARN, %d FAIL; nota %d", r.Summary.Pass, r.Summary.Warn, r.Summary.Fail, *r.Score)
+	}
 	// The certificate is self-signed: without -insecure DoT must fail, and
 	// being optional it must not change the exit code.
 	o = c.run("dns-compliance", complianceArgs(c.t.r, c.t.r.host, "homolog.test")...)
@@ -269,6 +276,57 @@ func complianceLoss(c *C) {
 		c.check(strings.Contains(o.out, "this is the second"), "the report does not mention the lost query")
 		c.note("repetida e informada no relatório")
 	}
+}
+
+// complianceFaults finds the defects of a server that breaks the EDNS rules.
+func complianceFaults(c *C) {
+	e, _, _, _ := c.mock("-fault", "always-opt,unknown-flag,unknown-option")
+	args := complianceArgs(e, "-insecure", e.host, "example.test")
+	o := c.run("dns-compliance", args...)
+	var r report
+	c.exit(o, 0)
+	if c.decode(o, &r) {
+		c.want(r, "FAIL", "", "edns.no-opt", "edns.unknown-flag", "edns.unknown-option")
+		c.check(r.Verdict == "compliant-core" && len(r.TopFindings) == 3 && r.TopFindings[0].Status == "FAIL" && r.Score != nil && *r.Score < 95,
+			"verdict %q, %d findings, score %v", r.Verdict, len(r.TopFindings), r.Score)
+	}
+	e, _, _, _ = c.mock("-fault", "wrong-id")
+	o = c.run("dns-compliance", complianceArgs(e, "-insecure", e.host, "example.test")...)
+	var broken report
+	c.exit(o, 1)
+	if c.decode(o, &broken) {
+		c.check(broken.Score != nil && *broken.Score < 50, "score %v with a mandatory failure", broken.Score)
+	}
+	c.note("3 defeitos achados; falha obrigatória limita a nota")
+}
+
+// mockFaults checks with dig that the faults are what they say.
+func mockFaults(c *C) {
+	for fault, tc := range map[string]struct{ args, want, not string }{
+		"servfail":       {"", "status: SERVFAIL", ""},
+		"refused":        {"+tcp", "status: REFUSED", ""},
+		"truncate":       {"+ignore", " tc ", "192.0.2.20"},
+		"badvers":        {"+noednsnegotiation", "status: BADVERS", ""},
+		"unknown-flag":   {"+ednsflags=0x40", "status: FORMERR", ""},
+		"unknown-option": {"+ednsopt=65001:00", "status: FORMERR", ""},
+		"echo-flags":     {"+ednsflags=0x40", "MBZ: 0x0040", ""},
+		"always-opt":     {"+noedns", "OPT PSEUDOSECTION", ""},
+		"no-edns":        {"", "192.0.2.20", "OPT PSEUDOSECTION"},
+		"drop":           {"", "timed out", "192.0.2.20"},
+		"wrong-id":       {"", "ID mismatch", "192.0.2.20"},
+		"delay=300ms":    {"", "Query time: 3", ""},
+	} {
+		e, host, _, _ := c.mock("-fault", fault)
+		args := []string{"exec", network + "-a", "dig", "@" + host, "-p", strconv.Itoa(e.dns), "+time=1", "+tries=1", "www.example.test", "A"}
+		if tc.args != "" {
+			args = append(args, tc.args)
+		}
+		// Not dig(), which hides the timeouts and is fine when they are.
+		out, _ := docker(c.ctx, args...)
+		c.check(strings.Contains(out, tc.want) && (tc.not == "" || !strings.Contains(out, tc.not)), "%s: %s", fault, clip(out))
+	}
+	c.exit(c.run("dns-mock", "-fault", "nope"), 2)
+	c.note("12 falhas vistas pelo dig")
 }
 
 func mockDig(c *C) {

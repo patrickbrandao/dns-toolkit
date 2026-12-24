@@ -32,10 +32,10 @@ Regras:
 | Programa | Finalidade | Origem | Estado |
 |---|---|---|---|
 | `dns-compliance` | Conformidade com RFCs | projeto original | pronto |
-| `dns-mock` | Servidor DNS de laboratório | projeto original | pronto |
+| `dns-mock` | Servidor DNS de laboratório, com falhas simuladas | projeto original; relatório §7.2.4 | pronto |
 | `dns-monitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
 | `dns-delegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | pronto |
-| `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | pronto |
+| `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3, sem reenviar capturas PCAP, e §7.3.3, só a partir deste computador | pronto |
 | `dns-propagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
 | `dns-bench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | pronto |
 | `dns-query` | Consulta com controle total | [equivalências](EQUIVALENCIAS.md) | pronto |
@@ -75,6 +75,19 @@ O que já está definido:
   recursivos).
 - **Mobile** (iOS, Android): monitoramento de servidores DNS.
 
+## Pendências do relatório
+
+Recomendações do relatório ainda não atendidas, ou só em parte:
+
+- Nível MUST ou SHOULD em cada resultado (§7.1.1); hoje há só `required`.
+- Reenviar uma captura PCAP e comparar as respostas (§7.2.3).
+- Falha `bad-nsec` no laboratório (§7.2.4).
+- Corpus do CZ-NIC e fuzzing noturno no CI (§7.2.5).
+- Perfis como `--profile=zonemaster` (§7.3.1).
+- Chamar `zonemaster-cli`, `dnsviz` ou `dnsperf`, se instalados (§7.3.2).
+- Consultas a partir de outros lugares, por RIPE Atlas ou DNS-LG (§7.3.3).
+- DNS sobre QUIC (§7.2.2): inviável só com a biblioteca padrão do Go.
+
 ## Fases
 
 1. Estrutura de programas independentes e imagens Docker. **Concluída.**
@@ -89,4 +102,8 @@ O que já está definido:
 6. Comandos próprios para os testes das ferramentas do guia do Alpine, em
    [EQUIVALENCIAS.md](EQUIVALENCIAS.md). **Implementada na 1.5.0**; falta a homologação
    pelo responsável do projeto.
-7. Desktop e mobile, só quando o responsável do projeto pedir.
+7. Pendências pequenas do relatório: os dois testes de EDNS que faltavam (§7.1.3), nota e
+   achados principais (§7.1.4), falhas simuladas no `dns-mock` (§7.2.4) e esquema JSON
+   versionado (§7.3.4). **Implementada na 1.6.0**; falta a homologação pelo responsável do
+   projeto.
+8. Desktop e mobile, só quando o responsável do projeto pedir.
