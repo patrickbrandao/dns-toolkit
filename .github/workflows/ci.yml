@@ -46,3 +46,4 @@ jobs:
           docker run --rm --network dns dns-toolkit/bundle dnscompliance $args
           docker run --rm --network dns dns-toolkit/dnsmonitor -once mock:5533 example.test
           docker run --rm dns-toolkit/bundle sh -c 'dnsmock -lab -port 5533 >/dev/null & sleep 1; dnsdelegation -no-color -root 127.0.0.1 -port 5533 good.test'
+          docker run --rm --network dns dns-toolkit/dnscompare -servers mock:5533,tcp://mock:5533 example.test

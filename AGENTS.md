@@ -58,6 +58,8 @@ Run against the built-in mock (offline):
 - `internal/iterate/` — follows delegations from the root (`Walker`), with no
   resolver. `internal/delegation/` — the checks of `dnsdelegation`, defined in
   `checks.go`.
+- `internal/answer/` — asks a server and normalizes the response so that it can
+  be compared. `internal/compare/` — differences and snapshots of `dnscompare`.
 - `internal/ui/` — ANSI report renderer (respects `NO_COLOR`, TTY detection,
   `-color`/`-no-color`).
 - `internal/mockdns/` — mock zone `example.test` and UDP/TCP/DoT/DoH servers

@@ -18,6 +18,10 @@ FROM scratch AS base
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 USER 65532:65532
 
+FROM base AS dnscompare
+COPY --from=build /out/dnscompare /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dnscompare"]
+
 FROM base AS dnscompliance
 COPY --from=build /out/dnscompliance /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/dnscompliance"]

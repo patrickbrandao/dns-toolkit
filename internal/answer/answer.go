@@ -1,0 +1,227 @@
+// Package answer queries a server and reduces the response to a form that can
+// be compared with another one: order, letter case of names and message
+// compression do not matter.
+package answer
+
+import (
+	"encoding/hex"
+	"fmt"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/report"
+)
+
+// Question is a name and record type.
+type Question struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+func (q Question) String() string { return q.Name + " " + q.Type }
+
+// Record is one record of the answer section.
+type Record struct {
+	Name string `json:"name"` // lowercase
+	Type string `json:"type"`
+	TTL  uint32 `json:"ttl"`
+	Data string `json:"data"` // names in lowercase
+}
+
+// Answer is what a server said. Error is set when there was no valid response,
+// and then the other fields are empty.
+type Answer struct {
+	Rcode     string   `json:"rcode,omitempty"`
+	Flags     []string `json:"flags,omitempty"` // of AA, RA and AD, those that are set
+	Records   []Record `json:"records,omitempty"`
+	LatencyMS float64  `json:"latency_ms,omitempty"`
+	Error     string   `json:"error,omitempty"`
+}
+
+// Values returns the data of the records of the given type, sorted. CNAME
+// chains leading to them are left out.
+func (a Answer) Values(typ string) []string {
+	var out []string
+	for _, r := range a.Records {
+		if r.Type == typ {
+			out = append(out, r.Data)
+		}
+	}
+	return out
+}
+
+// MinTTL returns the lowest TTL among the records, or 0 without records.
+func (a Answer) MinTTL() uint32 {
+	var min uint32
+	for i, r := range a.Records {
+		if i == 0 || r.TTL < min {
+			min = r.TTL
+		}
+	}
+	return min
+}
+
+// Server is where and how to ask.
+type Server struct {
+	Client    client.Client
+	Transport string // udp, tcp, dot or doh
+	Recursive bool   // set RD
+}
+
+// ParseServer understands "host[:port]", optionally after a transport as in
+// "tcp://host" or "dot://host", and "https://host/path" for DoH.
+func ParseServer(s string, timeout time.Duration, insecure bool) (Server, error) {
+	srv := Server{Transport: "udp", Recursive: true, Client: client.Client{Timeout: timeout, Insecure: insecure}}
+	if strings.HasPrefix(s, "https://") {
+		host := strings.TrimPrefix(s, "https://")
+		if i := strings.IndexByte(host, '/'); i >= 0 {
+			host = host[:i]
+		} else {
+			s += "/dns-query"
+		}
+		if host == "" {
+			return srv, fmt.Errorf("no host in %q", s)
+		}
+		srv.Transport, srv.Client.Server, srv.Client.DoHURL = "doh", host, s
+		return srv, nil
+	}
+	rest := s
+	if i := strings.Index(s, "://"); i >= 0 {
+		srv.Transport, rest = s[:i], s[i+3:]
+		if srv.Transport != "udp" && srv.Transport != "tcp" && srv.Transport != "dot" {
+			return srv, fmt.Errorf("unknown transport in %q: use udp://, tcp://, dot:// or https://", s)
+		}
+	}
+	port := 53
+	if srv.Transport == "dot" {
+		port = 853
+	}
+	host, port, err := client.ParseServer(strings.TrimSuffix(rest, "/"), port)
+	if err != nil {
+		return srv, err
+	}
+	srv.Client.Server, srv.Client.Port, srv.Client.TLSPort = strings.Trim(host, "[]"), port, port
+	return srv, nil
+}
+
+// String identifies the server in reports.
+func (s Server) String() string {
+	switch s.Transport {
+	case "doh":
+		return s.Client.DoHURL
+	case "udp":
+		if s.Client.Port == 53 {
+			return s.Client.Server
+		}
+		return net.JoinHostPort(s.Client.Server, strconv.Itoa(s.Client.Port))
+	}
+	return s.Transport + "://" + net.JoinHostPort(s.Client.Server, strconv.Itoa(s.Client.Port))
+}
+
+// Ask sends q. A UDP timeout is retried once, because a single lost datagram
+// says nothing about the server.
+func (s Server) Ask(q Question) Answer {
+	typ, ok := dnsmsg.TypeByName(q.Type)
+	if !ok {
+		return Answer{Error: "unknown record type " + q.Type}
+	}
+	spec := client.QuerySpec{Name: q.Name, Type: typ, RD: s.Recursive, EDNS: true}
+	c := s.Client
+	m, lat, err := c.Exchange(s.Transport, spec)
+	if s.Transport == "udp" && client.IsTimeout(err) {
+		m, lat, err = c.Exchange(s.Transport, spec)
+	}
+	if err != nil {
+		return Answer{Error: client.DescribeErr(err)}
+	}
+	if issues := m.ResponseIssues(q.Name, typ); len(issues) > 0 {
+		return Answer{Error: "invalid response: " + strings.Join(issues, "; ")}
+	}
+	a := FromMessage(m)
+	a.LatencyMS = report.Millis(lat)
+	return a
+}
+
+// FromMessage reduces a response.
+func FromMessage(m *dnsmsg.Message) Answer {
+	a := Answer{Rcode: m.ExtendedRcodeName()}
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{{"AA", m.AA()}, {"RA", m.RA()}, {"AD", m.AD()}} {
+		if f.set {
+			a.Flags = append(a.Flags, f.name)
+		}
+	}
+	for _, rr := range m.Answers {
+		a.Records = append(a.Records, Record{
+			Name: strings.ToLower(dnsmsg.Fqdn(rr.Name)), Type: dnsmsg.TypeName(rr.Type), TTL: rr.TTL, Data: data(m, rr),
+		})
+	}
+	sort.Slice(a.Records, func(i, j int) bool {
+		x, y := a.Records[i], a.Records[j]
+		if x.Name != y.Name {
+			return x.Name < y.Name
+		}
+		if x.Type != y.Type {
+			return x.Type < y.Type
+		}
+		return x.Data < y.Data
+	})
+	return a
+}
+
+// data renders RDATA so that equal records give equal text.
+func data(m *dnsmsg.Message, rr dnsmsg.RR) string {
+	text := m.RRText(rr)
+	switch rr.Type {
+	case dnsmsg.TypeNS, dnsmsg.TypeCNAME, dnsmsg.TypePTR, dnsmsg.TypeMX, dnsmsg.TypeSRV, dnsmsg.TypeSOA:
+		return strings.ToLower(text)
+	}
+	if strings.HasPrefix(text, `\# `) { // RRText shortens types it does not know
+		return fmt.Sprintf(`\# %d %s`, len(rr.Data), strings.ToUpper(hex.EncodeToString(rr.Data)))
+	}
+	return text
+}
+
+// ParseQuestions reads names, each followed by nothing or by types, as in
+// "example.com", "example.com MX" or "example.com A,MX". Names without a type
+// get the defaults.
+func ParseQuestions(lines []string, defaults []string) ([]Question, error) {
+	var out []Question
+	seen := map[Question]bool{}
+	for _, line := range lines {
+		if i := strings.IndexByte(line, '#'); i >= 0 {
+			line = line[:i]
+		}
+		f := strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == '\r' })
+		if len(f) == 0 {
+			continue
+		}
+		name, err := dnsmsg.SanitizeName(f[0])
+		if err != nil {
+			return nil, fmt.Errorf("invalid name %q: %w", f[0], err)
+		}
+		types := f[1:]
+		if len(types) == 0 {
+			types = defaults
+		}
+		for _, t := range types {
+			t = strings.ToUpper(t)
+			if _, ok := dnsmsg.TypeByName(t); !ok {
+				return nil, fmt.Errorf("unknown record type %q", t)
+			}
+			q := Question{strings.ToLower(dnsmsg.Fqdn(name)), t}
+			if !seen[q] {
+				seen[q] = true
+				out = append(out, q)
+			}
+		}
+	}
+	return out, nil
+}

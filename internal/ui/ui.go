@@ -234,3 +234,13 @@ func (p *Printer) printSummary(r *report.Report) {
 	fmt.Fprintln(p.Out, p.cyan(strings.Repeat("━", 78)))
 	fmt.Fprintln(p.Out)
 }
+
+// Mark returns text after the icon of s, in its colour. Tools with their own
+// output format use it to look like the report.
+func (p *Printer) Mark(s report.Status, text string) string {
+	code, icon, _ := p.statusStyle(s)
+	return p.paint(code, icon+" "+text)
+}
+
+// Dim returns secondary text.
+func (p *Printer) Dim(text string) string { return p.dim(text) }
