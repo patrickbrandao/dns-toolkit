@@ -51,6 +51,7 @@ Um item que não é objeto, como um registro de AXFR, vem em `value`.
 | `dns-mock` | só `summary`, com os endereços; `servers` e `zones` com `-lab` |
 | `dns-propagation` | `resolvers` |
 | `dns-query` | `results`; `records` em AXFR e IXFR |
+| `dns-resolver-burn` | `interval`, com `-interval`, à medida que cada janela termina |
 | `dns-trace` | `steps` |
 | `dns-update` | `results`, à medida que cada mensagem é respondida |
 | `dns-validate` | `results` e `answers` |

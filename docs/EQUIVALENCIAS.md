@@ -76,6 +76,15 @@ que amplificam ataques.
 | mDNS, 5353/udp | `dns-amp-scan -mdns` | não |
 | As outras 25, como NTP e SNMP | nenhum: não são DNS | |
 
+## dns-stress
+
+O [dns-stress](https://github.com/patrickbrandao/dns-stress) é uma ferramenta anterior do mesmo
+autor (em C, 2014) para gerar alto volume de consultas contra um servidor DNS.
+
+| Recurso | Comando | Comparado |
+|---|---|---|
+| Listas de domínios, prefixos, `www`, todos os tipos (`ALL`/`LEGACY`), contagem, laço contínuo e modo sem leitura | [`dns-resolver-burn`](DNS-RESOLVER-BURN.md) — reescrito em Go com zero alocações no caminho crítico, perfis de estresse (`water-torture`, `mixed-chaos`, etc.), ondas, sonda canário e `-shard` | com `dns-mock` e BIND |
+
 ## O que não tem equivalente
 
 O conjunto testa e verifica; não administra servidores nem zonas.

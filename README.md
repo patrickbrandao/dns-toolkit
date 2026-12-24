@@ -12,6 +12,7 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | `dns-propagation` | Mostra quais resolvedores públicos já têm a resposta atual ([documentação](docs/DNS-PROPAGATION.md)) |
 | `dns-amp-scan` | Encontra servidores DNS que amplificam ataques DDoS ([documentação](docs/DNS-AMP-SCAN.md)) |
 | `dns-bench` | Mede um servidor sob carga, com taxa e duração limitadas ([documentação](docs/DNS-BENCH.md)) |
+| `dns-resolver-burn` | Gerador de estresse de alto desempenho e baixo consumo para endurecer resolvedores ([documentação](docs/DNS-RESOLVER-BURN.md)) |
 | `dns-query` | Consulta com controle total: EDNS, TSIG, AXFR, NOTIFY, DoT e DoH ([documentação](docs/DNS-QUERY.md)) |
 | `dns-trace` | Mostra o caminho da raiz à resposta, com o que cada servidor disse ([documentação](docs/DNS-TRACE.md)) |
 | `dns-validate` | Valida DNSSEC da raiz à resposta, testa resolvedores e DANE ([documentação](docs/DNS-VALIDATE.md)) |
@@ -231,6 +232,7 @@ cmd/dns-delegation/   verificador de delegação
 cmd/dns-monitor/      monitor de servidores
 cmd/dns-propagation/  verificador de propagação
 cmd/dns-query/        consulta com controle total
+cmd/dns-resolver-burn/  gerador de estresse de alto desempenho para resolvedores
 cmd/dns-trace/        caminho da raiz à resposta
 cmd/dns-validate/     validador DNSSEC
 cmd/dns-keys/         chaves, DS e âncoras
@@ -251,6 +253,7 @@ internal/propagation/  resposta atual e estado de cada resolvedor
 internal/pool/       concorrência limitada
 internal/exposure/   recursão aberta, fator de amplificação e mDNS exposto
 internal/bench/      carga a taxa fixa e medidas
+internal/burn/       motor de estresse de alto desempenho e baixo consumo
 internal/query/      consultas com todas as opções
 internal/transfer/   AXFR e IXFR
 internal/tsig/       assinatura TSIG

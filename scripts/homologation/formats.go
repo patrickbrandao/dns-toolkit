@@ -29,20 +29,21 @@ func formats(c *C, tool string) {
 		root[1] = net4 + "10"
 	}
 	args := map[string][]string{
-		"dns-amp-scan":    {"-port", strconv.Itoa(r.dns), "-name", "www.homolog.test", c.address(r, 13)},
-		"dns-bench":       {"-qps", "50", "-duration", "300ms", r.udp(), "www.homolog.test"},
-		"dns-compare":     {"-all", "-types", "A", "-servers", r.udp() + "," + r.tcp(), "www.homolog.test"},
-		"dns-compliance":  {"-insecure", "-samples", "1", "-types", "A", "-port", strconv.Itoa(r.dns), "-tls-port", strconv.Itoa(r.dot), "-doh-url", r.url(), r.host, "homolog.test"},
-		"dns-delegation":  root,
-		"dns-keys":        {"-nsec3hash", "- 0", "homolog.test"},
-		"dns-mock":        {"-port", "0"},
-		"dns-monitor":     {"-once", r.udp(), "www.homolog.test"},
-		"dns-propagation": {"-resolvers", r.udp(), "-expect", "192.0.2.80", "www.homolog.test"},
-		"dns-query":       {"@" + r.udp(), "www.homolog.test"},
-		"dns-trace":       root,
-		"dns-update":      {a.udp(), "homolog.test"},
-		"dns-validate":    {"-server", r.udp(), "www.homolog.test"},
-		"dns-zonecheck":   {"x.test", c.path(o, "x.zone")},
+		"dns-amp-scan":      {"-port", strconv.Itoa(r.dns), "-name", "www.homolog.test", c.address(r, 13)},
+		"dns-bench":         {"-qps", "50", "-duration", "300ms", r.udp(), "www.homolog.test"},
+		"dns-compare":       {"-all", "-types", "A", "-servers", r.udp() + "," + r.tcp(), "www.homolog.test"},
+		"dns-compliance":    {"-insecure", "-samples", "1", "-types", "A", "-port", strconv.Itoa(r.dns), "-tls-port", strconv.Itoa(r.dot), "-doh-url", r.url(), r.host, "homolog.test"},
+		"dns-delegation":    root,
+		"dns-keys":          {"-nsec3hash", "- 0", "homolog.test"},
+		"dns-mock":          {"-port", "0"},
+		"dns-monitor":       {"-once", r.udp(), "www.homolog.test"},
+		"dns-propagation":   {"-resolvers", r.udp(), "-expect", "192.0.2.80", "www.homolog.test"},
+		"dns-query":         {"@" + r.udp(), "www.homolog.test"},
+		"dns-resolver-burn": {"-qps", "100", "-count", "10", "-workers", "1", r.udp(), "www.homolog.test"},
+		"dns-trace":         root,
+		"dns-update":        {a.udp(), "homolog.test"},
+		"dns-validate":      {"-server", r.udp(), "www.homolog.test"},
+		"dns-zonecheck":     {"x.test", c.path(o, "x.zone")},
 	}[tool]
 	if tool == "dns-mock" {
 		o.after, o.sig = time.Second, syscall.SIGTERM

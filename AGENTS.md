@@ -82,6 +82,10 @@ Run against the built-in mock (offline):
   `MaxDuration`, `MaxInFlight`) and the `-yes` confirmation outside private
   networks are requirements of the project owner: do not relax them. Tests must
   only load servers on 127.0.0.1.
+- `internal/burn/` — low-CPU, low-memory, zero-alloc high-throughput stress engine for
+  `dns-resolver-burn` (profiles, waves, persistent multi-socket UDP, fire-and-forget +
+  canary, container sharding). Keep `-yes` outside private networks, pinned target IP,
+  no source-IP spoofing, and tests only against 127.0.0.1.
 - `internal/exposure/` — open resolvers, measured amplification and exposed mDNS, for
   `dns-amp-scan` and `dns-compliance`. It is for auditing one's own networks: keep its limits
   (`MaxTargets`, `MaxRate`, `MaxParallel`), the `-yes` confirmation and targets given only as

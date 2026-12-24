@@ -1,0 +1,513 @@
+package burn
+
+import (
+	"context"
+	"net"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/tsig"
+)
+
+func TestHistogram(t *testing.T) {
+	var h1, h2 Histogram
+	for i := 1; i <= 50; i++ {
+		h1.Add(time.Duration(i) * time.Millisecond)
+	}
+	for i := 51; i <= 100; i++ {
+		h2.Add(time.Duration(i) * time.Millisecond)
+	}
+	h1.Merge(&h2)
+	if h1.Count() != 100 {
+		t.Fatalf("count = %d, want 100", h1.Count())
+	}
+	s := h1.Summary()
+	if s.Min != 1 || s.Max != 100 {
+		t.Errorf("min/max = %.2f/%.2f, want 1/100", s.Min, s.Max)
+	}
+	if s.P50 < 48 || s.P50 > 53 {
+		t.Errorf("p50 = %.2f, want ~50", s.P50)
+	}
+	if s.P95 < 92 || s.P95 > 98 {
+		t.Errorf("p95 = %.2f, want ~95", s.P95)
+	}
+	if s.P99 < 96 || s.P99 > 100 {
+		t.Errorf("p99 = %.2f, want ~99", s.P99)
+	}
+	h1.Reset()
+	if h1.Count() != 0 {
+		t.Errorf("after reset count = %d", h1.Count())
+	}
+}
+
+func TestParseTypes(t *testing.T) {
+	codes, names, err := ParseTypes("a, aaaa, A, mx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(names, []string{"A", "AAAA", "MX"}) || len(codes) != 3 {
+		t.Fatalf("got %v / %v", codes, names)
+	}
+
+	allCodes, allNames, err := ParseTypes("ALL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allCodes) != 16 || !slices.Equal(allNames, AllTypes) {
+		t.Fatalf("ALL = %v", allNames)
+	}
+
+	legCodes, legNames, err := ParseTypes("LEGACY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legCodes) != 16 || !slices.Equal(legNames, LegacyAllTypes) {
+		t.Fatalf("LEGACY = %v", legNames)
+	}
+
+	if _, _, err := ParseTypes("NO_SUCH_TYPE"); err == nil {
+		t.Error("expected error for unknown type")
+	}
+}
+
+func TestParseEntriesPrefixesAndShard(t *testing.T) {
+	defTypes, _, _ := ParseTypes("A")
+	entries, err := ParseEntries([]string{
+		"# comment",
+		"  ",
+		"example.test\r",
+		"sub.example.test A,MX # inline comment",
+		"EXAMPLE.TEST", // duplicate
+		"third.test",
+		"fourth.test",
+	}, defTypes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 4 {
+		t.Fatalf("entries = %d, want 4", len(entries))
+	}
+	if entries[1].Name != "sub.example.test" || len(entries[1].Types) != 2 {
+		t.Fatalf("entry[1] = %+v", entries[1])
+	}
+
+	// Verify sharding partitions cleanly with zero overlap.
+	var got []string
+	for shardIdx := 1; shardIdx <= 2; shardIdx++ {
+		p := &Plan{
+			Entries:      slices.Clone(entries),
+			DefaultTypes: defTypes,
+			Types:        []string{"A"},
+			ShardIndex:   shardIdx,
+			ShardTotal:   2,
+		}
+		if err := p.Compile(); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range p.Entries {
+			got = append(got, e.Name)
+		}
+	}
+	if len(got) != 4 {
+		t.Fatalf("sharded total = %d, want 4 (%v)", len(got), got)
+	}
+
+	// Prefixes parsing and validation
+	prefs, err := ParsePrefixes([]string{"# header", "www\r", "mail", "www", "a.b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prefs) != 3 || prefs[0].Name != "www" || prefs[1].Name != "mail" || prefs[2].Name != "a.b" {
+		t.Fatalf("prefs = %+v", prefs)
+	}
+
+	// Wire length overflow rejected during Compile
+	longLabel := strings.Repeat("a", 60)
+	longDomain := longLabel + "." + longLabel + "." + longLabel + ".example.test"
+	longEntries, err := ParseEntries([]string{longDomain}, defTypes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pOver := &Plan{
+		Entries:      longEntries,
+		DefaultTypes: defTypes,
+		Types:        []string{"A"},
+		RandomSubLen: 60,
+		RandomDepth:  2,
+	}
+	if err := pOver.Compile(); err == nil {
+		t.Error("expected wire length > 255 error")
+	}
+}
+
+func TestPacketBuilderZeroAllocAndFeatures(t *testing.T) {
+	defTypes, defNames, _ := ParseTypes("A,MX")
+	entries, err := ParseEntries([]string{"example.test"}, defTypes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefs, err := ParsePrefixes([]string{"mail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Classic expansion with prefix + www + multiple types
+	p := &Plan{
+		Entries:      entries,
+		Prefixes:     prefs,
+		WWW:          true,
+		DefaultTypes: defTypes,
+		Types:        defNames,
+		Recursive:    true,
+		EDNSSize:     1232,
+	}
+	if err := p.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	gen := newWorkerGen(p, 42, 0)
+	buf := make([]byte, 0, 1024)
+	var seen []string
+	for i := 0; i < 4; i++ {
+		pkt, qt, _ := gen.nextPacket(buf[:0], uint16(100+i))
+		m, err := dnsmsg.Unpack(pkt)
+		if err != nil {
+			t.Fatalf("unpack %d: %v", i, err)
+		}
+		if m.ID != uint16(100+i) || !m.RD() {
+			t.Fatalf("bad header: id=%d rd=%v", m.ID, m.RD())
+		}
+		q, _ := m.FirstQuestion()
+		if q.Type != qt {
+			t.Fatalf("qtype mismatch %d vs %d", q.Type, qt)
+		}
+		seen = append(seen, q.Name+" "+dnsmsg.TypeName(q.Type))
+	}
+	want := []string{"mail.example.test A", "mail.example.test MX", "www.example.test A", "www.example.test MX"}
+	if !slices.Equal(seen, want) {
+		t.Fatalf("expansion = %v, want %v", seen, want)
+	}
+
+	// 2. Verify zero heap allocations per packet in hot path!
+	allocs := testing.AllocsPerRun(200, func() {
+		_, _, _ = gen.nextPacket(buf[:0], 1234)
+	})
+	if allocs != 0 {
+		t.Errorf("nextPacket allocated %.1f times/op, want 0", allocs)
+	}
+
+	// 3. Test every built-in profile + cookie + padding + 0x20 case randomization
+	for _, prof := range Profiles {
+		t.Run(prof, func(t *testing.T) {
+			pl := &Plan{
+				Entries:      slices.Clone(entries),
+				DefaultTypes: defTypes,
+				Types:        defNames,
+				Profile:      prof,
+				Recursive:    true,
+			}
+			if err := pl.ApplyProfile(map[string]bool{}); err != nil {
+				t.Fatal(err)
+			}
+			if prof == ProfileWaterTorture {
+				pl.CaseRand = true
+				pl.Cookie = true
+				pl.PayloadPad = 32
+			}
+			if err := pl.Compile(); err != nil {
+				t.Fatal(err)
+			}
+			g := newWorkerGen(pl, 99, 0)
+			b := make([]byte, 0, 1024)
+			uniq := map[string]bool{}
+			for i := 0; i < 20; i++ {
+				pkt, _, _ := g.nextPacket(b[:0], uint16(i+1))
+				m, err := dnsmsg.Unpack(pkt)
+				if err != nil {
+					t.Fatalf("profile %s iter %d unpack: %v", prof, i, err)
+				}
+				q, ok := m.FirstQuestion()
+				if !ok {
+					t.Fatalf("profile %s missing question", prof)
+				}
+				uniq[q.Name] = true
+				if !strings.HasSuffix(strings.ToLower(q.Name), "example.test") {
+					t.Errorf("profile %s unexpected qname %q", prof, q.Name)
+				}
+				if prof == ProfileWaterTorture {
+					optRR, hasOPT := m.OPT()
+					if !hasOPT {
+						t.Fatal("expected OPT RR")
+					}
+					info, err := dnsmsg.ParseOPT(optRR)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !info.HasOption(dnsmsg.EDNSOptionCookie) || !info.HasOption(dnsmsg.EDNSOptionPadding) {
+						t.Errorf("expected cookie and padding options: %+v", info.Options)
+					}
+				}
+			}
+			if prof == ProfileWaterTorture || prof == ProfileCacheMiss || prof == ProfileNXDomainStorm {
+				if len(uniq) < 15 {
+					t.Errorf("profile %s expected unique random names, got only %d", prof, len(uniq))
+				}
+			}
+		})
+	}
+}
+
+func TestZipfDistribution(t *testing.T) {
+	defTypes, defNames, _ := ParseTypes("A")
+	var lines []string
+	for i := 0; i < 20; i++ {
+		lines = append(lines, string(rune('a'+i))+".example.test")
+	}
+	entries, err := ParseEntries(lines, defTypes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Plan{Entries: entries, DefaultTypes: defTypes, Types: defNames, Zipf: 1.5, Recursive: true}
+	if err := p.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	g := newWorkerGen(p, 7, 0)
+	buf := make([]byte, 0, 512)
+	hits := map[string]int{}
+	for i := 0; i < 1000; i++ {
+		pkt, _, _ := g.nextPacket(buf[:0], uint16(i))
+		m, _ := dnsmsg.Unpack(pkt)
+		q, _ := m.FirstQuestion()
+		hits[q.Name]++
+	}
+	if hits["a.example.test"] <= hits["t.example.test"]*3 {
+		t.Errorf("Zipf did not favor head over tail: head=%d tail=%d", hits["a.example.test"], hits["t.example.test"])
+	}
+}
+
+func TestRunUDPMeasuredAndFireAndForget(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{
+		UDP: true, TCP: true, DoT: true, DoH: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+
+	// 1. Measured UDP with exact count, water-torture profile, 2 workers x 2 sockets, interval telemetry
+	t.Run("udp-measured-water-torture", func(t *testing.T) {
+		defTypes, defNames, _ := ParseTypes("A")
+		entries, _ := ParseEntries([]string{"example.test"}, defTypes)
+		plan := &Plan{
+			Entries:      entries,
+			DefaultTypes: defTypes,
+			Types:        defNames,
+			Profile:      ProfileWaterTorture,
+			Recursive:    true,
+		}
+		_ = plan.ApplyProfile(map[string]bool{})
+		if err := plan.Compile(); err != nil {
+			t.Fatal(err)
+		}
+		target, err := answer.ParseServer(srv.UDPAddr, time.Second, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var snaps int32
+		res, err := Run(context.Background(), Config{
+			Server:   target,
+			Plan:     plan,
+			QPS:      500,
+			Count:    60,
+			Workers:  2,
+			Sockets:  2,
+			Interval: 50 * time.Millisecond,
+			OnInterval: func(s Snapshot) {
+				atomic.AddInt32(&snaps, 1)
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Sent != 60 {
+			t.Errorf("sent = %d, want 60", res.Sent)
+		}
+		if res.Answered == 0 || res.LossPercent > 5 {
+			t.Errorf("answered = %d, loss = %.2f%%", res.Answered, res.LossPercent)
+		}
+		if res.TXBytes == 0 || res.RXBytes == 0 {
+			t.Errorf("bytes tx=%d rx=%d", res.TXBytes, res.RXBytes)
+		}
+		if res.Rcodes["NXDOMAIN"] == 0 {
+			t.Errorf("water-torture expected NXDOMAINs, got %v", res.Rcodes)
+		}
+		if atomic.LoadInt32(&snaps) == 0 {
+			t.Error("expected at least one interval snapshot")
+		}
+	})
+
+	// 2. Fire-and-forget (-no-recv) with -canary
+	t.Run("udp-fire-and-forget-canary", func(t *testing.T) {
+		defTypes, defNames, _ := ParseTypes("A")
+		entries, _ := ParseEntries([]string{"example.test"}, defTypes)
+		plan := &Plan{Entries: entries, DefaultTypes: defTypes, Types: defNames, Recursive: true, NoEDNS: true}
+		if err := plan.Compile(); err != nil {
+			t.Fatal(err)
+		}
+		target, _ := answer.ParseServer(srv.UDPAddr, time.Second, false)
+		res, err := Run(context.Background(), Config{
+			Server:         target,
+			Plan:           plan,
+			QPS:            0, // unlimited!
+			Count:          200,
+			Workers:        2,
+			Sockets:        2,
+			NoRecv:         true,
+			CanaryInterval: 50 * time.Millisecond,
+			CanaryName:     "example.test",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.NoRecv || res.Sent != 200 || res.TXBytes == 0 {
+			t.Fatalf("unexpected fire-and-forget result: %+v", res)
+		}
+		if res.Canary == nil || res.Canary.Probes == 0 || res.Canary.Answered == 0 {
+			t.Fatalf("expected canary probes to succeed: %+v", res.Canary)
+		}
+	})
+
+	// 3. TCP, DoT, DoH transports
+	for _, tc := range []struct {
+		name string
+		addr string
+	}{
+		{"tcp", "tcp://" + srv.TCPAddr},
+		{"dot", "dot://" + srv.DoTAddr},
+		{"doh", "https://" + srv.DoHAddr + "/dns-query"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defTypes, defNames, _ := ParseTypes("A")
+			entries, _ := ParseEntries([]string{"example.test"}, defTypes)
+			target, err := answer.ParseServer(tc.addr, 2*time.Second, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := &Plan{Entries: entries, DefaultTypes: defTypes, Types: defNames, Recursive: true, DoH: target.Transport == "doh"}
+			if err := plan.Compile(); err != nil {
+				t.Fatal(err)
+			}
+			res, err := Run(context.Background(), Config{
+				Server:  target,
+				Plan:    plan,
+				QPS:     200,
+				Count:   12,
+				Workers: 2,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Sent != 12 || res.Answered != 12 || res.Rcodes["NOERROR"] != 12 {
+				t.Errorf("%s: sent=%d answered=%d rcodes=%v err=%q", tc.name, res.Sent, res.Answered, res.Rcodes, res.LastError)
+			}
+		})
+	}
+
+	// 4. TSIG signed UDP
+	t.Run("udp-tsig", func(t *testing.T) {
+		key, err := tsig.ParseKey("burn.key:c2VjcmV0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tsigSrv, err := mockdns.Start(mockdns.Options{UDP: true, TSIG: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tsigSrv.Stop()
+
+		defTypes, defNames, _ := ParseTypes("A")
+		entries, _ := ParseEntries([]string{"example.test"}, defTypes)
+		target, _ := answer.ParseServer(tsigSrv.UDPAddr, time.Second, false)
+		plan := &Plan{Entries: entries, DefaultTypes: defTypes, Types: defNames, Recursive: true, Key: key}
+		if err := plan.Compile(); err != nil {
+			t.Fatal(err)
+		}
+		res, err := Run(context.Background(), Config{Server: target, Plan: plan, QPS: 100, Count: 5, Workers: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Answered != 5 || res.Invalid != 0 {
+			t.Errorf("tsig: answered=%d invalid=%d err=%q", res.Answered, res.Invalid, res.LastError)
+		}
+	})
+}
+
+func TestAutoStopOnLoss(t *testing.T) {
+	// Start a UDP listener on 127.0.0.1 that drops every packet to trigger -stop-on-loss.
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+
+	defTypes, defNames, _ := ParseTypes("A")
+	entries, _ := ParseEntries([]string{"example.test"}, defTypes)
+	plan := &Plan{Entries: entries, DefaultTypes: defTypes, Types: defNames, Recursive: true}
+	_ = plan.Compile()
+	target, _ := answer.ParseServer(pc.LocalAddr().String(), 80*time.Millisecond, false)
+
+	res, err := Run(context.Background(), Config{
+		Server:     target,
+		Plan:       plan,
+		QPS:        300,
+		Duration:   5 * time.Second,
+		Workers:    1,
+		Interval:   100 * time.Millisecond,
+		StopOnLoss: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StopReason == "" {
+		t.Errorf("expected StopReason for -stop-on-loss, got empty (sent=%d timeouts=%d loss=%.2f)", res.Sent, res.Timeouts, res.LossPercent)
+	}
+	if res.Seconds > 3 {
+		t.Errorf("expected early stop well before 5s, ran %.2fs", res.Seconds)
+	}
+}
+
+func TestWavesAndPin(t *testing.T) {
+	for _, w := range Waves {
+		cfg := Config{QPS: 1000, StartQPS: 100, Duration: 10 * time.Second, Wave: w, WavePeriod: 4 * time.Second}
+		for _, sec := range []float64{0, 1, 2, 3, 5, 10} {
+			r := cfg.rateAt(time.Duration(sec * float64(time.Second)))
+			if r < 1 || r > 1000.1 {
+				t.Errorf("wave %s at %.0fs = %.2f out of bounds", w, sec, r)
+			}
+		}
+	}
+
+	// Pin local vs non-local (documentation IPs, zero packets sent)
+	localSrv, _ := answer.ParseServer("127.0.0.1:53", time.Second, false)
+	out, err := Pin(context.Background(), &localSrv, time.Second)
+	if err != nil || out.IsValid() {
+		t.Errorf("local pin = (%v, %v)", out, err)
+	}
+
+	extSrv, _ := answer.ParseServer("192.0.2.1:53", time.Second, false)
+	out, err = Pin(context.Background(), &extSrv, time.Second)
+	if err != nil || !out.IsValid() || out.String() != "192.0.2.1" {
+		t.Errorf("external pin = (%v, %v)", out, err)
+	}
+
+	v6Srv, _ := answer.ParseServer("[2001:db8::1]:53", time.Second, false)
+	v6Srv.Client.Family = "4"
+	if _, err := Pin(context.Background(), &v6Srv, time.Second); err == nil {
+		t.Error("expected -4 error for IPv6 literal")
+	}
+}

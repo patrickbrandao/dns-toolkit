@@ -19,7 +19,7 @@ import (
 )
 
 var programs = []string{"dns-amp-scan", "dns-bench", "dns-capture", "dns-compare", "dns-compliance", "dns-delegation", "dns-keys", "dns-mdns", "dns-mock",
-	"dns-monitor", "dns-propagation", "dns-query", "dns-trace", "dns-update", "dns-validate", "dns-zonecheck"}
+	"dns-monitor", "dns-propagation", "dns-query", "dns-resolver-burn", "dns-trace", "dns-update", "dns-validate", "dns-zonecheck"}
 
 const (
 	noLab       = "o macOS só tem 127.0.0.1; o laboratório roda no Docker"
@@ -76,6 +76,8 @@ func cases() []testCase {
 		testCase{tool: "dns-bench", name: "perda conhecida de 10%", alone: true, run: benchLoss},
 		testCase{tool: "dns-bench", name: "BIND nos quatro transportes", alone: true, run: benchBIND},
 		testCase{tool: "dns-bench", name: "limites, -yes e Ctrl-C", run: benchLimits},
+		testCase{tool: "dns-resolver-burn", name: "contagem, water-torture e fire-and-forget com canário", alone: true, run: burnCountAndProfiles},
+		testCase{tool: "dns-resolver-burn", name: "BIND nos quatro transportes, -yes e Ctrl-C", run: burnBINDAndSafety},
 		testCase{tool: "dns-amp-scan", name: "resolvedor e autoritativos BIND, tamanhos conferidos com o dig", run: ampScanBIND},
 		testCase{tool: "dns-amp-scan", name: "resolvedor aberto simulado, limites e -yes", run: ampScanLimits},
 		testCase{tool: "bundle", name: "todos os programas na imagem", only: "docker", why: dockerOnly, run: bundle},

@@ -81,6 +81,10 @@ FROM base AS dns-query
 COPY --from=build /out/dns-query /usr/local/bin/
 ENTRYPOINT ["entrypoint", "dns-query"]
 
+FROM base AS dns-resolver-burn
+COPY --from=build /out/dns-resolver-burn /usr/local/bin/
+ENTRYPOINT ["entrypoint", "dns-resolver-burn"]
+
 FROM base AS dns-trace
 COPY --from=build /out/dns-trace /usr/local/bin/
 ENTRYPOINT ["entrypoint", "dns-trace"]
