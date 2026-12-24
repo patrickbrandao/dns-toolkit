@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path/filepath"
 	"sync"
 	"time"
@@ -15,50 +16,15 @@ import (
 	"dnstoolkit/internal/sensor"
 )
 
-const (
-	maxEvents  = 500 // kept in memory, newest first
-	closeGrace = 3 * time.Second
-)
-
-// state summarizes a target or a whole sensor. Higher values are worse.
-type state int
-
-const (
-	stateOK      state = iota
-	stateWaiting       // no result yet
-	stateFailing       // failing, still below the sensor's threshold
-	stateDown          // failure reported
-)
-
-func (s state) String() string {
-	return [...]string{"OK", "Aguardando", "Instável", "Falha"}[s]
-}
-
-type targetView struct {
-	Target string
-	State  state
-	Last   monitor.Result // zero while waiting
-}
-
-type sensorView struct {
-	Sensor  sensor.Sensor // with defaults applied
-	State   state         // the worst of its targets
-	Targets []targetView
-}
-
-type targetKey struct{ sensor, target string }
-
-type targetStatus struct {
-	last monitor.Result
-	down bool
-}
+const closeGrace = 3 * time.Second
 
 // engine owns the configuration file and the monitoring behind the window. It
 // knows nothing about the interface. Edits must come from a single goroutine;
 // everything else may be called from any.
 type engine struct {
-	path string
-	mgr  *monitor.Manager
+	path  string
+	mgr   *monitor.Manager
+	board *monitor.Board
 
 	// Set before start. They run on background goroutines.
 	onChange func()
@@ -67,9 +33,7 @@ type engine struct {
 	mu      sync.Mutex
 	cfg     monitorconf.Config // as written in the file
 	active  []sensor.Sensor    // cfg.Sensors with defaults applied
-	status  map[targetKey]targetStatus
-	events  []monitor.Event
-	problem string // last delivery error
+	problem string             // last delivery error
 
 	outMu sync.Mutex // guards out; never held together with mu
 	out   *notify.Fanout
@@ -86,9 +50,9 @@ func newEngine(path string) (*engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	e := &engine{path: path, cfg: cfg, active: active, status: map[targetKey]targetStatus{},
+	e := &engine{path: path, cfg: cfg, active: active, board: monitor.NewBoard(),
 		onChange: func() {}, onEvent: func(monitor.Event) {}}
-	e.mgr = monitor.NewManager(e.result, e.event, e.stopped)
+	e.mgr = monitor.NewManager(e.result, e.event, e.board.Forget)
 	return e, nil
 }
 
@@ -136,24 +100,12 @@ func (e *engine) setOutput(notifiers []notify.Notifier) {
 }
 
 func (e *engine) result(r monitor.Result) {
-	e.mu.Lock()
-	k := targetKey{r.Sensor, r.Target}
-	st := e.status[k]
-	st.last = r
-	e.status[k] = st
-	e.mu.Unlock()
+	e.board.Result(r)
 	e.onChange()
 }
 
 func (e *engine) event(ev monitor.Event) {
-	e.mu.Lock()
-	k := targetKey{ev.Sensor, ev.Target}
-	st := e.status[k]
-	st.down = ev.Event == monitor.Failure
-	e.status[k] = st
-	e.events = append([]monitor.Event{ev}, e.events[:min(len(e.events), maxEvents-1)]...)
-	e.mu.Unlock()
-
+	e.board.Event(ev)
 	e.outMu.Lock()
 	if e.out != nil {
 		e.out.Send(ev)
@@ -161,17 +113,6 @@ func (e *engine) event(ev monitor.Event) {
 	e.outMu.Unlock()
 	e.onEvent(ev)
 	e.onChange()
-}
-
-// stopped forgets the results of a sensor that was removed or changed.
-func (e *engine) stopped(name string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for k := range e.status {
-		if k.sensor == name {
-			delete(e.status, k)
-		}
-	}
 }
 
 func (e *engine) deliveryError(destination string, err error) {
@@ -185,36 +126,18 @@ func (e *engine) deliveryError(destination string, err error) {
 	e.onChange()
 }
 
-// snapshot is a consistent copy of what the window shows.
+// snapshot is what the window shows.
 type snapshot struct {
-	Sensors []sensorView
+	Sensors []monitor.SensorStatus
 	Events  []monitor.Event
 	Problem string
 }
 
 func (e *engine) snapshot() snapshot {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	out := snapshot{Events: append([]monitor.Event(nil), e.events...), Problem: e.problem}
-	for _, s := range e.active {
-		v := sensorView{Sensor: s}
-		for _, t := range s.Targets() {
-			st, seen := e.status[targetKey{s.Name, t}]
-			tv := targetView{Target: t, Last: st.last}
-			switch {
-			case !seen:
-				tv.State = stateWaiting
-			case st.down:
-				tv.State = stateDown
-			case !st.last.OK:
-				tv.State = stateFailing
-			}
-			v.State = max(v.State, tv.State)
-			v.Targets = append(v.Targets, tv)
-		}
-		out.Sensors = append(out.Sensors, v)
-	}
-	return out
+	active, problem := e.active, e.problem
+	e.mu.Unlock()
+	return snapshot{Sensors: e.board.Status(active), Events: e.board.Events(math.MaxInt), Problem: problem}
 }
 
 // sensor returns the definition of a sensor as written in the file.

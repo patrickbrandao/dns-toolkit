@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"dnstoolkit/internal/monitorapi"
 	"dnstoolkit/internal/notify"
 	"dnstoolkit/internal/sensor"
 )
@@ -18,6 +19,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		Config: sensor.Config{Sensors: []sensor.Sensor{{Name: "ns1", Kind: sensor.Authoritative,
 			Server: "192.0.2.1", Domains: []string{"example.test"}}}},
 		Notify: notify.Config{Webhook: &notify.WebhookConfig{URL: "https://x.test/", Headers: map[string]string{"A": "b"}}},
+		API:    &monitorapi.Config{Listen: ":8053", Token: "x"},
 	}
 	for i := 0; i < 2; i++ { // the second save replaces the file
 		if err := want.Save(path); err != nil {

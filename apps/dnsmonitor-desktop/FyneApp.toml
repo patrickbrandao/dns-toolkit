@@ -3,4 +3,4 @@ Icon = "Icon.png"
 Name = "DNS Monitor"
 ID = "dnstoolkit.desktop"
 Version = "1.2.0"
-Build = 5
+Build = 1

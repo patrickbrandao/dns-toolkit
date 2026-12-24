@@ -1,5 +1,5 @@
 // Package monitorconf reads and writes the monitoring configuration file:
-// sensors, their defaults and the notification destinations. The command-line
+// sensors, their defaults, the notification destinations and the API. The command-line
 // monitor and the graphical apps use the same format.
 package monitorconf
 
@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"dnstoolkit/internal/monitorapi"
 	"dnstoolkit/internal/notify"
 	"dnstoolkit/internal/sensor"
 )
@@ -19,6 +20,8 @@ import (
 type Config struct {
 	sensor.Config
 	Notify notify.Config `json:"notify"`
+	// API is served by the command-line monitor only.
+	API *monitorapi.Config `json:"api,omitempty"`
 }
 
 // Load reads path. Unknown fields are errors, so typos do not go unnoticed.
@@ -41,7 +44,7 @@ func Load(path string) (Config, error) {
 }
 
 // Save replaces path atomically, so a crash never leaves half a file. Only the
-// owner can read it: webhook headers may carry secrets.
+// owner can read it: webhook headers and the API token are secrets.
 func (c Config) Save(path string) error {
 	if c.Sensors == nil {
 		c.Sensors = []sensor.Sensor{}

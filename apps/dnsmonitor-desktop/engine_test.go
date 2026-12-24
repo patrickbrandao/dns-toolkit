@@ -63,14 +63,14 @@ func TestEngineDetectsFailureAndRecovery(t *testing.T) {
 	if err := e.saveSensor("", s); err != nil {
 		t.Fatal(err)
 	}
-	stateIs := func(want state) func() bool {
-		return func() bool { return e.snapshot().Sensors[0].State == want }
+	stateIs := func(want monitor.Health) func() bool {
+		return func() bool { return e.snapshot().Sensors[0].Health == want }
 	}
-	waitFor(t, "the first answer", stateIs(stateOK))
+	waitFor(t, "the first answer", stateIs(monitor.HealthOK))
 	srv.Stop()
-	waitFor(t, "the failure", stateIs(stateDown))
+	waitFor(t, "the failure", stateIs(monitor.HealthDown))
 	startMock(t, port)
-	waitFor(t, "the recovery", stateIs(stateOK))
+	waitFor(t, "the recovery", stateIs(monitor.HealthOK))
 
 	ev := e.snapshot().Events
 	if len(ev) != 2 || ev[0].Event != monitor.Recovery || ev[1].Event != monitor.Failure {

@@ -58,13 +58,19 @@ Run against the built-in mock (offline):
   running, for programs where the user changes sensors.
 - `internal/monitorconf/` — the monitoring configuration file, shared by
   `dnsmonitor` and the graphical apps.
-- `apps/<program>/` — graphical programs, each its own Go module so that the
-  root module stays stdlib only. `apps/dnsmonitor-desktop` uses Fyne and CGO:
-  `make desktop`, `make desktop-check` (tests, no display needed),
-  `make desktop-package`. `make check` does not cover it. `engine.go` has no
-  interface code; widgets are only touched on Fyne's main goroutine
-  (`fyne.Do`). Do not use `test.LaidOutObjects` on a live window: it recreates
-  renderers and leaves labels blank.
+- `internal/monitorapi/` — read-only HTTP status API served by
+  `dnsmonitor -api`, and its client. The path is versioned: only add fields.
+- `apps/` — the graphical programs, one Go module apart so that the root module
+  stays stdlib only. They use Fyne and CGO. `make apps-check` tests both
+  without a display; `make check` does not cover them.
+  - `dnsmonitor-desktop`: `engine.go` has no interface code.
+  - `dnsmonitor-mobile`: never probes; it polls the API while in front. Run it
+    on a computer with `go run -tags mobile .` in its folder.
+  - `internal/statusui`: texts and widgets that both use.
+  - Widgets are only touched on Fyne's main goroutine (`fyne.Do`). Refresh what
+    was hidden when showing it, or it keeps the previous theme. Do not use
+    `test.LaidOutObjects` on a live window: it recreates renderers and leaves
+    labels blank.
 - `internal/ui/` — ANSI report renderer (respects `NO_COLOR`, TTY detection,
   `-color`/`-no-color`).
 - `internal/mockdns/` — mock zone `example.test` and UDP/TCP/DoT/DoH servers

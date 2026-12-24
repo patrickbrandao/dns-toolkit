@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 
+	"dnstoolkit/apps/internal/statusui"
 	"dnstoolkit/internal/monitor"
 	"dnstoolkit/internal/sensor"
 	"dnstoolkit/internal/version"
@@ -89,7 +90,7 @@ func TestRegisterEditAndRemoveSensor(t *testing.T) {
 	capture(t, u.window, "sensors")
 
 	f = u.showSensorForm("resolver")
-	f.kind.SetSelected(kindAuthoritative)
+	f.kind.SetSelected(statusui.Authoritative)
 	f.targets.SetText("example.test")
 	f.name.SetText("ns1")
 	capture(t, u.window, "form-authoritative")

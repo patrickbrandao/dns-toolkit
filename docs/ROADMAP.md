@@ -27,10 +27,11 @@ Regras:
 1. **Um diretório em `cmd/` é um programa.** O Makefile os descobre sozinho:
    `make <programa>` gera o binário e `make docker-<programa>` gera a imagem.
 2. **A lógica fica em `internal/`.** Um programa não importa outro.
-3. **Aplicativos gráficos ficam em módulos separados.** Eles precisam de
+3. **Aplicativos gráficos ficam em `apps/`, um módulo separado.** Eles precisam de
    dependências externas e de CGO; com um `go.mod` próprio, os comandos
-   continuam só com a biblioteca padrão. Com o caminho `dnstoolkit/apps/<nome>`,
-   o módulo ainda pode importar `dnstoolkit/internal/...`.
+   continuam só com a biblioteca padrão. Com o caminho `dnstoolkit/apps`, o
+   módulo ainda pode importar `dnstoolkit/internal/...`. Cada aplicativo é
+   compilado sozinho.
 4. **Desktop e mobile não entram no bundle Docker**, que é só de linha de comando.
 
 ## Programas
@@ -41,6 +42,7 @@ Regras:
 | `dnsmock` | Servidor DNS de laboratório | projeto original | pronto |
 | `dnsmonitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
 | `dnsmonitor-desktop` | Monitor com janela e cadastro de sensores | objetivo | pronto |
+| `dnsmonitor-mobile` | Acompanhar um `dnsmonitor` pelo celular | objetivo | pronto, falta gerar e testar em aparelhos |
 | `dnscompare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | proposto |
 | `dnsdelegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | proposto |
 | `dnspropagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | proposto |
@@ -57,6 +59,7 @@ aplicativos:
   nomes de teste, ou um servidor autoritativo com seus domínios.
 - `internal/monitor`: agenda, execução e mudança de estado (falha e recuperação).
 - `internal/notify`: destinos stdout, syslog, JSON Lines e webhook.
+- `internal/monitorapi`: API de consulta do `dnsmonitor`, usada pelo celular.
 - `internal/monitorconf`: arquivo de configuração, o mesmo para todos.
 
 A biblioteca padrão do Go não tem `log/syslog` no Windows, então o protocolo é
@@ -64,7 +67,7 @@ implementado em `internal/notify`.
 
 ## Desktop e mobile
 
-O [aplicativo desktop](DESKTOP.md) usa o **Fyne**. Comparação feita em 24/dez/2026:
+O [aplicativo desktop](DESKTOP.md) e o [mobile](MOBILE.md) usam o **Fyne**. Comparação feita em 24/dez/2026:
 
 | Opção | Desktop | Mobile | Observação |
 |---|---|---|---|
@@ -73,10 +76,9 @@ O [aplicativo desktop](DESKTOP.md) usa o **Fyne**. Comparação feita em 24/dez/
 
 O Fyne cobre os cinco sistemas com o mesmo código em Go. Nas duas opções, gerar para iOS exige um Mac com Xcode.
 
-iOS e Android limitam a execução em segundo plano. Para alertas contínuos no
-celular, o aplicativo deve consultar um `dnsmonitor` rodando em um servidor, em
-vez de sondar sozinho. Isso exige uma API de consulta no `dnsmonitor`, que ainda
-não existe.
+iOS e Android limitam a execução em segundo plano, então o aplicativo não sonda
+sozinho: ele consulta um `dnsmonitor` rodando em um servidor. Avisar com o
+aplicativo fechado exigiria notificações push (FCM e APNs), que não existem ainda.
 
 ## Fases
 
@@ -85,5 +87,6 @@ não existe.
 3. `dnsmonitor` e as bibliotecas de sensores, monitoramento e notificação.
    **Concluída.**
 4. Aplicativo desktop com cadastro de sensores. **Concluída.**
-5. Aplicativo mobile.
+5. Aplicativo mobile e API de consulta do `dnsmonitor`. **Código concluído;** falta
+   gerar e testar em aparelhos.
 6. Demais comandos propostos, um de cada vez.

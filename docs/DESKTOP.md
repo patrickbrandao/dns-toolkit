@@ -47,8 +47,8 @@ dono (no Windows, valem as permissões da pasta).
 
 ## Compilar
 
-O programa fica em `apps/dnsmonitor-desktop`, um módulo Go separado, e precisa de um
-compilador C:
+O programa fica em `apps/dnsmonitor-desktop`, em um módulo Go separado do principal, e
+precisa de um compilador C:
 
 | Sistema | Requisitos |
 |---|---|

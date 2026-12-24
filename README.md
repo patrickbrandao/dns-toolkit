@@ -1,16 +1,17 @@
 # dns-toolkit
 
-Conjunto de programas para testar servidores DNS, escritos em Go, sem dependências
-externas. Cada programa é independente e usa as mesmas bibliotecas:
+Conjunto de programas para testar servidores DNS, escritos em Go. Os comandos não têm
+dependências externas; os aplicativos com janela usam o Fyne. Cada programa é independente e usa as mesmas bibliotecas:
 
 | Programa | Função |
 |---|---|
 | `dnscompliance` | Testa a conformidade de um servidor com as RFCs de DNS |
 | `dnsmonitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNSMONITOR.md)) |
 | `dnsmonitor-desktop` | Monitor com janela para Windows, macOS e Linux, com cadastro de sensores ([documentação](docs/DESKTOP.md)) |
+| `dnsmonitor-mobile` | Aplicativo para iOS e Android que acompanha um `dnsmonitor` no servidor ([documentação](docs/MOBILE.md)) |
 | `dnsmock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
 
-O que vem a seguir (mobile e novos comandos) está em
+O que vem a seguir (novos comandos) está em
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 O `dnscompliance` verifica UDP, TCP, DNS-over-TLS (DoT), DNS-over-HTTPS (DoH), EDNS0, tipos de
@@ -171,7 +172,10 @@ sudo apt install -y golang-go make git ca-certificates bind9-dnsutils openssl
 cmd/dnscompliance/   testador de conformidade
 cmd/dnsmonitor/      monitor de servidores
 cmd/dnsmock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
-apps/dnsmonitor-desktop/  monitor com janela (módulo separado, usa Fyne)
+apps/                aplicativos com janela (módulo separado, usa Fyne)
+  dnsmonitor-desktop/  Windows, macOS e Linux
+  dnsmonitor-mobile/   iOS e Android
+  internal/statusui/   textos e componentes comuns aos dois
 internal/dnsmsg/     codec DNS (wire format) sem dependências
 internal/client/     trocas DNS por UDP, TCP, DoT e DoH
 internal/checker/    verificações e registro com IDs
@@ -179,6 +183,7 @@ internal/report/     modelo de resultados, estatísticas e JSON
 internal/sensor/     cadastro e validação de sensores
 internal/monitor/    sondagem e mudança de estado
 internal/notify/     stdout, JSON Lines, syslog e webhook
+internal/monitorapi/ API de consulta do dnsmonitor e seu cliente
 internal/monitorconf/  arquivo de configuração do monitoramento
 internal/ui/         renderização ANSI
 internal/mockdns/    zona de teste + servidor mock

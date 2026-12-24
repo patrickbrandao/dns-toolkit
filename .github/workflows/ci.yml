@@ -30,7 +30,7 @@ jobs:
           ./bin/dnscompliance -insecure -no-color -port 5533 -tls-port 8853 \
             -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test
 
-  desktop:
+  apps:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23.x"
-          cache-dependency-path: apps/dnsmonitor-desktop/go.sum
+          cache-dependency-path: apps/go.sum
       - name: graphics headers
         if: runner.os == 'Linux'
         run: |
@@ -49,10 +49,10 @@ jobs:
       - name: vet, test and build
         shell: bash
         run: |
-          cd apps/dnsmonitor-desktop
+          cd apps
           go vet ./...
           go test -count=1 ./...
-          go build .
+          go build ./dnsmonitor-desktop
 
   docker:
     runs-on: ubuntu-latest

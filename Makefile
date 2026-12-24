@@ -10,7 +10,7 @@ PROGRAMS := $(notdir $(wildcard cmd/*))
 IMAGES   := $(PROGRAMS) bundle
 
 .PHONY: all build $(PROGRAMS) test vet fmt check demo mock run clean docker $(IMAGES:%=docker-%) \
-        desktop desktop-check desktop-package
+        desktop desktop-package mobile-android mobile-ios mobile-iossimulator apps-check
 
 all: build
 
@@ -28,19 +28,25 @@ docker: $(IMAGES:%=docker-%)
 $(IMAGES:%=docker-%): docker-%:
 	$(DOCKER) build --target $* -t $(IMAGE_PREFIX)/$*:$(VERSION) -t $(IMAGE_PREFIX)/$*:latest .
 
-# The desktop app is a separate module: it needs CGO and the Fyne library.
+# The graphical apps are a separate module: they need CGO and the Fyne library.
 desktop:
 	@mkdir -p $(BIN)
 	cd apps/dnsmonitor-desktop && $(GO) build -trimpath -ldflags "-s -w" -o $(abspath $(BIN))/ .
 	@echo "built $(BIN)/dnsmonitor-desktop $(VERSION)"
 
-desktop-check:
-	cd apps/dnsmonitor-desktop && $(GO) vet ./... && $(GO) test -count=1 ./...
+apps-check:
+	cd apps && $(GO) vet ./... && $(GO) test -count=1 ./...
 
 # Creates the installable package of the current system in dist/.
 desktop-package:
 	@mkdir -p dist
 	cd dist && $(FYNE) package --source-dir ../apps/dnsmonitor-desktop --app-version $(VERSION)
+
+# android needs the NDK in ANDROID_NDK_HOME; ios and iossimulator need Xcode,
+# and ios also a signing certificate and profile.
+mobile-android mobile-ios mobile-iossimulator: mobile-%:
+	@mkdir -p dist/mobile
+	cd dist/mobile && $(FYNE) package --target $* --source-dir ../../apps/dnsmonitor-mobile --app-version $(VERSION)
 
 test:
 	$(GO) test -count=1 ./...

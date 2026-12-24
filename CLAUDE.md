@@ -13,8 +13,9 @@ first. Summary:
   Results: `internal/report`. UI: `internal/ui`. Mock: `internal/mockdns`.
   Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`,
   `internal/monitorconf` (config file).
-- Desktop app: `apps/dnsmonitor-desktop`, a separate module (Fyne, CGO); verify
-  with `make desktop-check`.
+- Graphical apps: `apps/` is one separate module (Fyne, CGO) with
+  `dnsmonitor-desktop` and `dnsmonitor-mobile`; verify with `make apps-check`.
+  The mobile app only reads the API in `internal/monitorapi`.
 - Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and
   probes must not affect the default exit code.

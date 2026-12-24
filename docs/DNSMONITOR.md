@@ -83,6 +83,35 @@ Exemplo de evento:
 {"event":"failure","time":"2026-12-24T18:00:00Z","sensor":"ns1","kind":"authoritative","server":"ns1.example.com","transport":"udp","target":"example.com","record":"SOA","ok":false,"reason":"server answered REFUSED","rcode":"REFUSED","latency_ms":12.3,"consecutive_failures":2,"down_since":"2026-12-24T17:59:30Z","down_seconds":30}
 ```
 
+## API de consulta
+
+Com `-api`, o `dnsmonitor` em modo contínuo publica a situação atual, só para leitura.
+É o que o [aplicativo mobile](MOBILE.md) usa. O token é obrigatório, com pelo menos 16
+caracteres; gere um com `openssl rand -hex 24`.
+
+```bash
+DNSMONITOR_API_TOKEN=... dnsmonitor -config monitor.json -api :8053
+```
+
+Ou no arquivo de configuração:
+
+```json
+"api": {
+  "listen": ":8053",
+  "token": "...",
+  "tls_cert": "/etc/dnsmonitor/cert.pem",
+  "tls_key": "/etc/dnsmonitor/key.pem"
+}
+```
+
+`GET /v1/status`, com o cabeçalho `Authorization: Bearer <token>`, devolve os sensores
+com o último resultado de cada alvo e os 100 eventos mais recentes. Quem tem o token vê
+a configuração dos sensores, mas não a dos avisos.
+
+Sem `tls_cert` e `tls_key` a API é HTTP simples e o token pode ser lido na rede: use os
+certificados, ou um proxy HTTPS na frente. O certificado é relido a cada conexão, então
+renová-lo não exige reiniciar. `-once` ignora a API.
+
 ## Códigos de saída
 
 `0` = sucesso, ou encerrado por sinal no modo contínuo; `1` = `-once` encontrou
@@ -98,6 +127,14 @@ docker run -d --name dnsmonitor --restart unless-stopped \
   -v "$PWD/monitor.json:/etc/dnsmonitor.json:ro" dns-toolkit/dnsmonitor
 
 docker run --rm dns-toolkit/dnsmonitor -once 1.1.1.1 example.com
+```
+
+Com a API:
+
+```bash
+docker run -d --name dnsmonitor --restart unless-stopped -p 8053:8053 \
+  -e DNSMONITOR_API_TOKEN -v "$PWD/monitor.json:/etc/dnsmonitor.json:ro" \
+  dns-toolkit/dnsmonitor -config /etc/dnsmonitor.json -api :8053
 ```
 
 Dentro de um contêiner não há soquete de syslog local; use um endereço remoto.

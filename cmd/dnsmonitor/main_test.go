@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/monitor"
+	"dnstoolkit/internal/monitorapi"
 )
 
 func runArgs(ctx context.Context, args ...string) (int, string, string) {
@@ -47,6 +50,7 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"-syslog", "x", "127.0.0.1", "a.test"}, 2, "syslog"},
 		{[]string{"-webhook", "x", "127.0.0.1", "a.test"}, 2, "webhook"},
 		{[]string{"-config", bad}, 2, "sensorz"},
+		{[]string{"-api", "127.0.0.1:0", "127.0.0.1", "a.test"}, 2, "token"},
 		{[]string{"-config", bad, "127.0.0.1", "a.test"}, 2, "cannot be combined"},
 		{[]string{"-config", bad, "-timeout", "1s"}, 2, "set it in the file"},
 	}
@@ -95,5 +99,47 @@ func TestContinuousStopsCleanly(t *testing.T) {
 	code, out, _ := runArgs(ctx, "-failures", "1", srv.UDPAddr, "nope.example.test")
 	if code != 0 || strings.Count(out, "failure sensor=") != 1 {
 		t.Errorf("code %d, stdout %q", code, out)
+	}
+}
+
+func TestAPI(t *testing.T) {
+	const token = "test-token-0123456789"
+	t.Setenv(tokenEnv, token)
+	srv := startMock(t, 0)
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // find a free port
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	code := make(chan int, 1)
+	go func() {
+		c, _, _ := runArgs(ctx, "-api", addr, "-failures", "1", srv.UDPAddr, "example.test", "nope.example.test")
+		code <- c
+	}()
+	c, err := monitorapi.NewClient("http://"+addr, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st monitorapi.Status
+	for deadline := time.Now().Add(10 * time.Second); len(st.Events) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no event in the API: %+v, %v", st, err)
+		}
+		st, err = c.Status(ctx)
+	}
+	if len(st.Sensors) != 1 || st.Sensors[0].Health != monitor.HealthDown || st.Sensors[0].Targets[0].Health != monitor.HealthOK {
+		t.Errorf("unexpected status %+v", st)
+	}
+	cancel()
+	select {
+	case got := <-code:
+		if got != 0 {
+			t.Errorf("exit code %d", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("did not stop")
 	}
 }

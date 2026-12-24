@@ -13,18 +13,12 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
+	"dnstoolkit/apps/internal/statusui"
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/monitor"
 	"dnstoolkit/internal/notify"
 	"dnstoolkit/internal/sensor"
 )
-
-const (
-	kindRecursive     = "Recursivo"
-	kindAuthoritative = "Autoritativo"
-)
-
-var transportLabels = []string{"UDP", "TCP", "DoT", "DoH"} // same order as sensor.Transports
 
 // sensorForm edits one sensor. The fields shown depend on kind and transport.
 type sensorForm struct {
@@ -89,9 +83,9 @@ func (u *ui) showSensorForm(oldName string) *sensorForm {
 		fields:     container.NewStack(),
 	}
 	f.message.Wrapping = fyne.TextWrapWord
-	f.kind = widget.NewRadioGroup([]string{kindRecursive, kindAuthoritative}, nil)
+	f.kind = widget.NewRadioGroup([]string{statusui.Recursive, statusui.Authoritative}, nil)
 	f.kind.Horizontal, f.kind.Required = true, true
-	f.transport = selection(transportLabels)
+	f.transport = selection(statusui.TransportLabels)
 
 	s, editing := u.engine.sensor(oldName)
 	if !editing {
@@ -144,9 +138,9 @@ func (f *sensorForm) fill(s sensor.Sensor) {
 	f.name.SetText(s.Name)
 	f.server.SetText(s.Server)
 	number(f.port, s.Port)
-	f.kind.SetSelected(kindRecursive)
+	f.kind.SetSelected(statusui.Recursive)
 	if s.Kind == sensor.Authoritative {
-		f.kind.SetSelected(kindAuthoritative)
+		f.kind.SetSelected(statusui.Authoritative)
 	}
 	f.targets.SetText(strings.Join(s.Targets(), "\n"))
 	f.record.SetText(s.Record)
@@ -166,7 +160,7 @@ func (f *sensorForm) fill(s sensor.Sensor) {
 	number(f.failures, s.Failures)
 }
 
-func (f *sensorForm) authoritative() bool { return f.kind.Selected == kindAuthoritative }
+func (f *sensorForm) authoritative() bool { return f.kind.Selected == statusui.Authoritative }
 func (f *sensorForm) transportID() string {
 	return sensor.Transports[max(f.transport.SelectedIndex(), 0)]
 }
@@ -345,7 +339,7 @@ func testText(results []monitor.Result) (text string, ok bool) {
 		}
 	}
 	if len(failures) == 0 {
-		return fmt.Sprintf("OK: %s, a mais lenta em %s", plural(len(results), "resposta", "respostas"), latency(slowest)), true
+		return fmt.Sprintf("OK: %s, a mais lenta em %s", statusui.Plural(len(results), "resposta", "respostas"), statusui.Latency(slowest)), true
 	}
 	text = fmt.Sprintf("Falha em %d de %d:\n", len(failures), len(results))
 	if n := len(failures) - maxLines; n > 0 {
