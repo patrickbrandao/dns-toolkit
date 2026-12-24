@@ -54,40 +54,11 @@ func exchange(s sensor.Sensor, target string) (*dnsmsg.Message, time.Duration, e
 		DoHURL: s.DoHURL, TLSServerName: s.TLSServerName, DoHServerName: s.TLSServerName,
 		Insecure: s.Insecure, Timeout: time.Duration(s.Timeout),
 	}
-	spec := client.QuerySpec{Name: target, Type: s.RecordType(), RD: s.Kind == sensor.Recursive, EDNS: true}
-	switch s.Transport {
-	case "tcp":
-		m, _, lat, err := c.ExchangeTCP(spec)
-		return m, lat, err
-	case "dot":
-		m, sess, err := c.ExchangeTLS(spec)
-		if sess == nil {
-			return m, 0, err
-		}
-		return m, sess.Latency, err
-	case "doh":
-		if c.DoHURL == "" {
-			port := s.Port
-			if port == 0 {
-				port = 443
-			}
-			c.DoHURL = client.DoHURL(s.Server, port)
-		}
-		m, res, err := c.ExchangeDoH(spec, true)
-		if res == nil {
-			return m, 0, err
-		}
-		return m, res.Latency, err
+	if s.Transport == "doh" && c.DoHURL == "" && s.Port != 0 {
+		c.DoHURL = client.DoHURL(s.Server, s.Port)
 	}
-	m, _, lat, err := c.ExchangeUDP(spec)
-	if err != nil || !m.TC() {
-		return m, lat, err
-	}
-	tm, _, tlat, err := c.ExchangeTCP(spec)
-	if err != nil {
-		return nil, lat + tlat, fmt.Errorf("truncated over UDP and TCP retry failed: %w", err)
-	}
-	return tm, lat + tlat, nil
+	return c.Exchange(s.Transport, client.QuerySpec{
+		Name: target, Type: s.RecordType(), RD: s.Kind == sensor.Recursive, EDNS: true})
 }
 
 // evaluate returns why m is not an acceptable answer, or "" when it is.

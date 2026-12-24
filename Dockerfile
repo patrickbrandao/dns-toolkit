@@ -22,6 +22,10 @@ FROM base AS dnscompliance
 COPY --from=build /out/dnscompliance /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/dnscompliance"]
 
+FROM base AS dnsdelegation
+COPY --from=build /out/dnsdelegation /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dnsdelegation"]
+
 FROM base AS dnsmock
 COPY --from=build /out/dnsmock /usr/local/bin/
 EXPOSE 5533/udp 5533/tcp 8853/tcp 8443/tcp

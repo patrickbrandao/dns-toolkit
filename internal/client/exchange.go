@@ -207,3 +207,50 @@ func isNetErr(err error, target *net.Error) bool {
 	}
 	return false
 }
+
+// Transports lists the names accepted by Exchange.
+var Transports = []string{"udp", "tcp", "dot", "doh"}
+
+// Exchange sends spec over the named transport. A truncated UDP answer is
+// retried over TCP, and the latency then covers both exchanges.
+func (c *Client) Exchange(transport string, spec QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+	switch transport {
+	case "udp":
+		m, _, lat, err := c.ExchangeUDP(spec)
+		if err != nil || !m.TC() {
+			return m, lat, err
+		}
+		tm, _, tlat, err := c.ExchangeTCP(spec)
+		if err != nil {
+			return nil, lat + tlat, fmt.Errorf("truncated over UDP and TCP retry failed: %w", err)
+		}
+		return tm, lat + tlat, nil
+	case "tcp":
+		m, _, lat, err := c.ExchangeTCP(spec)
+		return m, lat, err
+	case "dot":
+		m, sess, err := c.ExchangeTLS(spec)
+		if sess == nil {
+			return m, 0, err
+		}
+		return m, sess.Latency, err
+	case "doh":
+		if c.DoHURL == "" {
+			withURL := *c
+			withURL.DoHURL = DoHURL(c.Server, 443)
+			c = &withURL
+		}
+		m, res, err := c.ExchangeDoH(spec, true)
+		if res == nil {
+			return m, 0, err
+		}
+		return m, res.Latency, err
+	}
+	return nil, 0, fmt.Errorf("unknown transport %q", transport)
+}
+
+// IsTimeout reports whether err is a network timeout.
+func IsTimeout(err error) bool {
+	var ne net.Error
+	return isNetErr(err, &ne) && ne.Timeout()
+}

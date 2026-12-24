@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 )
 
@@ -20,9 +21,6 @@ const (
 	Recursive     Kind = "recursive"     // resolves Names for clients
 	Authoritative Kind = "authoritative" // serves Domains itself
 )
-
-// Transports accepted in Sensor.Transport.
-var Transports = []string{"udp", "tcp", "dot", "doh"}
 
 // Defaults applied by Normalize.
 const (
@@ -164,8 +162,8 @@ func (s *Sensor) normalize() error {
 		}
 	}
 	s.Transport = strings.ToLower(first(s.Transport, "udp"))
-	if !contains(Transports, s.Transport) {
-		return fmt.Errorf("transport must be one of %s, not %q", strings.Join(Transports, ", "), s.Transport)
+	if !contains(client.Transports, s.Transport) {
+		return fmt.Errorf("transport must be one of %s, not %q", strings.Join(client.Transports, ", "), s.Transport)
 	}
 	if s.DoHURL != "" && s.Transport != "doh" {
 		return errors.New(`"doh_url" requires transport "doh"`)

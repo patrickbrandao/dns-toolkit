@@ -95,15 +95,28 @@ func fmtMS(d time.Duration) string {
 	return fmt.Sprintf("%.2f ms", float64(d.Microseconds())/1000)
 }
 
+func labels(r *report.Report) report.Labels {
+	if r.Labels != (report.Labels{}) {
+		return r.Labels
+	}
+	return report.Labels{
+		Title: "DNS COMPLIANCE REPORT", Refs: "RFC 1035 · 6891 · 7766 · 7858 · 8484",
+		Pass: "COMPLIANT", Core: "COMPLIANT (core)", Fail: "NON-COMPLIANT",
+	}
+}
+
 // PrintReport renders the whole report.
 func (p *Printer) PrintReport(r *report.Report) {
 	w := p.Out
+	l := labels(r)
 	line := strings.Repeat("━", 78)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, p.cyan(line))
-	fmt.Fprintln(w, p.bold(p.cyan("  DNS COMPLIANCE REPORT"))+"  "+p.dim("RFC 1035 · 6891 · 7766 · 7858 · 8484"))
+	fmt.Fprintln(w, p.bold(p.cyan("  "+l.Title))+"  "+p.dim(l.Refs))
 	fmt.Fprintln(w, p.cyan(line))
-	fmt.Fprintf(w, "  %s %s\n", p.dim("Server:  "), p.bold(r.Server))
+	if r.Server != "" {
+		fmt.Fprintf(w, "  %s %s\n", p.dim("Server:  "), p.bold(r.Server))
+	}
 	fmt.Fprintf(w, "  %s %s\n", p.dim("Names:   "), strings.Join(r.Names, ", "))
 	fmt.Fprintf(w, "  %s %s\n", p.dim("Started: "), r.StartedAt.Format(time.RFC3339))
 	fmt.Fprintf(w, "  %s %.2fs  %s %s\n", p.dim("Duration:"), float64(r.Duration.Microseconds())/1e6,
@@ -189,7 +202,11 @@ func (p *Printer) printStats(r *report.Report) {
 }
 
 func (p *Printer) printSummary(r *report.Report) {
-	s := r.Summary
+	s, l := r.Summary, labels(r)
+	optional := "unsupported"
+	if r.Labels.Core != "" {
+		optional = "failed"
+	}
 	fmt.Fprintln(p.Out)
 	fmt.Fprintln(p.Out, p.cyan(strings.Repeat("━", 78)))
 	parts := []string{
@@ -202,17 +219,17 @@ func (p *Printer) printSummary(r *report.Report) {
 	fmt.Fprintln(p.Out, "  "+strings.Join(parts, "   "))
 	switch r.Verdict() {
 	case report.VerdictNonCompliant:
-		fmt.Fprintln(p.Out, "  "+p.red(p.bold(fmt.Sprintf("RESULT: NON-COMPLIANT — %d mandatory check(s) failed", s.RequiredFailure))))
+		fmt.Fprintln(p.Out, "  "+p.red(p.bold(fmt.Sprintf("RESULT: %s — %d mandatory check(s) failed", l.Fail, s.RequiredFailure))))
 	case report.VerdictInconclusive:
 		fmt.Fprintln(p.Out, "  "+p.yellow(p.bold("RESULT: INCONCLUSIVE — "+r.Inconclusive)))
 	case report.VerdictCore:
-		fmt.Fprintln(p.Out, "  "+p.yellow(p.bold(fmt.Sprintf("RESULT: COMPLIANT (core) — %d optional check(s) unsupported", s.OptionalFailure))))
+		fmt.Fprintln(p.Out, "  "+p.yellow(p.bold(fmt.Sprintf("RESULT: %s — %d optional check(s) %s", l.Core, s.OptionalFailure, optional))))
 	default:
 		note := "all checks passed"
 		if s.Warn > 0 {
 			note = fmt.Sprintf("no failures, %d warning(s)", s.Warn)
 		}
-		fmt.Fprintln(p.Out, "  "+p.green(p.bold("RESULT: COMPLIANT — "+note)))
+		fmt.Fprintln(p.Out, "  "+p.green(p.bold("RESULT: "+l.Pass+" — "+note)))
 	}
 	fmt.Fprintln(p.Out, p.cyan(strings.Repeat("━", 78)))
 	fmt.Fprintln(p.Out)

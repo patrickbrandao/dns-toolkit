@@ -6,6 +6,7 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | Programa | Função |
 |---|---|
 | `dnscompliance` | Testa a conformidade de um servidor com as RFCs de DNS |
+| `dnsdelegation` | Verifica a delegação de uma zona: pai, glue, servidores, consistência e DS ([documentação](docs/DNSDELEGATION.md)) |
 | `dnsmonitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNSMONITOR.md)) |
 | `dnsmock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
 
@@ -167,12 +168,15 @@ sudo apt install -y golang-go make git ca-certificates bind9-dnsutils openssl
 
 ```
 cmd/dnscompliance/   testador de conformidade
+cmd/dnsdelegation/   verificador de delegação
 cmd/dnsmonitor/      monitor de servidores
 cmd/dnsmock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
 internal/dnsmsg/     codec DNS (wire format) sem dependências
 internal/client/     trocas DNS por UDP, TCP, DoT e DoH
 internal/checker/    verificações e registro com IDs
 internal/report/     modelo de resultados, estatísticas e JSON
+internal/iterate/    percurso das delegações a partir da raiz
+internal/delegation/ verificações de delegação
 internal/sensor/     cadastro e validação de sensores
 internal/monitor/    sondagem e mudança de estado
 internal/notify/     stdout, JSON Lines, syslog e webhook

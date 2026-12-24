@@ -55,10 +55,15 @@ Run against the built-in mock (offline):
 - `internal/monitor/` — `Probe`, `Monitor.RunOnce`/`Run`, failure and recovery
   events. `internal/notify/` — event delivery (stdout, JSONL, syslog, webhook).
   Neither depends on flags or files.
+- `internal/iterate/` — follows delegations from the root (`Walker`), with no
+  resolver. `internal/delegation/` — the checks of `dnsdelegation`, defined in
+  `checks.go`.
 - `internal/ui/` — ANSI report renderer (respects `NO_COLOR`, TTY detection,
   `-color`/`-no-color`).
 - `internal/mockdns/` — mock zone `example.test` and UDP/TCP/DoT/DoH servers
-  used by tests and demos.
+  used by tests and demos. `zones.go` serves any zones given as text; `lab.go`
+  is a tree of correct and broken delegations. Tests use it in memory, because
+  macOS lacks the loopback addresses it needs; `dnsmock -lab` serves it on Linux.
 
 ## Out of scope for now
 

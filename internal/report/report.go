@@ -40,6 +40,13 @@ type Latency struct {
 	Samples   []time.Duration `json:"-"`
 }
 
+// Labels words the printed report for a tool other than dnscompliance, whose
+// texts are the defaults. Pass, Core and Fail name the verdicts.
+type Labels struct {
+	Title, Refs      string
+	Pass, Core, Fail string
+}
+
 // Summary aggregates result counts.
 type Summary struct {
 	Pass            int `json:"pass"`
@@ -53,8 +60,8 @@ type Summary struct {
 
 // Report is the complete outcome of a run.
 type Report struct {
-	Server      string        `json:"server"`
-	Port        int           `json:"port"`
+	Server      string        `json:"server,omitempty"`
+	Port        int           `json:"port,omitempty"`
 	Names       []string      `json:"names"`
 	StartedAt   time.Time     `json:"started_at"`
 	Duration    time.Duration `json:"-"`
@@ -67,6 +74,9 @@ type Report struct {
 	// Inconclusive explains why the run could not judge the server; empty
 	// when it could.
 	Inconclusive string `json:"inconclusive,omitempty"`
+
+	// Labels is the wording of the printed report.
+	Labels Labels `json:"-"`
 
 	// CapabilityDefs selects the checks summarized by Capabilities.
 	CapabilityDefs []CapabilityDef `json:"-"`

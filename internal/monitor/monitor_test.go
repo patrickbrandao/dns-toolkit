@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/sensor"
@@ -99,7 +100,7 @@ func startMock(t *testing.T) (*mockdns.Server, func(kind sensor.Kind, transport,
 
 func TestProbeAgainstMock(t *testing.T) {
 	_, mk := startMock(t)
-	for _, tr := range sensor.Transports {
+	for _, tr := range client.Transports {
 		for _, kind := range []sensor.Kind{sensor.Recursive, sensor.Authoritative} {
 			r := Probe(mk(kind, tr, "example.test"), "example.test")
 			if !r.OK || r.LatencyMS <= 0 {

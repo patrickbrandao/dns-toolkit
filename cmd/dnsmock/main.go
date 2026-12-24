@@ -33,6 +33,7 @@ func run(args []string) int {
 		tcpPort = fs.Int("tcp-port", 0, "TCP listen port (0 = ephemeral)")
 		tlsPort = fs.Int("tls-port", 0, "DoT listen port (0 = ephemeral)")
 		dohPort = fs.Int("doh-port", 0, "DoH listen port (0 = ephemeral)")
+		lab     = fs.Bool("lab", false, "serve the delegation lab instead: root, TLD and zones on 127.0.0.1, 127.0.0.2, 127.0.1.1, ...")
 		certOut = fs.String("cert-out", "", "write the self-signed certificate PEM here")
 		showVer = fs.Bool("version", false, "print version and exit")
 		keyOut  = fs.String("key-out", "", "write the private key PEM here")
@@ -47,6 +48,10 @@ func run(args []string) int {
 	if *showVer {
 		fmt.Printf("%s %s\n", prog, version.Version)
 		return 0
+	}
+
+	if *lab {
+		return runLab(*udpPort)
 	}
 
 	srv, err := mockdns.Start(mockdns.Options{
@@ -110,10 +115,38 @@ func run(args []string) int {
 	}
 	fmt.Println("\nCtrl-C to stop")
 
+	waitSignal()
+	return 0
+}
+
+// runLab serves the delegation lab, which needs one address per server.
+func runLab(port int) int {
+	if port == 0 {
+		port = 5533
+	}
+	servers, err := mockdns.StartLab(port)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, prog+":", err)
+		fmt.Fprintln(os.Stderr, "The lab needs several 127.x addresses. Linux has them all; on macOS, run it in Docker.")
+		return 1
+	}
+	fmt.Println("delegation lab; root server on", servers[0].UDPAddr)
+	for _, s := range servers {
+		defer s.Stop()
+		fmt.Println("  server:", s.UDPAddr)
+	}
+	fmt.Println("\nzones:")
+	fmt.Println("  good.test plain.test lame.test dead.test stale.test mismatch.test single.test noglue.test")
+	fmt.Println("  badds.test expired.test open.test outside.test loop.test alias.test")
+	fmt.Printf("\nexample:\n  dnsdelegation -root %s -port %d lame.test\n\nCtrl-C to stop\n", mockdns.LabRoot, port)
+	waitSignal()
+	return 0
+}
+
+func waitSignal() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
-	return 0
 }
 
 func splitAddr(addr string) (string, string, error) {

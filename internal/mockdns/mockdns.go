@@ -46,6 +46,8 @@ type Options struct {
 	// IgnoreUDPLimit is a fault mode: answers larger than the client's buffer
 	// are sent whole over UDP with TC=0.
 	IgnoreUDPLimit bool
+	// Handler replaces the fixture zone, for example with Authority.Handle.
+	Handler func(*dnsmsg.Message) *dnsmsg.Message
 	// Ports default to 0 (ephemeral).
 	UDPPort int
 	TCPPort int
@@ -63,6 +65,7 @@ type Server struct {
 	DoHAddr string
 
 	ignoreUDPLimit bool
+	handler        func(*dnsmsg.Message) *dnsmsg.Message
 
 	cert       tls.Certificate
 	CertPEM    []byte
@@ -89,7 +92,10 @@ func Start(opts Options) (*Server, error) {
 		opts.UDP, opts.TCP, opts.DoT, opts.DoH = true, true, true, true
 	}
 	s := &Server{Zone: dnsmsg.Fqdn(opts.Zone), closed: make(chan struct{}),
-		ignoreUDPLimit: opts.IgnoreUDPLimit}
+		ignoreUDPLimit: opts.IgnoreUDPLimit, handler: opts.Handler}
+	if s.handler == nil {
+		s.handler = s.Handle
+	}
 	cert, certPEM, keyPEM, err := selfSignedCert()
 	if err != nil {
 		return nil, err
@@ -327,7 +333,7 @@ func (s *Server) process(raw []byte, udp bool) []byte {
 	if err != nil {
 		return nil
 	}
-	resp := s.Handle(req)
+	resp := s.handler(req)
 	packed, err := resp.Pack()
 	if err != nil {
 		return nil
