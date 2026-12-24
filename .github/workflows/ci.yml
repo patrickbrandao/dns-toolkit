@@ -44,3 +44,4 @@ jobs:
           args="-insecure -no-color -port 5533 -tls-port 8853 -doh-url https://mock:8443/dns-query mock example.test"
           docker run --rm --network dns dns-toolkit/dnscompliance $args
           docker run --rm --network dns dns-toolkit/bundle dnscompliance $args
+          docker run --rm --network dns dns-toolkit/dnsmonitor -once mock:5533 example.test

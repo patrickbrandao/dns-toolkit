@@ -1,0 +1,115 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"dnstoolkit/internal/mockdns"
+)
+
+func runArgs(ctx context.Context, args ...string) (int, string, string) {
+	var stdout, stderr bytes.Buffer
+	code := run(ctx, args, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func startMock(t *testing.T, port int) *mockdns.Server {
+	t.Helper()
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, UDPPort: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Stop)
+	return srv
+}
+
+func TestUsageErrors(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"sensorz":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"-h"}, 0, "Usage:"},
+		{nil, 2, "need -config"},
+		{[]string{"127.0.0.1"}, 2, "need -config"},
+		{[]string{"-nope"}, 2, "not defined"},
+		{[]string{"-kind", "x", "127.0.0.1", "a.test"}, 2, "kind must be"},
+		{[]string{"-syslog", "x", "127.0.0.1", "a.test"}, 2, "syslog"},
+		{[]string{"-webhook", "x", "127.0.0.1", "a.test"}, 2, "webhook"},
+		{[]string{"-config", bad}, 2, "sensorz"},
+		{[]string{"-config", bad, "127.0.0.1", "a.test"}, 2, "cannot be combined"},
+		{[]string{"-config", bad, "-timeout", "1s"}, 2, "set it in the file"},
+	}
+	for _, tc := range cases {
+		code, _, stderr := runArgs(context.Background(), tc.args...)
+		if code != tc.code || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%q: code %d, stderr %q; want %d and %q", tc.args, code, stderr, tc.code, tc.want)
+		}
+	}
+}
+
+func TestExampleConfigIsValid(t *testing.T) {
+	data, err := os.ReadFile("../../docs/examples/dnsmonitor.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg config
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOnce(t *testing.T) {
+	srv := startMock(t, 0)
+	events := filepath.Join(t.TempDir(), "events.jsonl")
+
+	code, out, _ := runArgs(context.Background(), "-once", "-jsonl", events, "-kind", "authoritative", srv.UDPAddr, "example.test")
+	if code != 0 || !strings.Contains(out, " OK ") || !strings.Contains(out, "serial=2024010101") {
+		t.Errorf("code %d, stdout %q", code, out)
+	}
+	if b, _ := os.ReadFile(events); len(b) != 0 {
+		t.Errorf("event written for a healthy server: %s", b)
+	}
+
+	code, out, _ = runArgs(context.Background(), "-once", "-json", "-jsonl", events, srv.UDPAddr, "example.test", "nope.example.test")
+	if code != 1 {
+		t.Errorf("code %d, want 1", code)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if !json.Valid([]byte(line)) {
+			t.Errorf("stdout is not JSON Lines: %q", line)
+		}
+	}
+	b, err := os.ReadFile(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(b, []byte("\n")); n != 1 || !bytes.Contains(b, []byte("NXDOMAIN")) {
+		t.Errorf("want one NXDOMAIN event, got %s", b)
+	}
+}
+
+func TestContinuousStopsCleanly(t *testing.T) {
+	srv := startMock(t, 0)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	code, out, _ := runArgs(ctx, "-failures", "1", srv.UDPAddr, "nope.example.test")
+	if code != 0 || strings.Count(out, "failure sensor=") != 1 {
+		t.Errorf("code %d, stdout %q", code, out)
+	}
+}

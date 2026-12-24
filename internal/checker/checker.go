@@ -53,7 +53,7 @@ func Run(cfg Config) *report.Report {
 		Timeout:       cfg.Timeout,
 	}
 	if c.DoHURL == "" {
-		c.DoHURL = "https://" + net.JoinHostPort(cfg.Server, "443") + "/dns-query"
+		c.DoHURL = client.DoHURL(cfg.Server, 443)
 	}
 	r := &report.Report{
 		Server:      net.JoinHostPort(cfg.Server, fmt.Sprint(portOrDefault(cfg.Port))),

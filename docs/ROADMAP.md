@@ -39,7 +39,7 @@ Regras:
 |---|---|---|---|
 | `dnscompliance` | Conformidade com RFCs | projeto original | pronto |
 | `dnsmock` | Servidor DNS de laboratório | projeto original | pronto |
-| `dnsmonitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | próximo |
+| `dnsmonitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
 | `dnscompare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | proposto |
 | `dnsdelegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | proposto |
 | `dnspropagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | proposto |
@@ -49,15 +49,16 @@ Os nomes dos programas propostos são provisórios.
 
 ## Monitoramento
 
-O monitoramento será uma biblioteca, usada pelo `dnsmonitor` e pelos aplicativos:
+O monitoramento é uma biblioteca, usada pelo [`dnsmonitor`](DNSMONITOR.md) e, depois,
+pelos aplicativos:
 
 - `internal/sensor`: cadastro de sensores. Um sensor é um servidor recursivo com
   nomes de teste, ou um servidor autoritativo com seus domínios.
 - `internal/monitor`: agenda, execução e mudança de estado (falha e recuperação).
 - `internal/notify`: destinos stdout, syslog, JSON Lines e webhook.
 
-A biblioteca padrão do Go não tem `log/syslog` no Windows, então ali o destino
-syslog terá de ser enviado pela rede.
+A biblioteca padrão do Go não tem `log/syslog` no Windows, então o protocolo é
+implementado em `internal/notify`.
 
 ## Desktop e mobile
 
@@ -74,13 +75,15 @@ duas opções, gerar para iOS exige um Mac com Xcode.
 
 iOS e Android limitam a execução em segundo plano. Para alertas contínuos no
 celular, o aplicativo deve consultar um `dnsmonitor` rodando em um servidor, em
-vez de sondar sozinho.
+vez de sondar sozinho. Isso exige uma API de consulta no `dnsmonitor`, que ainda
+não existe.
 
 ## Fases
 
 1. Estrutura de programas independentes e imagens Docker. **Concluída.**
 2. Correção dos cinco problemas conhecidos do `dnscompliance`. **Concluída.**
 3. `dnsmonitor` e as bibliotecas de sensores, monitoramento e notificação.
+   **Concluída.**
 4. Aplicativo desktop com cadastro de sensores.
 5. Aplicativo mobile.
 6. Demais comandos propostos, um de cada vez.

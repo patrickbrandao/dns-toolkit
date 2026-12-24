@@ -28,6 +28,11 @@ EXPOSE 5533/udp 5533/tcp 8853/tcp 8443/tcp
 ENTRYPOINT ["/usr/local/bin/dnsmock"]
 CMD ["-host", "0.0.0.0", "-port", "5533", "-tls-port", "8853", "-doh-port", "8443"]
 
+FROM base AS dnsmonitor
+COPY --from=build /out/dnsmonitor /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dnsmonitor"]
+CMD ["-config", "/etc/dnsmonitor.json"]
+
 # All programs, with a shell to call them by name.
 FROM alpine:3 AS bundle
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

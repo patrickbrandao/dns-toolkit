@@ -172,7 +172,7 @@ func TestValidateResponseRejectsBadHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	issues := validateResponse(m, "example.com", 1)
+	issues := m.ResponseIssues("example.com", 1)
 	if len(issues) == 0 {
 		t.Fatal("expected issues for a non-response")
 	}

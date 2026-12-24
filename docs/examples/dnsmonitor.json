@@ -1,0 +1,40 @@
+{
+  "interval": "30s",
+  "timeout": "2s",
+  "failures": 2,
+  "sensors": [
+    {
+      "name": "resolver-udp",
+      "kind": "recursive",
+      "server": "192.0.2.53",
+      "names": ["example.com", "example.org"],
+      "max_latency": "300ms"
+    },
+    {
+      "name": "resolver-dot",
+      "kind": "recursive",
+      "server": "192.0.2.53",
+      "transport": "dot",
+      "tls_server_name": "dns.example.net",
+      "names": ["www.example.com"],
+      "record": "A",
+      "expect": ["198.51.100.10"]
+    },
+    {
+      "name": "ns1",
+      "kind": "authoritative",
+      "server": "ns1.example.com",
+      "domains": ["example.com", "example.org"],
+      "interval": "1m",
+      "failures": 3
+    }
+  ],
+  "notify": {
+    "jsonl": "dnsmonitor-events.jsonl",
+    "syslog": { "address": "udp://192.0.2.10:514", "facility": "local0", "tag": "dnsmonitor" },
+    "webhook": {
+      "url": "https://alerts.example.net/dns",
+      "headers": { "Authorization": "Bearer TOKEN" }
+    }
+  }
+}

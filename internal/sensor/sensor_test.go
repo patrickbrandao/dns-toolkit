@@ -1,0 +1,79 @@
+package sensor
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNormalizeDefaults(t *testing.T) {
+	var c Config
+	err := json.Unmarshal([]byte(`{"interval":"1m","sensors":[
+		{"name":"r","kind":"recursive","server":"192.0.2.1","names":["example.test"],"record":"aaaa"},
+		{"name":"a","kind":"authoritative","server":"192.0.2.2","domains":["example.test"],"interval":"10s","failures":5}]}`), &c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	r, a := c.Sensors[0], c.Sensors[1]
+	if time.Duration(r.Interval) != time.Minute || time.Duration(r.Timeout) != DefaultTimeout ||
+		r.Failures != DefaultFailures || r.Transport != "udp" || r.Record != "AAAA" {
+		t.Errorf("unexpected defaults: %+v", r)
+	}
+	if time.Duration(a.Interval) != 10*time.Second || a.Failures != 5 {
+		t.Errorf("sensor values were overridden: %+v", a)
+	}
+}
+
+func TestDefaultTimeoutFitsShortInterval(t *testing.T) {
+	c := Config{Sensors: []Sensor{{Name: "s", Kind: Recursive, Server: "192.0.2.1",
+		Names: []string{"example.test"}, Interval: Duration(time.Second)}}}
+	if err := c.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if got := time.Duration(c.Sensors[0].Timeout); got != time.Second {
+		t.Errorf("timeout = %s, want 1s", got)
+	}
+}
+
+func TestNormalizeRejects(t *testing.T) {
+	rec := func(change func(*Sensor)) Sensor {
+		s := Sensor{Name: "s", Kind: Recursive, Server: "192.0.2.1", Names: []string{"example.test"}}
+		change(&s)
+		return s
+	}
+	cases := []struct {
+		want string
+		s    Sensor
+	}{
+		{"missing name", rec(func(s *Sensor) { s.Name = "" })},
+		{"missing server", rec(func(s *Sensor) { s.Server = "" })},
+		{"kind must be", rec(func(s *Sensor) { s.Kind = "other" })},
+		{"needs \"names\"", rec(func(s *Sensor) { s.Names = nil })},
+		{"needs \"domains\"", rec(func(s *Sensor) { s.Kind = Authoritative; s.Names = nil })},
+		{"only for recursive", rec(func(s *Sensor) { s.Kind = Authoritative; s.Domains = []string{"x.test"} })},
+		{"unknown record", rec(func(s *Sensor) { s.Record = "NOPE" })},
+		{"transport must be", rec(func(s *Sensor) { s.Transport = "doq" })},
+		{"requires transport", rec(func(s *Sensor) { s.DoHURL = "https://x/" })},
+		{"at least 1s", rec(func(s *Sensor) { s.Interval = Duration(time.Millisecond) })},
+		{"must not exceed", rec(func(s *Sensor) { s.Timeout = Duration(time.Hour) })},
+		{"empty label", rec(func(s *Sensor) { s.Names = []string{"a..b"} })},
+		{"at least 1", rec(func(s *Sensor) { s.Failures = -1 })},
+	}
+	for _, tc := range cases {
+		c := Config{Sensors: []Sensor{tc.s}}
+		if err := c.Normalize(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("want error containing %q, got %v", tc.want, err)
+		}
+	}
+	ok := rec(func(*Sensor) {})
+	if err := (&Config{Sensors: []Sensor{ok, ok}}).Normalize(); err == nil {
+		t.Error("duplicate names accepted")
+	}
+	if err := (&Config{}).Normalize(); err == nil {
+		t.Error("empty config accepted")
+	}
+}

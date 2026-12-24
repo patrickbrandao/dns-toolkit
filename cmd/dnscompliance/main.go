@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/checker"
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/ui"
 	"dnstoolkit/internal/version"
@@ -94,7 +95,7 @@ Flags:
 	}
 
 	serverArg := fs.Arg(0)
-	host, port, err := parseServer(serverArg, o.port)
+	host, port, err := client.ParseServer(serverArg, o.port)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
@@ -148,21 +149,6 @@ Flags:
 		ui.New(os.Stdout, o.forceColor, o.noColor).PrintReport(report)
 	}
 	return report.ExitCode(o.strict)
-}
-
-// parseServer accepts "host", "host:port", "[v6]:port" and plain IPv6.
-func parseServer(s string, defPort int) (string, int, error) {
-	if s == "" {
-		return "", 0, fmt.Errorf("empty server")
-	}
-	if host, portStr, err := net.SplitHostPort(s); err == nil {
-		p, err := strconv.Atoi(portStr)
-		if err != nil || p < 1 || p > 65535 {
-			return "", 0, fmt.Errorf("invalid port in %q", s)
-		}
-		return host, p, nil
-	}
-	return s, defPort, nil
 }
 
 func parseTypes(s string) ([]uint16, error) {

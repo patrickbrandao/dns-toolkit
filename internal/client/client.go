@@ -269,8 +269,10 @@ func (c *Client) queryDoH(raw []byte, post bool) (*DoHResult, error) {
 	if post {
 		req.Header.Set("Content-Type", "application/dns-message")
 	}
+	hc := c.dohClient(c.dohServerName())
+	defer hc.CloseIdleConnections()
 	start := time.Now()
-	resp, err := c.dohClient(c.dohServerName()).Do(req)
+	resp, err := hc.Do(req)
 	res.Latency = time.Since(start)
 	if err != nil {
 		return res, err

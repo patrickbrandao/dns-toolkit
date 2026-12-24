@@ -6,8 +6,8 @@ Instructions for agentic contributors (Claude Code, Codex, Cursor, etc.).
 
 `dns-toolkit` is a set of independent Go programs that share the libraries in
 `internal/`. `dnscompliance` tests a server for RFC compliance across UDP, TCP,
-DoT and DoH and prints a colored report with latency and findings; `dnsmock`
-runs a local fixture server. Goals, architecture rules and planned programs are
+DoT and DoH and prints a colored report with latency and findings; `dnsmonitor`
+watches servers and reports failures; `dnsmock` runs a local fixture server. Goals, architecture rules and planned programs are
 in `docs/ROADMAP.md`.
 Everything is implemented with the Go standard library — **do not add external
 Go modules**. The DNS wire codec lives in `internal/dnsmsg`; do not replace it
@@ -51,6 +51,10 @@ Run against the built-in mock (offline):
   nothing about specific checks.
 - `internal/checker/` — `Run(Config) *report.Report`; `registry.go` holds the
   group order (`suite`) and every check definition.
+- `internal/sensor/` — what is monitored: sensor model, defaults, validation.
+- `internal/monitor/` — `Probe`, `Monitor.RunOnce`/`Run`, failure and recovery
+  events. `internal/notify/` — event delivery (stdout, JSONL, syslog, webhook).
+  Neither depends on flags or files, so graphical apps can reuse them.
 - `internal/ui/` — ANSI report renderer (respects `NO_COLOR`, TTY detection,
   `-color`/`-no-color`).
 - `internal/mockdns/` — mock zone `example.test` and UDP/TCP/DoT/DoH servers
@@ -89,7 +93,7 @@ Run against the built-in mock (offline):
 
 ## Adding a program
 
-1. Create `cmd/<name>/main.go` with `func run(args []string) int` returning the
+1. Create `cmd/<name>/main.go` with a testable `run` function returning the
    exit code, and put the logic in its own `internal/` package on top of
    `internal/client`. The Makefile finds the program by its directory.
 2. Add a stage named `<name>` to the `Dockerfile`; `make docker` (also run in

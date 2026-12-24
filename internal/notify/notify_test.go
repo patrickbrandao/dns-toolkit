@@ -1,0 +1,253 @@
+package notify
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"dnstoolkit/internal/monitor"
+)
+
+func event(t monitor.EventType) monitor.Event {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	return monitor.Event{Event: t, Failures: 2, DownSince: at, DownSeconds: 90,
+		Result: monitor.Result{Time: at, Sensor: "ns1", Kind: "authoritative", Server: "192.0.2.1",
+			Transport: "udp", Target: "example.test", Record: "SOA", Reason: "timeout\nx"}}
+}
+
+func TestTextIsOneLine(t *testing.T) {
+	for _, et := range []monitor.EventType{monitor.Failure, monitor.Recovery} {
+		if s := Text(event(et)); strings.Contains(s, "\n") || !strings.HasPrefix(s, string(et)+` sensor="ns1"`) {
+			t.Errorf("unexpected text %q", s)
+		}
+	}
+	if s := Text(event(monitor.Recovery)); !strings.Contains(s, "down=1m30s") {
+		t.Errorf("recovery lacks downtime: %q", s)
+	}
+}
+
+func TestJSONLAppendsAndSurvivesRotation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	j, err := NewJSONL(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func() {
+		if err := j.Notify(context.Background(), event(monitor.Failure)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send()
+	send()
+	if err := os.Rename(path, path+".1"); err != nil {
+		t.Fatal(err)
+	}
+	send()
+	for file, want := range map[string]int{path + ".1": 2, path: 1} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
+		if len(lines) != want {
+			t.Errorf("%s has %d lines, want %d", file, len(lines), want)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(lines[0], &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["event"] != "failure" || got["sensor"] != "ns1" || got["ok"] != false {
+			t.Errorf("unexpected event %v", got)
+		}
+	}
+	if _, err := NewJSONL(filepath.Join(t.TempDir(), "missing", "x")); err == nil {
+		t.Error("unwritable path accepted")
+	}
+}
+
+func TestSyslogUDPAndTCP(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	s, err := NewSyslog(SyslogConfig{Address: "udp://" + pc.LocalAddr().String(), Facility: "local0", Tag: "mon"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Notify(context.Background(), event(monitor.Failure)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 2048)
+	_ = pc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	n, _, err := pc.ReadFrom(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// local0 (16) * 8 + error (3) = 131
+	if re := regexp.MustCompile(`^<131>1 2026-01-02T03:04:05\.000Z \S+ mon \d+ failure - failure sensor="ns1"`); !re.Match(buf[:n]) {
+		t.Errorf("unexpected datagram %q", buf[:n])
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	got := make(chan string, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		b, _ := io.ReadAll(conn)
+		got <- string(b)
+	}()
+	s, err = NewSyslog(SyslogConfig{Address: "tcp://" + ln.Addr().String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Notify(context.Background(), event(monitor.Recovery)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case msg := <-got:
+		// daemon (3) * 8 + notice (5) = 29
+		if re := regexp.MustCompile(`^\d+ <29>1 `); !re.MatchString(msg) {
+			t.Errorf("unexpected message %q", msg)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no message over TCP")
+	}
+}
+
+func TestSyslogUnixSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no unix datagram sockets")
+	}
+	dir, err := os.MkdirTemp("", "syslog") // t.TempDir is too long for a socket path
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "log")
+	pc, err := net.ListenPacket("unixgram", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	s, err := NewSyslog(SyslogConfig{Address: "unix://" + path, Tag: "mon"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Notify(context.Background(), event(monitor.Failure)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 2048)
+	_ = pc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	n, _, err := pc.ReadFrom(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if re := regexp.MustCompile(`^<27>Jan  \d \d\d:\d\d:05 mon\[\d+\]: failure sensor="ns1"`); !re.Match(buf[:n]) {
+		t.Errorf("unexpected message %q", buf[:n])
+	}
+}
+
+func TestSyslogRejects(t *testing.T) {
+	for _, c := range []SyslogConfig{{}, {Address: "http://x"}, {Address: "udp://"},
+		{Address: "udp://x", Facility: "nope"}, {Address: "udp://x", Tag: "a b"}} {
+		if _, err := NewSyslog(c); err == nil {
+			t.Errorf("accepted %+v", c)
+		}
+	}
+}
+
+func TestWebhook(t *testing.T) {
+	var calls atomic.Int32
+	status := []int{500, 429, 204}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil || got["event"] != "failure" {
+			t.Errorf("bad body: %v %v", got, err)
+		}
+		if r.Header.Get("Authorization") != "Bearer x" || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("bad headers: %v", r.Header)
+		}
+		w.WriteHeader(status[(calls.Add(1)-1)%3])
+	}))
+	defer srv.Close()
+	w, err := NewWebhook(WebhookConfig{URL: srv.URL, Headers: map[string]string{"Authorization": "Bearer x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.backoff = time.Millisecond
+	if err := w.Notify(context.Background(), event(monitor.Failure)); err != nil {
+		t.Errorf("not delivered after retries: %v", err)
+	}
+	if calls.Load() != 3 {
+		t.Errorf("%d calls, want 3", calls.Load())
+	}
+
+	calls.Store(0)
+	status = []int{403, 403, 403}
+	if err := w.Notify(context.Background(), event(monitor.Failure)); err == nil || calls.Load() != 1 {
+		t.Errorf("HTTP 403: err=%v after %d calls, want one failed call", err, calls.Load())
+	}
+}
+
+func TestWebhookErrorHidesURL(t *testing.T) {
+	w, err := NewWebhook(WebhookConfig{URL: "http://127.0.0.1:1/secret-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.backoff = time.Millisecond
+	if err := w.Notify(context.Background(), event(monitor.Failure)); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if _, err := NewWebhook(WebhookConfig{URL: "ftp://x"}); err == nil {
+		t.Error("ftp accepted")
+	}
+}
+
+// blocked never delivers until its context ends.
+type blocked struct{}
+
+func (blocked) Name() string { return "blocked" }
+func (blocked) Notify(ctx context.Context, _ monitor.Event) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestFanoutIsolatesSlowDestination(t *testing.T) {
+	var out bytes.Buffer
+	var errs atomic.Int32
+	f := NewFanout([]Notifier{blocked{}, &Writer{W: &out}}, func(string, error) { errs.Add(1) })
+	for i := 0; i < 3; i++ {
+		f.Send(event(monitor.Failure))
+	}
+	start := time.Now()
+	f.Close(50 * time.Millisecond)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("Close took %s", d)
+	}
+	if n := strings.Count(out.String(), "\n"); n != 3 {
+		t.Errorf("stdout got %d events, want 3", n)
+	}
+	if errs.Load() != 3 {
+		t.Errorf("%d errors, want 3", errs.Load())
+	}
+}

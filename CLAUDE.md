@@ -3,7 +3,7 @@
 Project instructions for Claude Code live in **[AGENTS.md](AGENTS.md)** — read it
 first. Summary:
 
-- Independent Go programs in `cmd/` (`dnscompliance`, `dnsmock`) over shared
+- Independent Go programs in `cmd/` (`dnscompliance`, `dnsmonitor`, `dnsmock`) over shared
   libraries in `internal/`; **stdlib only, no new modules**. Roadmap:
   `docs/ROADMAP.md`.
 - Verify with `make check` (offline); demo with `make demo` or the two-terminal
@@ -11,6 +11,7 @@ first. Summary:
 - DNS wire codec: `internal/dnsmsg` (no I/O). Transports: `internal/client`.
   Checks: `internal/checker` (`Run(Config) *report.Report`, IDs in `registry.go`).
   Results: `internal/report`. UI: `internal/ui`. Mock: `internal/mockdns`.
+  Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`.
 - Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and
   probes must not affect the default exit code.

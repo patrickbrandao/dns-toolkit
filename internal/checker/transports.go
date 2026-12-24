@@ -11,40 +11,6 @@ import (
 	"dnstoolkit/internal/report"
 )
 
-// validateResponse checks fields every DNS response must get right.
-func validateResponse(m *dnsmsg.Message, name string, qtype uint16) []string {
-	var issues []string
-	if !m.QR() {
-		issues = append(issues, "QR bit not set")
-	}
-	if m.Opcode() != dnsmsg.OpcodeQuery {
-		issues = append(issues, fmt.Sprintf("opcode %d echoed instead of QUERY", m.Opcode()))
-	}
-	if len(m.Questions) != 1 {
-		issues = append(issues, fmt.Sprintf("%d questions echoed instead of 1", len(m.Questions)))
-	} else {
-		q := m.Questions[0]
-		if !dnsmsg.EqualName(q.Name, name) {
-			issues = append(issues, fmt.Sprintf("question name %q does not match query %q", q.Name, name))
-		}
-		if q.Type != qtype {
-			issues = append(issues, fmt.Sprintf("question type %s does not match query %s",
-				dnsmsg.TypeName(q.Type), dnsmsg.TypeName(qtype)))
-		}
-		if q.Class != dnsmsg.ClassIN {
-			issues = append(issues, fmt.Sprintf("question class %d is not IN", q.Class))
-		}
-	}
-	switch rc := m.ExtRcode(); rc {
-	case dnsmsg.RcodeNoError, dnsmsg.RcodeNXDomain, dnsmsg.RcodeServFail,
-		dnsmsg.RcodeRefused, dnsmsg.RcodeNotImp, dnsmsg.RcodeFormErr,
-		dnsmsg.RcodeNotAuth, dnsmsg.RcodeBadVers, dnsmsg.RcodeBadCookie:
-	default:
-		issues = append(issues, fmt.Sprintf("unexpected RCODE %s", dnsmsg.RcodeName(rc)))
-	}
-	return issues
-}
-
 func responseDetail(m *dnsmsg.Message, raw []byte) string {
 	rc := m.ExtendedRcodeName()
 	opt := ""
@@ -108,7 +74,7 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 
 	// Header sanity applies to the UDP response.
 	if udpOK {
-		if issues := validateResponse(m, name, dnsmsg.TypeA); len(issues) > 0 {
+		if issues := m.ResponseIssues(name, dnsmsg.TypeA); len(issues) > 0 {
 			add(r, chkHeader, name, report.StatusFail, strings.Join(issues, "; "), "RFC 1035 §4.1.1", 0)
 		} else {
 			flags := fmt.Sprintf("AA=%v TC=%v RD=%v RA=%v AD=%v CD=%v",
@@ -283,7 +249,7 @@ func checkDoH(r *report.Report, c *client.Client, name string, post bool) {
 	}
 	add(r, query, name, status,
 		detail, "RFC 8484 §4.2", res.Latency)
-	if issues := validateResponse(m, name, dnsmsg.TypeA); len(issues) > 0 {
+	if issues := m.ResponseIssues(name, dnsmsg.TypeA); len(issues) > 0 {
 		add(r, validation, name, report.StatusWarn,
 			strings.Join(issues, "; "), "RFC 8484 §4.1", 0)
 	}
