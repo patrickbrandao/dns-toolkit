@@ -1,0 +1,284 @@
+package zonecheck
+
+import (
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/dnssec"
+	"dnstoolkit/internal/iterate"
+	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/zonefile"
+)
+
+const good = `$TTL 3600
+@ SOA ns1 hostmaster 1 7200 3600 1209600 3600
+@ NS ns1
+@ NS ns2
+@ MX 10 mail
+@ TXT "v=spf1 -all"
+ns1 A 192.0.2.1
+ns2 A 192.0.2.2
+mail AAAA 2001:db8::1
+www CNAME mail
+_sip._tcp SRV 0 0 5060 mail
+sub NS ns.sub
+ns.sub A 192.0.2.3
+`
+
+func check1(text string) *report.Report {
+	records, errs := zonefile.Parse(strings.NewReader(text), "zone", "x.test", false)
+	return Run(Config{Zone: "x.test", Records: records, Errors: errs})
+}
+
+func bad(r *report.Report) string {
+	var out []string
+	for _, x := range r.Results {
+		if x.Status == report.StatusFail || x.Status == report.StatusWarn {
+			out = append(out, x.ID+"="+string(x.Status))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestData(t *testing.T) {
+	for name, tc := range map[string]struct{ add, remove, want string }{
+		"good":                   {"", "", ""},
+		"syntax":                 {"broken A 1.2.3", "", "zone.syntax=FAIL"},
+		"two SOA":                {"@ SOA ns2 hostmaster 1 7200 3600 1209600 3600", "", "zone.soa=FAIL"},
+		"SOA below":              {"mail SOA ns2 hostmaster 1 7200 3600 1209600 3600", "", "zone.soa=FAIL"},
+		"one NS":                 {"", "@ NS ns2\n", "zone.ns-count=WARN"},
+		"outside":                {"www.other.test. A 192.0.2.9", "", "zone.outside=WARN"},
+		"alias and data":         {"www A 192.0.2.9", "", "data.cname=FAIL"},
+		"two aliases":            {"www CNAME ns1", "", "data.cname=FAIL"},
+		"NS without address":     {"", "ns2 A 192.0.2.2\n", "data.ns-target=FAIL"},
+		"NS alias":               {"@ NS www", "", "data.ns-target=FAIL"},
+		"no glue":                {"", "ns.sub A 192.0.2.3\n", "data.glue=FAIL"},
+		"MX alias":               {"@ MX 20 www", "", "data.targets=WARN"},
+		"MX missing":             {"@ MX 20 nowhere", "", "data.targets=WARN"},
+		"MX by wildcard":         {"@ MX 20 a.wild\n*.wild A 192.0.2.4", "", ""},
+		"null MX":                {"mail MX 0 .", "", ""},
+		"below a delegation":     {"txt.sub TXT hidden", "", "data.occluded=WARN"},
+		"below a DNAME":          {"d DNAME other.test.\na.d A 192.0.2.4", "", "data.occluded=WARN"},
+		"repeated":               {"NS1 A 192.0.2.1", "", "data.duplicates=WARN"},
+		"TTLs":                   {"ns1 60 A 192.0.2.7", "", "data.ttl-equal=WARN"},
+		"long TTL":               {"long 30d A 192.0.2.7", "", "data.ttl-range=WARN"},
+		"host name":              {"my_host A 192.0.2.7", "", "data.hostnames=WARN"},
+		"wildcard in the middle": {"a.*.b TXT x", "", "data.wildcards=WARN"},
+		"two SPF":                {`@ TXT "v=spf1 +all"`, "", "data.mail=WARN"},
+	} {
+		text := good + tc.add + "\n"
+		if tc.remove != "" {
+			if !strings.Contains(text, tc.remove) {
+				t.Fatalf("%s: nothing to remove", name)
+			}
+			text = strings.Replace(text, tc.remove, "", 1)
+		}
+		r := check1(text)
+		if got := bad(r); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+		if (r.ExitCode(false) == 1) != strings.Contains(tc.want, "FAIL") {
+			t.Errorf("%s: exit code %d", name, r.ExitCode(false))
+		}
+	}
+	if r := check1(""); r.ExitCode(false) != 1 {
+		t.Error("an empty zone was accepted")
+	}
+}
+
+func signed(t *testing.T) []dnsmsg.RR {
+	t.Helper()
+	records, errs := zonefile.Parse(strings.NewReader(good), "zone", "x.test", false)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	var rrs []dnsmsg.RR
+	for _, r := range records {
+		rrs = append(rrs, r.RR)
+	}
+	out, err := dnssec.NewSigner("zone", time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour)).SignZone("x.test", rrs, 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func wrap(rrs []dnsmsg.RR) []zonefile.Record {
+	var out []zonefile.Record
+	for i, rr := range rrs {
+		out = append(out, zonefile.Record{RR: rr, File: "zone", Line: i + 1})
+	}
+	return out
+}
+
+func TestDNSSEC(t *testing.T) {
+	is := func(rr dnsmsg.RR, name string, typ uint16) bool { return rr.Name == name && rr.Type == typ }
+	for name, tc := range map[string]struct {
+		change func([]dnsmsg.RR) []dnsmsg.RR
+		want   string
+	}{
+		"good": {func(rrs []dnsmsg.RR) []dnsmsg.RR { return rrs }, ""},
+		"changed data": {func(rrs []dnsmsg.RR) []dnsmsg.RR {
+			for i, rr := range rrs {
+				if is(rr, "ns1.x.test", dnsmsg.TypeA) {
+					rrs[i].Data = []byte{192, 0, 2, 99}
+				}
+			}
+			return rrs
+		}, "dnssec.signatures=FAIL"},
+		"new name": {func(rrs []dnsmsg.RR) []dnsmsg.RR {
+			return append(rrs, dnsmsg.RR{Name: "new.x.test", Type: dnsmsg.TypeA, Class: 1, TTL: 3600, Data: []byte{192, 0, 2, 9}})
+		}, "dnssec.signatures=FAIL dnssec.chain=FAIL"},
+		"removed name": {func(rrs []dnsmsg.RR) []dnsmsg.RR {
+			var out []dnsmsg.RR
+			for _, rr := range rrs {
+				if rr.Name != "www.x.test" {
+					out = append(out, rr)
+				}
+			}
+			return out
+		}, "dnssec.chain=FAIL"},
+		"removed records": {func(rrs []dnsmsg.RR) []dnsmsg.RR {
+			var out []dnsmsg.RR
+			for _, rr := range rrs {
+				if !is(rr, "www.x.test", dnsmsg.TypeCNAME) {
+					out = append(out, rr)
+				}
+			}
+			return out
+		}, "dnssec.stray=WARN dnssec.chain=FAIL"},
+		"other TTL": {func(rrs []dnsmsg.RR) []dnsmsg.RR {
+			for i, rr := range rrs {
+				if is(rr, "ns1.x.test", dnsmsg.TypeA) {
+					rrs[i].TTL = 60
+				}
+			}
+			return rrs
+		}, "dnssec.signature-ttl=FAIL"},
+		"no key": {func(rrs []dnsmsg.RR) []dnsmsg.RR {
+			var out []dnsmsg.RR
+			for _, rr := range rrs {
+				if rr.Type != dnsmsg.TypeDNSKEY {
+					out = append(out, rr)
+				}
+			}
+			return out
+		}, "dnssec.keys=FAIL dnssec.signatures=FAIL dnssec.stray=WARN dnssec.chain=FAIL"},
+	} {
+		r := Run(Config{Zone: "x.test", Records: wrap(tc.change(signed(t)))})
+		if got := bad(r); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+		if r.ExitCode(false) != 0 {
+			t.Errorf("%s: a DNSSEC finding changed the default exit code", name)
+		}
+	}
+	r := Run(Config{Zone: "x.test", Records: wrap(signed(t)), Expires: 48 * time.Hour})
+	if got := bad(r); got != "dnssec.expires=WARN" {
+		t.Errorf("-expires: %q", got)
+	}
+	r = Run(Config{Zone: "x.test", Records: wrap(signed(t)), Now: time.Now().Add(48 * time.Hour)})
+	if got := bad(r); got != "dnssec.signatures=FAIL" {
+		t.Errorf("expired: %q", got)
+	}
+}
+
+// Zones signed by BIND, with NSEC, NSEC3 and opt-out.
+func TestBINDZones(t *testing.T) {
+	files, _ := filepath.Glob("../dnssec/testdata/*.zone")
+	if len(files) == 0 {
+		t.Fatal("no test zones")
+	}
+	for _, f := range files {
+		data, err := os.Open(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records, errs := zonefile.Parse(data, f, "example.test", false)
+		data.Close()
+		r := Run(Config{Zone: "example.test", Records: records, Errors: errs})
+		for _, id := range []string{"zone.syntax", "dnssec.keys", "dnssec.signatures", "dnssec.stray", "dnssec.signature-ttl", "dnssec.chain", "dnssec.denial-ttl"} {
+			if x := r.Find(id); x == nil || x.Status != report.StatusPass {
+				t.Errorf("%s: %+v", f, x)
+			}
+		}
+	}
+}
+
+// The simple example of RFC 8976 appendix A.1.
+func TestDigest(t *testing.T) {
+	text := `example. 86400 IN SOA ns1 admin 2018031900 1800 900 604800 86400
+	86400 IN NS ns1
+	86400 IN NS ns2
+	86400 IN ZONEMD 2018031900 1 1 (c68090d90a7aed716bc459f9340e3d7c1370d4d24b7e2fc3a1ddc0b9a87153b9a9713b3c9ae5cc27777f98b8e730044c)
+ns1 3600 IN A 203.0.113.63
+ns2 3600 IN AAAA 2001:db8::63
+`
+	records, errs := zonefile.Parse(strings.NewReader(text), "zone", "example", false)
+	r := Run(Config{Zone: "example", Records: records, Errors: errs})
+	if x := r.Find("zone.digest"); x == nil || x.Status != report.StatusPass {
+		t.Errorf("%+v", x)
+	}
+	records[len(records)-1].TTL++
+	r = Run(Config{Zone: "example", Records: records})
+	if x := r.Find("zone.digest"); x == nil || x.Status != report.StatusFail {
+		t.Errorf("changed: %+v", x)
+	}
+}
+
+func TestSorted(t *testing.T) {
+	records, _ := zonefile.Parse(strings.NewReader("$TTL 1\nb A 1.2.3.4\nA.b A 1.2.3.4\n@ NS a\n@ SOA a b 1 2 3 4 5\nb A 1.2.3.4\nb A 1.2.3.3\n"), "zone", "x.test", false)
+	var got []string
+	for _, rr := range Sorted("x.test", records) {
+		got = append(got, zonefile.Format(rr))
+	}
+	want := "x.test. 1 IN SOA a.x.test. b.x.test. 1 2 3 4 5|x.test. 1 IN NS a.x.test.|b.x.test. 1 IN A 1.2.3.3|b.x.test. 1 IN A 1.2.3.4|a.b.x.test. 1 IN A 1.2.3.4"
+	if strings.Join(got, "|") != want {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, "|"), want)
+	}
+}
+
+func TestLive(t *testing.T) {
+	text := func(serial int, www string) string {
+		return fmt.Sprintf(`$TTL 300
+@ SOA ns1 hostmaster %d 7200 3600 1209600 3600
+@ NS ns1
+@ NS ns2
+@ MX 0 www.good.test.
+@ MX 1 none.good.test.
+ns1 A 127.0.1.1
+ns2 A 127.0.2.1
+www A %s
+`, serial, www)
+	}
+	for name, tc := range map[string]struct{ zone, text, want string }{
+		"extra MX":       {"plain.test", strings.Replace(text(1, "x"), "www A x", "www CNAME web\nweb A 127.0.2.1", 1), "live.records=FAIL live.targets=WARN"},
+		"another serial": {"plain.test", text(7, "192.0.2.80"), "live.serial=WARN live.targets=WARN"},
+		"other data":     {"mismatch.test", text(1, "192.0.2.1"), "live.records=FAIL live.targets=WARN"},
+		"not delegated":  {"nowhere.test", text(1, "192.0.2.1"), "live.parent=FAIL"},
+	} {
+		records, errs := zonefile.Parse(strings.NewReader(tc.text), "zone", tc.zone, false)
+		r := Run(Config{Zone: tc.zone, Records: records, Errors: errs, Live: &Live{Walker: &iterate.Walker{Exchange: mockdns.LabExchange(),
+			Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}}}}})
+		if got := bad(r); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestCheckIDsAreUnique(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range checks {
+		if seen[c.ID] || c.RFC == "" {
+			t.Errorf("bad check %+v", c)
+		}
+		seen[c.ID] = true
+	}
+}

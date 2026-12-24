@@ -49,10 +49,15 @@ func bindFiles() map[string]string {
 		"parent/test.zone": "$TTL 300\n@ SOA ns h 1 7200 3600 1209600 300\n@ NS ns\nns A " + net4 + "10\nns AAAA " + net6 + "10\n" +
 			delegation("homolog") + delegation("drift") + delegation("bogus") +
 			"open NS ns1.homolog\nchange NS ns2.homolog\n$INCLUDE dsset-homolog.test.\n",
-		"a/named.conf": options + "recursion no; };\n" + `zone "homolog.test" { type primary; file "homolog.test.zone.signed"; };` + "\n" +
+		"a/named.conf": options + `recursion no; dnstap { auth; }; dnstap-output file "/work/dnstap.out"; };` + "\n" + `zone "nsec3.test" { type primary; file "nsec3.test.zone.signed"; };` + "\n" + `zone "homolog.test" { type primary; file "homolog.test.zone.signed"; };` + "\n" +
 			zone("drift.test", "") + zone("bogus.test", "") + zone("open.test", "allow-transfer { any; };"),
 		"b/named.conf": options + "recursion no; };\n" + `zone "homolog.test" { type primary; file "homolog.test.zone.signed"; };` + "\n" +
-			zone("drift.test", "") + zone("bogus.test", "") + zone("change.test", "allow-update { 127.0.0.1; };"),
+			zone("drift.test", "") + zone("bogus.test", "") + zone("change.test", "allow-update { 127.0.0.1; };") +
+			keyFile + zone("keyed.test", fmt.Sprintf("allow-update { key %q; }; allow-transfer { key %q; };", keyName, keyName)) +
+			`zone "still.test" { type primary; file "still.test.zone"; allow-transfer { key "` + keyName + `"; }; };` + "\n",
+		"a/nsec3.test.zone": soa + nameservers + "www A 192.0.2.80\n*.wild A 192.0.2.7\na.b.c TXT deep\n",
+		"b/still.test.zone": soa + nameservers + "www A 192.0.2.80\nwww TXT \"a b\" c\n@ MX 10 mail.example.\n",
+		"b/keyed.test.zone": soa + nameservers + "www A 192.0.2.80\nwww TXT \"a b\" c\n@ MX 10 mail.example.\n",
 		"a/homolog.test.zone": soa + nameservers + `www A 192.0.2.80
 www AAAA 2001:db8::80
 alias CNAME www
@@ -117,6 +122,9 @@ func startServers(ctx context.Context) error {
 dnssec-keygen -q -a ECDSAP256SHA256 -f KSK homolog.test
 dnssec-keygen -q -a ECDSAP256SHA256 homolog.test
 dnssec-signzone -q -S -o homolog.test homolog.test.zone
+dnssec-keygen -q -a ED25519 -f KSK nsec3.test
+dnssec-keygen -q -a ED25519 nsec3.test
+dnssec-signzone -q -S -3 AABB -H 1 -o nsec3.test nsec3.test.zone
 cp homolog.test.zone.signed ../b/; cp dsset-homolog.test. ../parent/
 chmod -R a+rwX /work`); err != nil {
 		return err

@@ -63,6 +63,18 @@ Run against the built-in mock (offline):
   be compared. `internal/compare/` — differences and snapshots of `dns-compare`.
 - `internal/propagation/` — the current answer of a name and the state of each
   resolver, for `dns-propagation`. `internal/pool/` — bounded concurrency.
+- `internal/query/` — queries with every option, for `dns-query`; `internal/transfer/` —
+  AXFR and IXFR; `internal/tsig/` — TSIG; `internal/update/` — RFC 2136 updates.
+- `internal/zonefile/` — master file parser; `internal/zonecheck/` — checks of
+  `dns-zonecheck`, with IDs in `zonecheck.go`.
+- `internal/dnssec/` — signatures and denial proofs, no I/O; its `testdata` was signed by
+  BIND. `internal/validate/` — chain of trust, DANE and `dns-validate`; `internal/keys/` —
+  `dns-keys`. `internal/trace/` — `dns-trace`.
+- `internal/capture/` — pcap, pcapng, dnstap and live capture on Linux, for `dns-capture`.
+  `tlds.txt` is IANA's list; refresh it now and then. `internal/mdns/` — `dns-mdns`.
+- `internal/cli/` — common flags and output of the programs added since 1.5.0. Use it for
+  new programs.
+- `docs/EQUIVALENCIAS.md` — which command does what other DNS tools do; keep it current.
 - `internal/bench/` — fixed-rate load for `dns-bench`. Its limits (`MaxQPS`,
   `MaxDuration`, `MaxInFlight`) and the `-yes` confirmation outside private
   networks are requirements of the project owner: do not relax them. Tests must

@@ -11,7 +11,18 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | `dns-monitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNS-MONITOR.md)) |
 | `dns-propagation` | Mostra quais resolvedores públicos já têm a resposta atual ([documentação](docs/DNS-PROPAGATION.md)) |
 | `dns-bench` | Mede um servidor sob carga, com taxa e duração limitadas ([documentação](docs/DNS-BENCH.md)) |
+| `dns-query` | Consulta com controle total: EDNS, TSIG, AXFR, NOTIFY, DoT e DoH ([documentação](docs/DNS-QUERY.md)) |
+| `dns-trace` | Mostra o caminho da raiz à resposta, com o que cada servidor disse ([documentação](docs/DNS-TRACE.md)) |
+| `dns-validate` | Valida DNSSEC da raiz à resposta, testa resolvedores e DANE ([documentação](docs/DNS-VALIDATE.md)) |
+| `dns-keys` | Confere chaves DNSSEC, DS, CDS, âncoras e datas ([documentação](docs/DNS-KEYS.md)) |
+| `dns-zonecheck` | Confere uma zona inteira, de arquivo ou AXFR ([documentação](docs/DNS-ZONECHECK.md)) |
+| `dns-update` | Testa e envia atualizações dinâmicas ([documentação](docs/DNS-UPDATE.md)) |
+| `dns-capture` | Conta e lista mensagens DNS de capturas ([documentação](docs/DNS-CAPTURE.md)) |
+| `dns-mdns` | Consulta a rede local por mDNS e descobre serviços ([documentação](docs/DNS-MDNS.md)) |
 | `dns-mock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
+
+A relação com `dig`, `delv`, `nsupdate`, `dnstop`, `dnsperf` e outras ferramentas conhecidas está
+em [docs/EQUIVALENCIAS.md](docs/EQUIVALENCIAS.md).
 
 O que vem a seguir está em [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -180,6 +191,14 @@ cmd/dns-compare/      comparador de respostas
 cmd/dns-delegation/   verificador de delegação
 cmd/dns-monitor/      monitor de servidores
 cmd/dns-propagation/  verificador de propagação
+cmd/dns-query/        consulta com controle total
+cmd/dns-trace/        caminho da raiz à resposta
+cmd/dns-validate/     validador DNSSEC
+cmd/dns-keys/         chaves, DS e âncoras
+cmd/dns-zonecheck/    verificador de zonas
+cmd/dns-update/       atualizações dinâmicas
+cmd/dns-capture/      análise de capturas
+cmd/dns-mdns/         DNS multicast
 cmd/dns-mock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
 internal/dnsmsg/     codec DNS (wire format) sem dependências
 internal/client/     trocas DNS por UDP, TCP, DoT e DoH
@@ -192,6 +211,19 @@ internal/compare/    diferenças e arquivos de referência
 internal/propagation/  resposta atual e estado de cada resolvedor
 internal/pool/       concorrência limitada
 internal/bench/      carga a taxa fixa e medidas
+internal/query/      consultas com todas as opções
+internal/transfer/   AXFR e IXFR
+internal/tsig/       assinatura TSIG
+internal/update/     atualizações dinâmicas
+internal/zonefile/   leitura de arquivos de zona
+internal/zonecheck/  verificações de zona
+internal/dnssec/     assinaturas, NSEC e NSEC3
+internal/validate/   cadeia de confiança e DANE
+internal/keys/       verificações de chaves
+internal/trace/      percurso com a resposta de cada servidor
+internal/capture/    pcap, pcapng, dnstap e estatísticas
+internal/mdns/       DNS multicast
+internal/cli/        flags e saída comuns
 internal/sensor/     cadastro e validação de sensores
 internal/monitor/    sondagem e mudança de estado
 internal/notify/     stdout, JSON Lines, syslog e webhook
@@ -203,7 +235,7 @@ docs/RFC-CHECKLIST.md  mapa verificação → RFC
 
 ## Limitações
 
-- Não substitui ferramentas como `zonemaster`/`dnsviz`; é um smoke test de
+- O `dns-compliance` não substitui ferramentas como `zonemaster`/`dnsviz`; é um smoke test de
   conformidade e interoperabilidade, não uma validação exaustiva de cada RFC.
 - DoT/DoH são opcionais por natureza: indisponibilidade gera **WARN**, não falha
   obrigatória. AXFR aceito gera **FAIL** (opcional) por risco de segurança.

@@ -1,8 +1,10 @@
 package dnsmsg
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +15,7 @@ var (
 	ErrEmptyLabel   = errors.New("dns: empty label")
 	ErrBadPointer   = errors.New("dns: invalid compression pointer")
 	ErrTruncated    = errors.New("dns: truncated message")
+	ErrBadEscape    = errors.New("dns: invalid escape")
 )
 
 // Fqdn normalises a domain name for display: it strips a single trailing dot
@@ -21,7 +24,67 @@ func Fqdn(name string) string {
 	if name == "" || name == "." {
 		return "."
 	}
-	return strings.TrimSuffix(name, ".")
+	if strings.HasSuffix(name, ".") && !escapedAt(name, len(name)-1) {
+		return name[:len(name)-1]
+	}
+	return name
+}
+
+// escapedAt reports whether the byte at i follows an odd number of backslashes.
+func escapedAt(s string, i int) bool {
+	n := 0
+	for i--; i >= 0 && s[i] == '\\'; i-- {
+		n++
+	}
+	return n%2 == 1
+}
+
+// Labels splits a name in presentation format; escapes are kept. The root has none.
+func Labels(name string) []string {
+	name = Fqdn(name)
+	if name == "." {
+		return nil
+	}
+	if !strings.Contains(name, "\\") {
+		return strings.Split(name, ".")
+	}
+	var out []string
+	start := 0
+	for i := 0; i < len(name); i++ {
+		if name[i] == '.' && !escapedAt(name, i) {
+			out = append(out, name[start:i])
+			start = i + 1
+		}
+	}
+	return append(out, name[start:])
+}
+
+// Unescape resolves the \X and \DDD escapes of RFC 1035 section 5.1.
+func Unescape(s string) ([]byte, error) {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' {
+			out = append(out, s[i])
+			continue
+		}
+		if i++; i >= len(s) {
+			return nil, ErrBadEscape
+		}
+		if s[i] < '0' || s[i] > '9' {
+			out = append(out, s[i])
+			continue
+		}
+		if i+3 > len(s) {
+			return nil, ErrBadEscape
+		}
+		n, err := strconv.ParseUint(s[i:i+3], 10, 8)
+		if err != nil {
+			return nil, ErrBadEscape
+		}
+		out = append(out, byte(n))
+		i += 2
+	}
+	return out, nil
 }
 
 // EncodeName appends the uncompressed wire encoding of name to dst.
@@ -31,9 +94,15 @@ func EncodeName(dst []byte, name string) ([]byte, error) {
 	if name == "." {
 		return append(dst, 0), nil
 	}
-	labels := strings.Split(name, ".")
 	start := len(dst)
-	for _, label := range labels {
+	for _, label := range Labels(name) {
+		if strings.Contains(label, "\\") {
+			raw, err := Unescape(label)
+			if err != nil {
+				return nil, fmt.Errorf("%w in %q", err, name)
+			}
+			label = string(raw)
+		}
 		if label == "" {
 			return nil, fmt.Errorf("%w in %q", ErrEmptyLabel, name)
 		}
@@ -113,7 +182,7 @@ func escapeLabel(b []byte) string {
 	var sb strings.Builder
 	for _, c := range b {
 		switch {
-		case c == '.' || c == '\\':
+		case strings.IndexByte(`.\"();@$`, c) >= 0: // special in zone files
 			sb.WriteByte('\\')
 			sb.WriteByte(c)
 		case c < 0x21 || c > 0x7E:
@@ -128,7 +197,14 @@ func escapeLabel(b []byte) string {
 // EqualName compares two presentation-format names case-insensitively,
 // ignoring a single trailing dot.
 func EqualName(a, b string) bool {
-	return strings.EqualFold(Fqdn(a), Fqdn(b))
+	a, b = Fqdn(a), Fqdn(b)
+	if strings.EqualFold(a, b) || !strings.Contains(a+b, `\`) {
+		return strings.EqualFold(a, b)
+	}
+	// The same label may be escaped in more than one way.
+	x, errX := EncodeName(nil, a)
+	y, errY := EncodeName(nil, b)
+	return errX == nil && errY == nil && bytes.Equal(bytes.ToLower(x), bytes.ToLower(y))
 }
 
 // ToggleCase returns name with the ASCII case of every letter inverted in an

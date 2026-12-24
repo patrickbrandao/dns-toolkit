@@ -11,7 +11,11 @@ var ErrTooLarge = errors.New("dns: message exceeds 65535 octets")
 
 // Unpack parses a DNS message and retains a copy of the wire bytes so names
 // inside RDATA can be decompressed later.
-func Unpack(b []byte) (*Message, error) {
+func Unpack(b []byte) (*Message, error) { return UnpackLimit(b, 4096) }
+
+// UnpackLimit is Unpack for messages with up to max records, as those of a
+// zone transfer may have.
+func UnpackLimit(b []byte, max int) (*Message, error) {
 	if len(b) < 12 {
 		return nil, ErrTruncated
 	}
@@ -22,7 +26,7 @@ func Unpack(b []byte) (*Message, error) {
 	an := int(binary.BigEndian.Uint16(b[6:8]))
 	ns := int(binary.BigEndian.Uint16(b[8:10]))
 	ar := int(binary.BigEndian.Uint16(b[10:12]))
-	if qd > 64 || an+ns+ar > 4096 {
+	if qd > 64 || an+ns+ar > max {
 		return nil, fmt.Errorf("dns: implausible section counts %d/%d/%d/%d", qd, an, ns, ar)
 	}
 	off := 12
@@ -60,10 +64,11 @@ func Unpack(b []byte) (*Message, error) {
 				return nil, ErrTruncated
 			}
 			rr := RR{
-				Name:  name,
-				Type:  binary.BigEndian.Uint16(b[next : next+2]),
-				Class: binary.BigEndian.Uint16(b[next+2 : next+4]),
-				TTL:   binary.BigEndian.Uint32(b[next+4 : next+8]),
+				Offset: off,
+				Name:   name,
+				Type:   binary.BigEndian.Uint16(b[next : next+2]),
+				Class:  binary.BigEndian.Uint16(b[next+2 : next+4]),
+				TTL:    binary.BigEndian.Uint32(b[next+4 : next+8]),
 			}
 			rdlen := int(binary.BigEndian.Uint16(b[next+8 : next+10]))
 			dataOff := next + 10

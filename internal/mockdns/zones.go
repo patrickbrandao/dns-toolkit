@@ -1,15 +1,17 @@
 package mockdns
 
 import (
-	"encoding/base64"
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/dnssec"
 )
 
 // Zone is authoritative data in a compact text form, one record per line:
@@ -21,13 +23,18 @@ import (
 type Zone struct {
 	Name    string
 	Records string
+	Signer  *dnssec.Signer // signs the zone, with NSEC
 }
 
 // Authority answers for a set of zones as an authoritative server does,
 // including referrals at zone cuts. Use Handle as Options.Handler.
 type Authority struct {
 	// RA makes answers claim that recursion is available.
-	RA    bool
+	RA bool
+	// Transfer and Update accept AXFR and dynamic updates.
+	Transfer, Update bool
+
+	mu    sync.Mutex
 	zones map[string]map[string][]dnsmsg.RR // zone -> owner -> records
 }
 
@@ -47,6 +54,20 @@ func NewAuthority(zones ...Zone) (*Authority, error) {
 				return nil, fmt.Errorf("zone %s: %q: %w", z.Name, strings.TrimSpace(line), err)
 			}
 			owners[rr.Name] = append(owners[rr.Name], rr)
+		}
+		if z.Signer != nil {
+			var all []dnsmsg.RR
+			for _, rrs := range owners {
+				all = append(all, rrs...)
+			}
+			signed, err := z.Signer.SignZone(apex, all, 300)
+			if err != nil {
+				return nil, fmt.Errorf("zone %s: %w", z.Name, err)
+			}
+			owners = map[string][]dnsmsg.RR{}
+			for _, rr := range signed {
+				owners[rr.Name] = append(owners[rr.Name], rr)
+			}
 		}
 		a.zones[apex] = owners
 	}
@@ -84,44 +105,16 @@ func parseRDATA(typ uint16, f []string) ([]byte, error) {
 	if f[0] == `\#` {
 		return hex.DecodeString(strings.Join(f[1:], ""))
 	}
-	need := map[uint16]int{dnsmsg.TypeMX: 2, dnsmsg.TypeSOA: 7, dnsmsg.TypeDS: 4, dnsmsg.TypeDNSKEY: 4}[typ]
-	if len(f) < need {
-		return nil, fmt.Errorf("needs %d fields", need)
-	}
-	num := func(s string, bits int) uint32 {
-		n, _ := strconv.ParseUint(s, 10, bits)
-		return uint32(n)
-	}
-	switch typ {
-	case dnsmsg.TypeA, dnsmsg.TypeAAAA:
-		ip, err := netip.ParseAddr(f[0])
-		if err != nil || ip.Is4() != (typ == dnsmsg.TypeA) {
-			return nil, fmt.Errorf("bad address")
-		}
-		return ip.AsSlice(), nil
-	case dnsmsg.TypeNS, dnsmsg.TypeCNAME, dnsmsg.TypePTR:
-		return dnsmsg.PackName(f[0])
-	case dnsmsg.TypeMX:
-		return mxData(uint16(num(f[0], 16)), f[1]), nil
-	case dnsmsg.TypeTXT:
+	if typ == dnsmsg.TypeTXT {
 		return txtData(strings.Join(f, " ")), nil
-	case dnsmsg.TypeSOA:
-		return soaData(f[0], f[1], num(f[2], 32), num(f[3], 32), num(f[4], 32), num(f[5], 32), num(f[6], 32)), nil
-	case dnsmsg.TypeDS, dnsmsg.TypeDNSKEY:
-		head := binary.BigEndian.AppendUint16(nil, uint16(num(f[0], 16)))
-		head = append(head, byte(num(f[1], 8)), byte(num(f[2], 8)))
-		decode := hex.DecodeString
-		if typ == dnsmsg.TypeDNSKEY {
-			decode = base64.StdEncoding.DecodeString
-		}
-		tail, err := decode(strings.Join(f[3:], ""))
-		return append(head, tail...), err
 	}
-	return nil, fmt.Errorf(`write this type as \# hex`)
+	return dnsmsg.ParseRDATA(typ, dnsmsg.Tokens(f...), ".")
 }
 
 // Handle answers one query.
 func (a *Authority) Handle(req *dnsmsg.Message) *dnsmsg.Message {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	resp := &dnsmsg.Message{
 		ID: req.ID, Questions: req.Questions,
 		Flags: dnsmsg.FlagQR | req.Flags&(dnsmsg.FlagRD|0x7800),
@@ -143,12 +136,29 @@ func (a *Authority) Handle(req *dnsmsg.Message) *dnsmsg.Message {
 	q := req.Questions[0]
 	name := lower(q.Name)
 	apex, owners := a.find(name, q.Type)
-	if owners == nil || q.Class != dnsmsg.ClassIN {
+	transfer := q.Type == dnsmsg.TypeAXFR || q.Type == dnsmsg.TypeIXFR
+	if owners == nil || q.Class != dnsmsg.ClassIN || transfer && !(a.Transfer && name == apex) {
 		resp.SetRcode(dnsmsg.RcodeRefused)
+		return resp
+	}
+	if req.Opcode() == dnsmsg.OpcodeUpdate {
+		a.update(req, resp, apex, owners)
+		return resp
+	}
+	if transfer {
+		resp.Flags |= dnsmsg.FlagAA
+		resp.Answers = transferRecords(owners, apex)
 		return resp
 	}
 
 	if cut := findCut(owners, apex, name, q.Type); cut != "" {
+		if do {
+			ds := ofType(owners[cut], dnsmsg.TypeDS, true)
+			if len(ds) == 0 {
+				ds = ofType(owners[cut], dnsmsg.TypeNSEC, true)
+			}
+			defer func() { resp.Authorities = append(resp.Authorities, ds...) }()
+		}
 		for _, ns := range ofType(owners[cut], dnsmsg.TypeNS, false) {
 			resp.Authorities = append(resp.Authorities, ns)
 			host, _, _ := dnsmsg.DecodeName(ns.Data, 0)
@@ -175,11 +185,141 @@ func (a *Authority) Handle(req *dnsmsg.Message) *dnsmsg.Message {
 			return resp
 		}
 	}
-	if !exists(owners, name) {
-		resp.SetRcode(dnsmsg.RcodeNXDomain)
+	found := exists(owners, name)
+	if !found {
+		// The wildcard below the closest encloser (RFC 4592).
+		encloser := name
+		for !exists(owners, encloser) {
+			_, encloser, _ = strings.Cut(encloser, ".")
+			if encloser == "" {
+				encloser = "."
+			}
+		}
+		wild := strings.TrimSuffix("*."+encloser, "..")
+		if rrs := ofType(owners[wild], q.Type, do); len(rrs) > 0 {
+			for _, rr := range rrs {
+				rr.Name = name
+				resp.Answers = append(resp.Answers, rr)
+			}
+			if do {
+				resp.Authorities = covering(owners, name)
+			}
+			return resp
+		}
+		if owners[wild] == nil {
+			resp.SetRcode(dnsmsg.RcodeNXDomain)
+		}
+		if do {
+			resp.Authorities = append(resp.Authorities, covering(owners, name)...)
+			if w := covering(owners, wild); len(w) > 0 && (len(resp.Authorities) == 0 || w[0].Name != resp.Authorities[0].Name) {
+				resp.Authorities = append(resp.Authorities, w...)
+			}
+		}
+	} else if do {
+		resp.Authorities = covering(owners, name)
 	}
-	resp.Authorities = ofType(owners[apex], dnsmsg.TypeSOA, do)
+	resp.Authorities = append(ofType(owners[apex], dnsmsg.TypeSOA, do), resp.Authorities...)
 	return resp
+}
+
+// covering returns the NSEC of name or, without one, the NSEC whose range has it.
+func covering(owners map[string][]dnsmsg.RR, name string) []dnsmsg.RR {
+	if own := ofType(owners[name], dnsmsg.TypeNSEC, true); len(own) > 0 {
+		return own
+	}
+	for owner, rrs := range owners {
+		for _, rr := range ofType(rrs, dnsmsg.TypeNSEC, false) {
+			if d, err := dnssec.ParseDenial(rr.Type, owner, rr.Data); err == nil && d.Covers(name) {
+				return ofType(rrs, dnsmsg.TypeNSEC, true)
+			}
+		}
+	}
+	return nil
+}
+
+func transferRecords(owners map[string][]dnsmsg.RR, apex string) []dnsmsg.RR {
+	soa := ofType(owners[apex], dnsmsg.TypeSOA, false)
+	out := append([]dnsmsg.RR(nil), soa...)
+	names := make([]string, 0, len(owners))
+	for n := range owners {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		for _, rr := range owners[n] {
+			if rr.Type != dnsmsg.TypeSOA {
+				out = append(out, rr)
+			}
+		}
+	}
+	return append(out, soa...)
+}
+
+// update applies a dynamic update (RFC 2136 section 3) without its finer
+// rules: enough for the tools to have a server to talk to.
+func (a *Authority) update(req, resp *dnsmsg.Message, apex string, owners map[string][]dnsmsg.RR) {
+	resp.Questions = req.Questions
+	if !a.Update {
+		resp.SetRcode(dnsmsg.RcodeRefused)
+		return
+	}
+	if dnsmsg.LowerName(req.Questions[0].Name) != apex {
+		resp.SetRcode(dnsmsg.RcodeNotAuth)
+		return
+	}
+	for _, rr := range req.Answers {
+		name := dnsmsg.LowerName(rr.Name)
+		have := owners[name]
+		if rr.Type != dnsmsg.TypeANY {
+			have = ofType(have, rr.Type, false)
+		}
+		code := map[bool]int{true: dnsmsg.RcodeNXDomain, false: dnsmsg.RcodeNXRRSet}[rr.Type == dnsmsg.TypeANY]
+		missing := len(have) == 0
+		if rr.Class == dnsmsg.ClassIN {
+			missing = !hasData(have, rr.Data)
+		}
+		if rr.Class == dnsmsg.ClassNONE {
+			missing, code = !missing, code+3 // YXDOMAIN is 6 and YXRRSET is 7
+			if rr.Type != dnsmsg.TypeANY {
+				code = dnsmsg.RcodeYXRRSet
+			}
+		}
+		if missing {
+			resp.SetRcode(code)
+			return
+		}
+	}
+	for _, rr := range req.Authorities {
+		name := dnsmsg.LowerName(rr.Name)
+		if !dnsmsg.SubdomainOf(name, apex) {
+			resp.SetRcode(dnsmsg.RcodeNotZone)
+			return
+		}
+		var kept []dnsmsg.RR
+		for _, old := range owners[name] {
+			gone := rr.Class == dnsmsg.ClassANY && (rr.Type == dnsmsg.TypeANY || rr.Type == old.Type) ||
+				rr.Class == dnsmsg.ClassNONE && rr.Type == old.Type && bytes.Equal(rr.Data, old.Data) ||
+				rr.Class == dnsmsg.ClassIN && rr.Type == old.Type && bytes.Equal(rr.Data, old.Data)
+			if !gone || name == apex && (old.Type == dnsmsg.TypeSOA || old.Type == dnsmsg.TypeNS) {
+				kept = append(kept, old)
+			}
+		}
+		if rr.Class == dnsmsg.ClassIN {
+			kept = append(kept, dnsmsg.RR{Name: name, Type: rr.Type, Class: rr.Class, TTL: rr.TTL, Data: rr.Data})
+		}
+		if owners[name] = kept; len(kept) == 0 {
+			delete(owners, name)
+		}
+	}
+}
+
+func hasData(rrs []dnsmsg.RR, data []byte) bool {
+	for _, rr := range rrs {
+		if bytes.Equal(rr.Data, data) {
+			return true
+		}
+	}
+	return false
 }
 
 // find returns the closest zone holding name. DS belongs to the parent side

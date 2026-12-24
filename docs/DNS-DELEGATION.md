@@ -70,5 +70,5 @@ docker run --rm tmsoftbrasil/dns-toolkit sh -c \
 ```
 
 Zonas: `good`, `plain`, `lame`, `dead`, `stale`, `mismatch`, `single`, `noglue`, `badds`,
-`expired`, `open`, `outside`, `loop` e `alias`, todas em `.test`. O defeito de cada uma
+`expired`, `forged`, `open`, `outside`, `loop` e `alias`, todas em `.test`. O defeito de cada uma
 está descrito em [lab.go](../internal/mockdns/lab.go).

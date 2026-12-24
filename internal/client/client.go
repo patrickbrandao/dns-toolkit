@@ -5,6 +5,8 @@ package client
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -13,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -23,14 +26,21 @@ import (
 
 // Client performs DNS queries over the four supported transports.
 type Client struct {
-	Server        string // IP or hostname of the DNS server
-	Port          int    // UDP/TCP port, default 53
-	TLSPort       int    // DoT port, default 853
-	DoHURL        string // full DoH endpoint (https://host/dns-query)
-	TLSServerName string // SNI and certificate name for DoT
-	DoHServerName string // SNI for DoH when the URL host is an IP
-	Insecure      bool   // skip TLS certificate verification
-	Timeout       time.Duration
+	Server        string         // IP or hostname of the DNS server
+	Port          int            // UDP/TCP port, default 53
+	TLSPort       int            // DoT port, default 853
+	DoHURL        string         // full DoH endpoint (https://host/dns-query)
+	TLSServerName string         // SNI and certificate name for DoT
+	DoHServerName string         // SNI for DoH when the URL host is an IP
+	Insecure      bool           // skip TLS certificate verification
+	RootCAs       *x509.CertPool // default: the system's
+	// Pin is the SHA-256 of the public key the server must present (RFC 7858
+	// section 4.2). It is checked in addition to the certificate, or instead of
+	// it with Insecure.
+	Pin     []byte
+	Source  netip.Addr // local address; default: chosen by the system
+	Family  string     // "4" or "6" to use only that when Server is a name
+	Timeout time.Duration
 
 	// UDPRetries is how many times ExchangeUDP repeats a query that got no
 	// answer in time, because UDP may lose packets (RFC 1035 §4.2.1). Resent
@@ -78,13 +88,35 @@ func (c *Client) tlsConfig(serverName string, alpn ...string) *tls.Config {
 		InsecureSkipVerify: c.Insecure, //nolint:gosec // explicitly requested by --insecure
 		NextProtos:         alpn,
 		MinVersion:         tls.VersionTLS12,
+		RootCAs:            c.RootCAs,
 	}
-	if c.Insecure {
-		cfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+	if c.Pin != nil {
+		cfg.VerifyConnection = func(state tls.ConnectionState) error {
+			if got := KeyPin(state.PeerCertificates[0]); !bytes.Equal(got, c.Pin) {
+				return fmt.Errorf("the public key of the server has the pin %s, not the expected one", base64.StdEncoding.EncodeToString(got))
+			}
 			return nil
 		}
 	}
 	return cfg
+}
+
+// KeyPin is the SHA-256 of a certificate's public key.
+func KeyPin(cert *x509.Certificate) []byte {
+	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+	return sum[:]
+}
+
+func (c *Client) dialer(network string) *net.Dialer {
+	d := &net.Dialer{Timeout: c.timeout()}
+	if c.Source.IsValid() {
+		if network == "udp" {
+			d.LocalAddr = net.UDPAddrFromAddrPort(netip.AddrPortFrom(c.Source, 0))
+		} else {
+			d.LocalAddr = net.TCPAddrFromAddrPort(netip.AddrPortFrom(c.Source, 0))
+		}
+	}
+	return d
 }
 
 var udpBuffers = sync.Pool{New: func() any { b := make([]byte, 65535); return &b }}
@@ -92,7 +124,7 @@ var udpBuffers = sync.Pool{New: func() any { b := make([]byte, 65535); return &b
 // QueryUDP sends raw over UDP and returns the raw response.
 func (c *Client) QueryUDP(raw []byte) ([]byte, time.Duration, error) {
 	start := time.Now()
-	conn, err := net.DialTimeout("udp", c.addr(), c.timeout())
+	conn, err := c.dialer("udp").Dial("udp"+c.Family, c.addr())
 	if err != nil {
 		return nil, time.Since(start), err
 	}
@@ -120,8 +152,7 @@ type TCPConn struct {
 // DialTCP opens a DNS-over-TCP connection.
 func (c *Client) DialTCP() (*TCPConn, time.Duration, error) {
 	start := time.Now()
-	d := net.Dialer{Timeout: c.timeout()}
-	conn, err := d.Dial("tcp", c.addr())
+	conn, err := c.dialer("tcp").Dial("tcp"+c.Family, c.addr())
 	if err != nil {
 		return nil, time.Since(start), err
 	}
@@ -134,8 +165,7 @@ func (c *Client) DialTLS() (*TCPConn, error) {
 	if serverName == "" {
 		serverName = c.Server
 	}
-	d := &net.Dialer{Timeout: c.timeout()}
-	conn, err := tls.DialWithDialer(d, "tcp", c.TLSAddr(), c.tlsConfig(serverName, "dot"))
+	conn, err := tls.DialWithDialer(c.dialer("tcp"), "tcp"+c.Family, c.TLSAddr(), c.tlsConfig(serverName, "dot"))
 	if err != nil {
 		return nil, err
 	}
@@ -144,17 +174,29 @@ func (c *Client) DialTLS() (*TCPConn, error) {
 
 // Exchange writes one length-prefixed query and reads one response.
 func (t *TCPConn) Exchange(raw []byte) ([]byte, error) {
+	if err := t.Send(raw); err != nil {
+		return nil, err
+	}
+	return t.Receive()
+}
+
+// Send writes one length-prefixed message.
+func (t *TCPConn) Send(raw []byte) error {
 	if len(raw) > 65535 {
-		return nil, dnsmsg.ErrTooLarge
+		return dnsmsg.ErrTooLarge
 	}
 	buf := make([]byte, 2+len(raw))
 	buf[0] = byte(len(raw) >> 8)
 	buf[1] = byte(len(raw))
 	copy(buf[2:], raw)
 	_ = t.conn.SetDeadline(time.Now().Add(t.timeout))
-	if _, err := t.conn.Write(buf); err != nil {
-		return nil, err
-	}
+	_, err := t.conn.Write(buf)
+	return err
+}
+
+// Receive reads one length-prefixed message.
+func (t *TCPConn) Receive() ([]byte, error) {
+	_ = t.conn.SetDeadline(time.Now().Add(t.timeout))
 	var l [2]byte
 	if _, err := io.ReadFull(t.conn, l[:]); err != nil {
 		return nil, err
@@ -191,6 +233,15 @@ type TLSSession struct {
 	NegotiatedALPN string
 	Cert           *x509.Certificate
 	VerifyErr      error
+}
+
+// TLSState describes the TLS session, or is nil on plain TCP.
+func (t *TCPConn) TLSState() *tls.ConnectionState {
+	if c, ok := t.conn.(*tls.Conn); ok {
+		state := c.ConnectionState()
+		return &state
+	}
+	return nil
 }
 
 // QueryTLS sends raw over DNS-over-TLS (RFC 7858).
@@ -230,11 +281,17 @@ type DoHResult struct {
 	Status      int
 	ContentType string
 	Method      string
+	Proto       string // HTTP version
+	TLS         *tls.ConnectionState
 }
 
 // dohClient returns an HTTP client trusting c's TLS configuration.
 func (c *Client) dohClient(serverName string) *http.Client {
+	d := c.dialer("tcp")
 	tr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return d.DialContext(ctx, network+c.Family, addr)
+		},
 		TLSClientConfig:     c.tlsConfig(serverName, "http/1.1"),
 		ForceAttemptHTTP2:   true,
 		MaxIdleConnsPerHost: 2,
@@ -316,6 +373,7 @@ func (c *Client) queryDoH(raw []byte, post bool) (*DoHResult, error) {
 	}
 	defer resp.Body.Close()
 	res.Status = resp.StatusCode
+	res.Proto, res.TLS = resp.Proto, resp.TLS
 	res.ContentType = resp.Header.Get("Content-Type")
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 65536))
 	if err != nil {

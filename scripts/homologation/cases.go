@@ -18,7 +18,8 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-var programs = []string{"dns-bench", "dns-compare", "dns-compliance", "dns-delegation", "dns-mock", "dns-monitor", "dns-propagation"}
+var programs = []string{"dns-bench", "dns-capture", "dns-compare", "dns-compliance", "dns-delegation", "dns-keys", "dns-mdns", "dns-mock",
+	"dns-monitor", "dns-propagation", "dns-query", "dns-trace", "dns-update", "dns-validate", "dns-zonecheck"}
 
 const (
 	noLab       = "o macOS só tem 127.0.0.1; o laboratório roda no Docker"
@@ -41,6 +42,7 @@ func cases() []testCase {
 		z := z
 		list = append(list, testCase{tool: "dns-delegation", name: z + " conferida com o dig", internet: true, slow: true, run: func(c *C) { delegationReal(c, z) }})
 	}
+	list = append(list, toolCases()...)
 	return append(list,
 		testCase{tool: "dns-compliance", name: "resolvedor BIND em todos os transportes", run: complianceBIND},
 		testCase{tool: "dns-compliance", name: "autoritativo e nome não servido", run: complianceAuthority},
@@ -56,7 +58,7 @@ func cases() []testCase {
 		testCase{tool: "dns-monitor", name: "contínuo: queda, volta e todos os destinos", slow: true, run: monitorContinuous},
 		testCase{tool: "dns-monitor", name: "syslog local", only: "mac", why: "não há soquete de syslog no contêiner", run: monitorLocalSyslog},
 		testCase{tool: "dns-delegation", name: "zona correta e zona divergente no BIND, por IPv4 e IPv6", only: "docker", why: noContainer, run: delegationBIND},
-		testCase{tool: "dns-delegation", name: "14 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
+		testCase{tool: "dns-delegation", name: "15 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
 		testCase{tool: "dns-delegation", name: "zona real com DNSSEC quebrado e zona inexistente", internet: true, slow: true, run: delegationBroken},
 		testCase{tool: "dns-compare", name: "valores iguais aos do dig em 14 tipos", run: compareDig},
 		testCase{tool: "dns-compare", name: "diferenças entre servidores", run: compareServers},
@@ -85,7 +87,7 @@ func usage(c *C, tool string) {
 	bad := c.run(tool, "-no-such-flag")
 	c.exit(bad, 2)
 	c.check(bad.out == "" && bad.err != "", "usage error: %s", bad)
-	if tool != "dns-mock" && !(tool == "dns-monitor" && c.t.docker) { // these have defaults to run with
+	if tool != "dns-mock" && tool != "dns-mdns" && !(tool == "dns-monitor" && c.t.docker) { // these have defaults to run with
 		o := c.run(tool)
 		c.exit(o, 2)
 		c.check(o.out == "", "stdout without arguments: %s", o)
@@ -478,7 +480,7 @@ func delegationLab(c *C) {
 		{"dead", "1", "FAIL", "ns.udp"}, {"stale", "0", "WARN", "consistency.serial"}, {"mismatch", "0", "WARN", "consistency.parent-child"},
 		{"single", "0", "WARN", "delegation.ns-count"}, {"noglue", "1", "FAIL", "delegation.glue"}, {"badds", "0", "FAIL", "dnssec.ds"},
 		{"expired", "0", "FAIL", "dnssec.signatures"}, {"open", "0", "WARN", "ns.recursion"}, {"outside", "0", "PASS", "delegation.glue"},
-		{"loop", "1", "FAIL", "ns.address"}, {"alias", "0", "FAIL", "ns.cname"},
+		{"loop", "1", "FAIL", "ns.address"}, {"alias", "0", "FAIL", "ns.cname"}, {"forged", "0", "PASS", "dnssec.signatures"},
 	}
 	script := "dns-mock -lab -port 5533 >/dev/null & sleep 1\n"
 	for _, z := range zones {
@@ -797,5 +799,5 @@ func bundle(c *C) {
 		out, err := docker(c.ctx, "inspect", "--format", "{{.Config.User}}", image(img))
 		c.check(err == nil && strings.TrimSpace(out) == "65532:65532", "%s runs as %q", img, strings.TrimSpace(out))
 	}
-	c.note("7 programas; nenhuma imagem usa root")
+	c.note("%d programas; nenhuma imagem usa root", len(programs))
 }

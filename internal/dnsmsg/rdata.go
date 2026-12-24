@@ -207,7 +207,20 @@ func (m *Message) RRText(rr RR) string {
 				info.UDPSize, info.Version, info.DO, strings.Join(opts, ","))
 		}
 	}
+	if data, err := m.Expand(rr); err == nil && !hasOwnText[rr.Type] {
+		if text, ok := rdataText(rr.Type, data, false); ok {
+			return text
+		}
+	}
 	return "\\# " + itoa(len(rr.Data)) + " " + strings.ToUpper(hex.EncodeToString(truncate(rr.Data, 32)))
+}
+
+// hasOwnText has the types RRText renders itself. When it could not, the record
+// is malformed and only the generic form is honest.
+var hasOwnText = map[uint16]bool{
+	TypeA: true, TypeAAAA: true, TypeCNAME: true, TypeNS: true, TypePTR: true, TypeMX: true, TypeSRV: true, TypeSOA: true,
+	TypeTXT: true, TypeHINFO: true, TypeCAA: true, TypeNAPTR: true, TypeDS: true, TypeDNSKEY: true, TypeRRSIG: true,
+	TypeTLSA: true, TypeSVCB: true, TypeHTTPS: true, TypeOPT: true,
 }
 
 func truncate(b []byte, n int) []byte {

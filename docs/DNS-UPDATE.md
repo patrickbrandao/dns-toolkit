@@ -1,0 +1,35 @@
+# dns-update
+
+Testa e envia atualizações dinâmicas (RFC 2136), com ou sem TSIG. Faz o papel de `nsupdate` e
+`knsupdate`.
+
+```bash
+dns-update 192.0.2.53 example.com                              # aceita daqui? não muda nada
+dns-update -test -tsig-file chave.conf 192.0.2.53 example.com  # ciclo completo
+dns-update -add "www.example.com 300 A 192.0.2.80" -require "!www.example.com A" 192.0.2.53 example.com
+dns-update -file mudancas.txt 192.0.2.53 example.com           # prereq, update e send do nsupdate
+```
+
+- **Sem opções**, envia uma atualização que não altera nada e informa se seria aceita.
+- **`-test`** grava um TXT com nome aleatório, confere se ele é servido, confere se um
+  pré-requisito não atendido impede a mudança, apaga o registro e confere que sumiu. Com
+  chave, confere também se a mesma atualização **sem** a chave é recusada.
+- **`-add`, `-delete`, `-require`, `-file`** alteram a zona de verdade. Os nomes são
+  escritos inteiros.
+
+Uma atualização não é repetida por UDP: o servidor pode ter aplicado a que ficou sem
+resposta.
+
+| ID | Verificação | Obrigatória |
+|---|---|---|
+| `update.accepted` | O servidor aceita atualizações daqui | sim |
+| `update.add`, `update.visible` | O registro é gravado e servido | sim |
+| `update.prerequisite` | Pré-requisito não atendido impede a mudança | não |
+| `update.delete`, `update.gone` | O registro é apagado e deixa de ser servido | sim |
+| `update.unsigned` | Sem a chave, é recusado | não |
+
+Flags próprias: `-test`, `-add`, `-delete`, `-require`, `-file`, `-ttl` (padrão 300), `-tsig`,
+`-tsig-file` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
+
+Códigos de saída: `0` = aceito; `1` = recusado, sem resposta ou alguma verificação obrigatória
+falhou; `2` = erro de uso. GSS-TSIG (Active Directory) e SIG(0) não são suportados.

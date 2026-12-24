@@ -12,12 +12,29 @@ ser tratada como ataque.
 dns-bench 192.168.0.53 example.com                       # 100 consultas/s por 10 s
 dns-bench -qps 2000 -duration 1m -max-loss 0.1 192.168.0.53 example.com
 dns-bench -norecurse -file nomes.txt tcp://10.0.0.53
+dns-bench -ramp 20 -qps 20000 192.168.0.53 example.com   # até quanto ele aguenta?
+dns-bench -qps 50 -update-zone lab.example -tsig-file chave.conf 192.168.0.53
 docker run --rm tmsoftbrasil/dns-bench 192.168.0.53 example.com
 ```
 
 O servidor é `host[:porta]` (UDP), `tcp://host`, `dot://host` ou `https://host/dns-query`.
 O arquivo de nomes tem o mesmo formato do [`dns-compare`](DNS-COMPARE.md); os nomes são usados
 em rodízio.
+
+## Rampa
+
+`-ramp N` sobe até `-qps` em N degraus iguais, que dividem `-duration` (1 minuto por padrão),
+e para no primeiro que o servidor não sustenta: perda acima de `-max-loss` (1% por padrão na
+rampa) ou consultas demais à espera. O resultado é a maior taxa sustentada. Se quem não
+conseguiu foi este computador, o programa diz isso, e o limite do servidor continua
+desconhecido.
+
+## Atualizações dinâmicas
+
+`-update-zone` envia atualizações (RFC 2136) no lugar das consultas. Elas gravam registros
+TXT em 32 nomes próprios, abaixo de `_dns-bench-<aleatório>`, e os apagam no fim; se a remoção
+falhar, o programa informa o que ficou. Cada atualização muda o serial da zona, então prefira
+uma zona de teste.
 
 ## Limites de segurança
 
@@ -40,13 +57,17 @@ em rodízio.
 | `-types` | `A` | Tipos para os nomes sem tipo próprio |
 | `-file` | — | Arquivo de nomes |
 | `-norecurse` | `false` | RD=0, para servidores autoritativos |
+| `-dnssec`, `-noedns` | `false` | Pede registros DNSSEC (DO=1); não usa EDNS |
+| `-ramp` | — | Número de degraus da rampa |
+| `-update-zone` | — | Envia atualizações desta zona |
+| `-tsig`, `-tsig-file` | — | Assina com TSIG |
 | `-max-loss` | `100` | Sai com 1 se a perda, em %, passar deste valor |
 | `-yes` | `false` | Confirma que você pode testar um servidor fora de redes privadas |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
 
 Códigos de saída: `0` = teste feito; `1` = nenhuma resposta válida, ou perda acima de
-`-max-loss`; `2` = erro de uso ou falta de `-yes`.
+`-max-loss`, ou rampa sem nenhum degrau sustentado, ou atualizações recusadas; `2` = erro de uso ou falta de `-yes`.
 
 ## Como ler o resultado
 

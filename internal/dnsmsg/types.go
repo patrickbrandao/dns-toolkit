@@ -3,6 +3,11 @@
 // external dependencies.
 package dnsmsg
 
+import (
+	"strconv"
+	"strings"
+)
+
 // DNS record types used by the checker.
 const (
 	TypeA      uint16 = 1
@@ -27,10 +32,55 @@ const (
 	TypeHTTPS  uint16 = 65
 	TypeANY    uint16 = 255
 	TypeAXFR   uint16 = 252
+
+	TypeDNAME      uint16 = 39
+	TypeNSEC3      uint16 = 50
+	TypeNSEC3PARAM uint16 = 51
+	TypeCDS        uint16 = 59
+	TypeCDNSKEY    uint16 = 60
+	TypeZONEMD     uint16 = 63
+	TypeSPF        uint16 = 99
+	TypeTSIG       uint16 = 250
+	TypeIXFR       uint16 = 251
 )
 
-// ClassIN is the Internet class.
-const ClassIN uint16 = 1
+// Classes. NONE and ANY only appear in dynamic updates (RFC 2136) and queries.
+const (
+	ClassIN   uint16 = 1
+	ClassCH   uint16 = 3
+	ClassHS   uint16 = 4
+	ClassNONE uint16 = 254
+	ClassANY  uint16 = 255
+)
+
+var classNames = map[uint16]string{ClassIN: "IN", ClassCH: "CH", ClassHS: "HS", ClassNONE: "NONE", ClassANY: "ANY"}
+
+// ClassName returns the mnemonic of a class, or CLASSnnn (RFC 3597).
+func ClassName(c uint16) string {
+	if n, ok := classNames[c]; ok {
+		return n
+	}
+	return "CLASS" + itoa(int(c))
+}
+
+// ClassByName is the inverse of ClassName.
+func ClassByName(s string) (uint16, bool) {
+	for c, n := range classNames {
+		if n == s {
+			return c, true
+		}
+	}
+	return numbered(s, "CLASS")
+}
+
+// numbered reads the RFC 3597 form of an unknown type or class.
+func numbered(s, prefix string) (uint16, bool) {
+	if !strings.HasPrefix(s, prefix) {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(s[len(prefix):], 10, 16)
+	return uint16(n), err == nil
+}
 
 // Opcodes.
 const (
@@ -55,6 +105,10 @@ const (
 	RcodeNotAuth   = 9
 	RcodeNotZone   = 10
 	RcodeBadVers   = 16 // extended rcode, requires EDNS0
+	RcodeBadSig    = 16 // the same number inside a TSIG record (RFC 8945)
+	RcodeBadKey    = 17
+	RcodeBadTime   = 18
+	RcodeBadTrunc  = 22
 	RcodeBadCookie = 23
 )
 
@@ -62,74 +116,49 @@ const (
 const (
 	EDNSOptionLLQ     = 1
 	EDNSOptionNSID    = 3
+	EDNSOptionSubnet  = 8
+	EDNSOptionExpire  = 9
 	EDNSOptionCookie  = 10
+	EDNSOptionTCPKeep = 11
 	EDNSOptionPadding = 12
+	EDNSOptionEDE     = 15
 	EDNSOptionPrivate = 65001
 )
 
-// TypeName returns the mnemonic for a DNS type.
+// typeNames has the mnemonics of the IANA registry that may still be met.
+var typeNames = map[uint16]string{
+	1: "A", 2: "NS", 3: "MD", 4: "MF", 5: "CNAME", 6: "SOA", 7: "MB", 8: "MG", 9: "MR", 10: "NULL", 11: "WKS",
+	12: "PTR", 13: "HINFO", 14: "MINFO", 15: "MX", 16: "TXT", 17: "RP", 18: "AFSDB", 19: "X25", 20: "ISDN", 21: "RT",
+	24: "SIG", 25: "KEY", 26: "PX", 28: "AAAA", 29: "LOC", 33: "SRV", 35: "NAPTR", 36: "KX", 37: "CERT", 39: "DNAME",
+	41: "OPT", 42: "APL", 43: "DS", 44: "SSHFP", 45: "IPSECKEY", 46: "RRSIG", 47: "NSEC", 48: "DNSKEY", 49: "DHCID",
+	50: "NSEC3", 51: "NSEC3PARAM", 52: "TLSA", 53: "SMIMEA", 55: "HIP", 59: "CDS", 60: "CDNSKEY", 61: "OPENPGPKEY",
+	62: "CSYNC", 63: "ZONEMD", 64: "SVCB", 65: "HTTPS", 66: "DSYNC", 99: "SPF", 104: "NID", 105: "L32", 106: "L64", 107: "LP",
+	108: "EUI48", 109: "EUI64", 249: "TKEY", 250: "TSIG", 251: "IXFR", 252: "AXFR", 253: "MAILB", 254: "MAILA",
+	255: "ANY", 256: "URI", 257: "CAA", 258: "AVC", 32768: "TA", 32769: "DLV",
+}
+
+var typesByName = func() map[string]uint16 {
+	m := make(map[string]uint16, len(typeNames))
+	for t, n := range typeNames {
+		m[n] = t
+	}
+	return m
+}()
+
+// TypeName returns the mnemonic for a DNS type, or TYPEnnn (RFC 3597).
 func TypeName(t uint16) string {
-	switch t {
-	case TypeA:
-		return "A"
-	case TypeNS:
-		return "NS"
-	case TypeCNAME:
-		return "CNAME"
-	case TypeSOA:
-		return "SOA"
-	case TypePTR:
-		return "PTR"
-	case TypeHINFO:
-		return "HINFO"
-	case TypeMX:
-		return "MX"
-	case TypeTXT:
-		return "TXT"
-	case TypeAAAA:
-		return "AAAA"
-	case TypeSRV:
-		return "SRV"
-	case TypeNAPTR:
-		return "NAPTR"
-	case TypeOPT:
-		return "OPT"
-	case TypeDS:
-		return "DS"
-	case TypeRRSIG:
-		return "RRSIG"
-	case TypeNSEC:
-		return "NSEC"
-	case TypeDNSKEY:
-		return "DNSKEY"
-	case TypeTLSA:
-		return "TLSA"
-	case TypeCAA:
-		return "CAA"
-	case TypeSVCB:
-		return "SVCB"
-	case TypeHTTPS:
-		return "HTTPS"
-	case TypeANY:
-		return "ANY"
-	case TypeAXFR:
-		return "AXFR"
+	if n, ok := typeNames[t]; ok {
+		return n
 	}
 	return "TYPE" + itoa(int(t))
 }
 
-// TypeByName maps a mnemonic to a type. ok is false for unknown names.
+// TypeByName maps a mnemonic, or TYPEnnn, to a type. ok is false for unknown names.
 func TypeByName(s string) (uint16, bool) {
-	for _, t := range []uint16{
-		TypeA, TypeNS, TypeCNAME, TypeSOA, TypePTR, TypeHINFO, TypeMX, TypeTXT,
-		TypeAAAA, TypeSRV, TypeNAPTR, TypeDS, TypeRRSIG, TypeNSEC, TypeDNSKEY,
-		TypeTLSA, TypeCAA, TypeSVCB, TypeHTTPS, TypeANY, TypeAXFR,
-	} {
-		if TypeName(t) == s {
-			return t, true
-		}
+	if t, ok := typesByName[s]; ok {
+		return t, true
 	}
-	return 0, false
+	return numbered(s, "TYPE")
 }
 
 // RcodeName returns the official mnemonic for a (possibly extended) rcode.
@@ -159,6 +188,12 @@ func RcodeName(rc int) string {
 		return "NOTZONE"
 	case RcodeBadVers:
 		return "BADVERS"
+	case RcodeBadKey:
+		return "BADKEY"
+	case RcodeBadTime:
+		return "BADTIME"
+	case RcodeBadTrunc:
+		return "BADTRUNC"
 	case RcodeBadCookie:
 		return "BADCOOKIE"
 	}

@@ -1,0 +1,77 @@
+; File written on Thu Dec 24 21:13:08 2026
+; dnssec-signzone version 9.20.32
+example.test.				      300 IN SOA	ns1.example.test. hostmaster.example.test. 2026010101 7200 3600 1209600 300
+example.test.				      300 IN RRSIG	SOA 8 2 300 20500101000000 20240101000000 42199 example.test. Mvm0mXFFbDOVfgCXk47+jiuodNMUzVvvLx/y8e5/b6Hm5d2/ZrceKZNa 4dnaLukfRtMLikECKxBxO2apIzda4+AM+QQotM0QrRPE8GcNqQvEaDkj Kl40FVichIodI0yNDPT5m/K2t7lUn9uNsiobpTXuGCVz8iH1gp53KNJf GuA=
+; resign=20500101000000
+example.test.				      300 IN NS		ns1.example.test.
+example.test.				      300 IN NS		ns2.example.test.
+example.test.				      300 IN RRSIG	NS 8 2 300 20500101000000 20240101000000 42199 example.test. Ep/vr6bW4GSMW5MMkn+k5NgUiO3NCVtgg96iwgI6xcoC4Y9hXZPUuL6H lpgjqYw+eWGNRCPDG73oxPWBKZe+GsK2Dp6rQtxiP6HQPLEBYBATJWy9 mAPq3oKoqebKISS0PH8TyI8mtdBwMeIEwqt6Qsv2YbPKhNpkjkDFd/Ji uTE=
+; resign=20500101000000
+example.test.				      300 IN MX		10 Mail.example.test.
+example.test.				      300 IN RRSIG	MX 8 2 300 20500101000000 20240101000000 42199 example.test. hqJe7WdgTtHvmX/5zgftIrsTjrVZ7mI5UdsvVIIxRq+VEpvjS5KGtZ5V saU+a6TkZywo1c0LGImG/6JvxTXfHig+vo9k7LiSqOk63AozGsm6//s/ n8rkg0FbZCbXv5K+/bIM5extmjG6q/wZkHTadYiQ2FpMSTSVyUi6LEkp zWM=
+; resign=20500101000000
+example.test.				      300 IN NSEC	alias.example.test. NS SOA MX RRSIG NSEC DNSKEY
+example.test.				      300 IN RRSIG	NSEC 8 2 300 20500101000000 20240101000000 42199 example.test. NmjySzZPg0grunQiBjvxCWHXztAzC97DdF0twddlRsCsnRfxUBVGzk30 yQJbyBcreFfkejRHapUNnbZSzBI2gHGbMr0hLRHGfm5+6Up1fd+4JMgn /MDvrmSK2bD/82ZhWwbLzT6tfOQ6LpJcNSAJcUhEPRt2YjNoxCMPKSr3 V1g=
+; resign=20500101000000
+example.test.				      300 IN DNSKEY	256 3 8 AwEAAbk5cJS5R84h7K3TqfFCxph0Re7ZsdnBjEIVyziMzdlukaUlpuXf iKS/uXgRyNdbJKlB1rOuoJAS19OiM5fxUffJwXeJqtstTcSnj4gBEqY4 c2DM6PQY5FuSQTeKR7UBSAnOZRGTR+6qjzkaSdxDLWTm/1J/dHOT+G5J +yo807l7
+example.test.				      300 IN DNSKEY	257 3 8 AwEAAb1JF8ZZ33qBGHC114PtYHtFDiVoHvzVL1kOSIh3I2AKxEgL/Ho/ 8FMLZKefsl1dKNnnhIi20hEjFcrY7Jy6kbXEXIjsaAQgVxi1y3qlcmwg V2H4Z6DPoEt45BEFlC9XNxdCxl1Ip2VOxCgiTibFGqN7ON6KfXV1/VZb FD8Rt2Pz
+example.test.				      300 IN RRSIG	DNSKEY 8 2 300 20500101000000 20240101000000 11791 example.test. cB22U657N3DH2J2SgMJ27mlzr3use/37IJ7hXAWjrUHVnbna0ms6PZOG c1O+pFrOyUdXY/k2R7kOs7l5oT9JMRRs0qXK3uR1PsW8DHSREB6uEmq6 KsFlU6QtcTlYZL6/f8lfogd64W86CtAH7z77AuTxWlAUq1pxRpsO3166 WuQ=
+example.test.				      300 IN RRSIG	DNSKEY 8 2 300 20500101000000 20240101000000 42199 example.test. RzSlrZQMYWqkHeAZmO9olXh0isLvsu9hofzgs/Qi8cKa2bXAQL4zSCMM UIY4FLmvLB48iNe5Dp9rV7Lejmx9yILEYxFDVm1SWw7FWQJSAglynKN7 CmOsZwQXfrDvFuUlEK8y1eQC8us+3T/zD5Gct2mW5ft7xHSBMd6MZmVN /Rs=
+; resign=20500101000000
+alias.example.test.			      300 IN CNAME	www.example.test.
+alias.example.test.			      300 IN RRSIG	CNAME 8 3 300 20500101000000 20240101000000 42199 example.test. M8wtXrOYYmuxd5/kG06SZSmwB9KqtKHWVsjeRnpDFE87u0AKkFLR89WF fIPDQ2cAhTFPDTRPlM7kJOTkldKjUsaprKLTifV0vymEirJbmLD3k8A3 W+POIU1cVgUEXOBAWfu+1IqxeiCM+eWFqHSv9JOXNFfD3RLhZZe63RzB l7k=
+; resign=20500101000000
+alias.example.test.			      300 IN NSEC	insecure.example.test. CNAME RRSIG NSEC
+alias.example.test.			      300 IN RRSIG	NSEC 8 3 300 20500101000000 20240101000000 42199 example.test. M0hT/Sz46dQlOUpwyhDKe7HZQ2PLHCE1nWfEwfxaOSxKjioCwU77DiRJ WLI8s4zwKeUMBWgChNaPoAblp1z29hSopoMb+Xk8AAZ5cCiL3g8sslM/ SlcKW3Dj8+BvRgEigu2oPCwya/HYQ3S7y7Uhtp2a4LhtgAGN217USLlW xt0=
+; resign=20500101000000
+insecure.example.test.			      300 IN NS		ns.insecure.example.test.
+insecure.example.test.			      300 IN NSEC	mail.example.test. NS RRSIG NSEC
+insecure.example.test.			      300 IN RRSIG	NSEC 8 3 300 20500101000000 20240101000000 42199 example.test. bLid4ZUTf0umFStXtCiO0oHXDNeWtIbxE4hrD8TvoNnnGSkIFjUHZFrR xrUzrcnL11b2puDvFNTQT3LCxJ8qSF8N3C/2TsBBk7DaQNb5CAGQi0Q3 jLgOuTowOKtqDS8uInJAicyjU124WRJDemApQMAuy804qsl5u5mqfPrv Twg=
+; resign=20500101000000
+ns.insecure.example.test.		      300 IN A		192.0.2.53
+mail.example.test.			      300 IN A		192.0.2.25
+mail.example.test.			      300 IN RRSIG	A 8 3 300 20500101000000 20240101000000 42199 example.test. bUts53hAj0tGXATsmkVcOrdsVmE8+XJM896s/R0vNzUbnGVLfafcbKDX wfyeX7dxVK91C9nluAOfFtHsW7MyHousEsuhxme2XlcuCptgsPR14R5z lWnnB3jo9ieCzqPLrAQNKqpdQxRWnhcLkSJOIxd04yUZkRS4KAP2IqIF ub4=
+; resign=20500101000000
+mail.example.test.			      300 IN NSEC	deep.empty.nonterminal.example.test. A RRSIG NSEC
+mail.example.test.			      300 IN RRSIG	NSEC 8 3 300 20500101000000 20240101000000 42199 example.test. Wtn06j8tvBb/ojW9tzikJ5GuIipv4MwkDoIh1BSnYNfyCWq0BUP8jF3x RWsYCB/rk2+YleYDbbZQ94vV+GyOepuKSipwRnFxuoCOCajxdxraaK/i RFLwq7nZJaaFuKww50yNnTdk9Sn9Ade5vvzwbzBp5TyVzqGtTFZ3JkAn Rdc=
+; resign=20500101000000
+deep.empty.nonterminal.example.test.	      300 IN A		192.0.2.9
+deep.empty.nonterminal.example.test.	      300 IN RRSIG	A 8 5 300 20500101000000 20240101000000 42199 example.test. DtPYcQ0kEs63qd4S3HktAeKBHnNd1btftmSQ42jmT5klB+voZ5IiB66A rGZxRV9TBBhMj2HnBsHDXoQ/8ry0SvHp2ALVOIubvXafe49z/9lb5Adl JlI81AKDl/2SFP0HzsTAGE53irlJbDQU4NYaaNy2dSOe2/zDaz6R9sEp /ho=
+; resign=20500101000000
+deep.empty.nonterminal.example.test.	      300 IN NSEC	ns1.example.test. A RRSIG NSEC
+deep.empty.nonterminal.example.test.	      300 IN RRSIG	NSEC 8 5 300 20500101000000 20240101000000 42199 example.test. D2yooIG+nMNJDfbiyIPD3QLKYtrTKZ1VrNwzU9Q2zFpam3REeR5lkB+v jYkynlukfTksC+2gNHWqUXBNZJigTVsnOLzkNJqY0icklY/xtH98xQ4d O/uzKdUFnYKPRHxoQ7AR3yQPEeKz/l5A43pvENi1QfQNPyhZ9V1nrHgB tqQ=
+; resign=20500101000000
+ns1.example.test.			      300 IN A		192.0.2.1
+ns1.example.test.			      300 IN RRSIG	A 8 3 300 20500101000000 20240101000000 42199 example.test. oOBBZi7u8yWj2ybn0TY3DbCN7pHF1FT1p1/tlBtpHtkAOPz8FJsKifly 57w6rjL0s0T5OCU8vwpI6uvwur5uOH196nny2BW9dcmRBNhLFxMHoMC7 uyLZvEzSOSwpEOknmE0KuyeP7YjN8TCqIVWide8Yeog+YVB0GeaXmDGr 5Eo=
+; resign=20500101000000
+ns1.example.test.			      300 IN NSEC	ns2.example.test. A RRSIG NSEC
+ns1.example.test.			      300 IN RRSIG	NSEC 8 3 300 20500101000000 20240101000000 42199 example.test. A2avu+vaEWqNBMggVoeZXQ58lwxrurFXJzqYX6HW0Jt8+YdgzDUrooFS Csbb+MOV7DvIIf/P+dtQBteptvkuk0xVZkXq6rR3VRmsjWRO9Yo3TSh7 HNDODJMVDIiouz5Qzm4m897CtWdJAYM6Kq9vJDcSIK4BKhtDmtDT2Bb/ 5AU=
+; resign=20500101000000
+ns2.example.test.			      300 IN A		192.0.2.2
+ns2.example.test.			      300 IN RRSIG	A 8 3 300 20500101000000 20240101000000 42199 example.test. QBsze0EKoDbOxc7UOfU7EhMNGYHGLcrDVI5bloNdBLyikERDR8+R91Rq YF7t0AcksVqmpLddBigdnCjF/7xhJpN11gocu3DCHdVB9EUBgdudJYFB Mh48OWaK7sItgHD5rla7Yo0CUHMxv/0Mjdf2ptHqHbAanTF/l+6HISc1 +Ng=
+; resign=20500101000000
+ns2.example.test.			      300 IN NSEC	secure.example.test. A RRSIG NSEC
+ns2.example.test.			      300 IN RRSIG	NSEC 8 3 300 20500101000000 20240101000000 42199 example.test. CDhrBcGppkmf1MIzUTiMuIKrrS3tXSLKW1rUILF0B6AoGCvo72GyagFN HZbWxbK5kjK/RhudifemJlvxDtwVyuvRjcHmvT0Nuz351dHWniHs0ukW wmQ5cv+n7/2u62O0mcZpaixic1Xl+xqvRJsYxDb/88l2OnltBOBmsEEe Bes=
+; resign=20500101000000
+secure.example.test.			      300 IN NS		ns1.example.test.
+secure.example.test.			      300 IN DS		12345 13 2 0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF01234567 89ABCDEF
+secure.example.test.			      300 IN RRSIG	DS 8 3 300 20500101000000 20240101000000 42199 example.test. XtGnNxw1oW9m+28Gq7HQwXI0WHf+Xxz0zg5LFU0nCXYuqUriaz53UnHn U/uf+UvVNkvk4jJa6yY6JBjDBes/ArO1mKV9tE6tRP1jVUoLTJrq0cN7 8d23vo1cZ7s2x+RRUSYSV1eM2bZ/hfh8bZ32BfWdmyfoOYrzjkwo8ndA tCE=
+; resign=20500101000000
+secure.example.test.			      300 IN NSEC	*.wild.example.test. NS DS RRSIG NSEC
+secure.example.test.			      300 IN RRSIG	NSEC 8 3 300 20500101000000 20240101000000 42199 example.test. L67j8bCvR7h5qe2LWGz/aRiDPjLITR7WOaBzPk9jl30Tqm8AFJdA4xdz vyFf8zJlCsR6eXuXOQR22Cgp7pB2UUcFgG4UqX2EeWAjs325I/QTSze3 ne/M0aJ5AgDquTwr3Ns5juoPL5an3OrBVi8sYDM/19TUtQzqS3hbZYnK 1KA=
+; resign=20500101000000
+*.wild.example.test.			      300 IN TXT	"from the wildcard"
+*.wild.example.test.			      300 IN RRSIG	TXT 8 3 300 20500101000000 20240101000000 42199 example.test. oa/GcEha3NInhsS2cYFBfnHPYrzVUvMH0ybex9lQyLIXi1xmBkKqC+e5 HBICknvRMFyqcMcPQKuda7SSLBZkzmiUNePt+Znibf5ydkdMAQNIxlrO KdD8wqBJ2bMT8xyDEiV9fuxDpTRxF5RiTGR3Mq/AzZ82XPJIl208B4s/ cQk=
+; resign=20500101000000
+*.wild.example.test.			      300 IN NSEC	www.example.test. TXT RRSIG NSEC
+*.wild.example.test.			      300 IN RRSIG	NSEC 8 3 300 20500101000000 20240101000000 42199 example.test. GkQAkWfJ6hS8KMxTcHVjqDXYQIq7fYPtzaXdxfEsl8C058P06i97cad6 1WJeBKCLtGEXi/2SvMy0RXVArF61Rv5WocvaCNLebxnuNMS65M28gKfW SUSSCdHNLnDFTTxSOux8gBs0bsLrjVB6dnXtfr91uRN63D+RTR0uc8NT cVI=
+; resign=20500101000000
+www.example.test.			      300 IN A		192.0.2.80
+www.example.test.			      300 IN RRSIG	A 8 3 300 20500101000000 20240101000000 42199 example.test. VJW3mFS4dFmHt2hyppiZsL9g23kF4BW6xhMePnikWRkdJFc0QBKGGgQ6 MGIFQVpU4oLEZDwkDEHIhRjtZSwEZ5/U/zEMbJEVPhvPAPkjgalQAsuh /WaNnU5g8imBZt8+lWMNttDvCxvkitosMNs1p0XrdmOJzac4LXPn1lBK JMU=
+; resign=20500101000000
+www.example.test.			      300 IN AAAA	2001:db8::80
+www.example.test.			      300 IN RRSIG	AAAA 8 3 300 20500101000000 20240101000000 42199 example.test. gpbbL1A7/R+Z6URb8Aw1tF7B3waL95q7q7v9aE3qSV3mH4tF8mZuwqzQ xwqw8SKASLI+xhzATujp1jzzDSJ2DjzHNoztSZhMS9J21cGVKms9WEq3 D2PN6EloPusmFdsLq2PEa21CPYWTlSN/QQF5IOUsp2dv8wMmn5xTaIb7 htU=
+; resign=20500101000000
+www.example.test.			      300 IN NSEC	example.test. A AAAA RRSIG NSEC
+www.example.test.			      300 IN RRSIG	NSEC 8 3 300 20500101000000 20240101000000 42199 example.test. MNYsaVKbD2lEYVR5Gxh70yM10DCTD+FHGdmBL4fXneE+NWXRo0sOMhfB F4L6jKEYnvJ1nifmy4imJdlp596IMlBrvDLN3fcJ729xc19/f0LJYGZ/ x23KcSgeYhF1dGu8pCSh9AyVoPqlqCsWE9KnEL4QB2b8k5e21fqHSi+P uT4=
+; resign=20500101000000

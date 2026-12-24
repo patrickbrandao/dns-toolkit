@@ -1,17 +1,14 @@
 # Homologação
 
-Execução de 24/12/2026, versão 1.3.1: **75 casos aprovados, nenhum reprovado**, em duas
-rodadas completas seguidas. Outros 7 não se aplicam ao ambiente. **Aprovada pelo
-responsável do projeto em 24/12/2026.**
+Execução de 24/12/2026, versão 1.5.0: **135 casos aprovados, nenhum reprovado**. Outros 11
+não se aplicam ao ambiente. A aprovação da 1.5.0 pelo responsável do projeto está pendente;
+a última versão aprovada por ele é a 1.3.1, em 24/12/2026.
 
 | Ambiente | Detalhes |
 |---|---|
 | Mac (terminal) | macOS 27.2.1, arm64, binários de `make build` |
 | Linux (Docker) | Docker 29.10.2, linux/arm64, imagens de `make docker` |
-| Linux (Docker), depois da aprovação | As imagens linux/amd64, sob emulação: 38 casos aprovados |
-
-Na 1.4.0 os comandos ganharam o hífen (`dnsbench` passou a `dns-bench`, por exemplo), e os
-nomes abaixo são os novos. Os mesmos casos foram repetidos com eles e aprovados.
+| Linux (Docker), só na 1.3.1 | As imagens linux/amd64, sob emulação: 38 casos aprovados |
 
 ## Como repetir
 
@@ -37,8 +34,26 @@ Para não depender só do código do projeto:
   assinada pelo `dnssec-signzone`, DoT, DoH e IPv6.
 - **`dig` 9.20:** confere as respostas do `dns-mock`, os valores do `dns-compare` e os
   servidores listados pelo `dns-delegation`.
+- **Outras ferramentas do BIND 9.20:** `delv`, `nsupdate`, `named-checkzone`,
+  `named-compilezone`, `dnssec-verify`, `dnssec-dsfromkey`, `nsec3hash`, `arpaname` e
+  `dnstap-read` rodam sobre os mesmos dados que os nossos comandos.
 - **Receptores próprios:** syslog, webhook e um servidor que conta as consultas do
   `dns-bench` e descarta uma quantidade conhecida.
+
+Fora do `make homologation`, estas foram comparadas uma vez, à mão, em 24/12/2026, com os
+pacotes do Alpine: `dnstop`, `dnstracer`, `dnsperf`, `kdig`, `knsec3hash`, `kzonecheck`,
+`mdnsd` e Avahi. Os resultados coincidiram. O que cada comando substitui está em
+[EQUIVALENCIAS.md](EQUIVALENCIAS.md).
+
+## Defeitos encontrados e corrigidos na 1.5.0, antes da publicação
+
+| Ferramenta | Defeito | Correção |
+|---|---|---|
+| `dns-zonecheck` | TTL da assinatura diferente do TTL dos dados era só aviso; o `dnssec-verify` recusa a zona | Passou a falha (RFC 4034 §3) |
+| `dns-compare -subnets` | Escopo `/0`, em que o servidor diz que a resposta vale para todos, não era destacado | O programa informa |
+
+Arquivos gravados com `dns-compare -save` antes da 1.5.0 podem acusar diferença em tipos que
+apareciam em hexadecimal e agora são interpretados; grave-os de novo.
 
 ## Defeitos encontrados e corrigidos na 1.3.1
 
@@ -57,32 +72,54 @@ diferença na 1.3.1; grave-os de novo.
 
 - **`dns-delegation` no Mac:** foi testado só com zonas da internet. O laboratório e o BIND
   usam endereços que o Mac não alcança, e esses casos rodaram no Docker.
+- **`dns-mdns` em uma rede local real:** o multicast foi testado entre contêineres. No Mac, o
+  terminal usado não tinha a permissão de rede local.
+- **`dns-capture` com tráfego de produção**, de alto volume.
+- **`resperf`, `mdig`, `dnssec-coverage`, `dnssec-cds` e as do `dnssec-tools`:** os nossos
+  equivalentes têm testes próprios, mas não foram executados lado a lado com elas.
 - **IPv6 na internet:** a rede usada não tem. IPv6 foi testado em rede local, no Docker e
   em `::1` no Mac.
-- **Linux amd64 em hardware real:** as imagens amd64 passaram nos mesmos 38 casos do
-  Docker, mas sob emulação.
+- **Linux amd64 em hardware real:** as imagens amd64 da 1.3.1 passaram nos 38 casos do
+  Docker, mas sob emulação. As da 1.5.0 só foram executadas com `-version`.
 - **Linux fora do Docker Desktop** e uso contínuo por horas ou dias.
-- **`dns-bench` em taxas altas:** o caso mais rápido usa 2.000 consultas por segundo.
+- **`dns-bench` em taxas altas:** o caso mais rápido usa 2.000 consultas por segundo; a rampa foi até
+  3.000.
 - **Syslog por TCP:** só nos testes unitários.
 
 ## Resultados
 
 | Ferramenta | Caso | Ambiente | Resultado | Evidência |
 |---|---|---|---|---|
-| `dns-bench` | versão, ajuda e erros de uso | mac | PASS | versão 1.3.1 |
-| `dns-bench` | versão, ajuda e erros de uso | docker | PASS | versão 1.3.1 |
-| `dns-compare` | versão, ajuda e erros de uso | mac | PASS | versão 1.3.1 |
-| `dns-compare` | versão, ajuda e erros de uso | docker | PASS | versão 1.3.1 |
-| `dns-compliance` | versão, ajuda e erros de uso | mac | PASS | versão 1.3.1 |
-| `dns-compliance` | versão, ajuda e erros de uso | docker | PASS | versão 1.3.1 |
-| `dns-delegation` | versão, ajuda e erros de uso | mac | PASS | versão 1.3.1 |
-| `dns-delegation` | versão, ajuda e erros de uso | docker | PASS | versão 1.3.1 |
-| `dns-mock` | versão, ajuda e erros de uso | mac | PASS | versão 1.3.1 |
-| `dns-mock` | versão, ajuda e erros de uso | docker | PASS | versão 1.3.1 |
-| `dns-monitor` | versão, ajuda e erros de uso | mac | PASS | versão 1.3.1 |
-| `dns-monitor` | versão, ajuda e erros de uso | docker | PASS | versão 1.3.1 |
-| `dns-propagation` | versão, ajuda e erros de uso | mac | PASS | versão 1.3.1 |
-| `dns-propagation` | versão, ajuda e erros de uso | docker | PASS | versão 1.3.1 |
+| `dns-bench` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-bench` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-capture` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-capture` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-compare` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-compare` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-compliance` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-compliance` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-delegation` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-delegation` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-keys` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-keys` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-mdns` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-mdns` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-mock` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-mock` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-monitor` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-monitor` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-propagation` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-propagation` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-query` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-query` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-trace` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-trace` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-update` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-update` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-validate` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-validate` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
+| `dns-zonecheck` | versão, ajuda e erros de uso | mac | PASS | versão 1.5.0 |
+| `dns-zonecheck` | versão, ajuda e erros de uso | docker | PASS | versão 1.5.0 |
 | `dns-compliance` | 1.1.1.1 com certificado válido | mac | PASS | compliant-core |
 | `dns-compliance` | 1.1.1.1 com certificado válido | docker | PASS | compliant-core |
 | `dns-compliance` | 8.8.8.8 com certificado válido | mac | PASS | compliant-core |
@@ -95,6 +132,54 @@ diferença na 1.3.1; grave-os de novo.
 | `dns-delegation` | nic.br conferida com o dig | docker | PASS | os mesmos 5 NS |
 | `dns-delegation` | com.br conferida com o dig | mac | PASS | os mesmos 6 NS |
 | `dns-delegation` | com.br conferida com o dig | docker | PASS | os mesmos 6 NS |
+| `dns-query` | registros iguais aos do dig em 14 tipos e 4 transportes | mac | PASS | 16 perguntas com as três seções idênticas |
+| `dns-query` | registros iguais aos do dig em 14 tipos e 4 transportes | docker | PASS | 16 perguntas com as três seções idênticas |
+| `dns-query` | AXFR com TSIG igual ao do dig | mac | PASS | 11 registros; sem a chave, recusado |
+| `dns-query` | AXFR com TSIG igual ao do dig | docker | PASS | 11 registros; sem a chave, recusado |
+| `dns-query` | reverso igual ao do arpaname, e opções EDNS | mac | PASS | cookie, versão de EDNS e NOTIFY respondidos pelo BIND |
+| `dns-query` | reverso igual ao do arpaname, e opções EDNS | docker | PASS | cookie, versão de EDNS e NOTIFY respondidos pelo BIND |
+| `dns-query` | -subnet igual ao +subnet do dig | mac | PASS | 200.160.0.0/24/20 |
+| `dns-query` | -subnet igual ao +subnet do dig | docker | PASS | 200.160.0.0/24/20 |
+| `dns-trace` | caminho desde a raiz do laboratório | mac | N/A | endereços da rede do Docker, inalcançáveis a partir do Mac |
+| `dns-trace` | caminho desde a raiz do laboratório | docker | PASS | mesmos passos do dig +trace, e NXDOMAIN |
+| `dns-trace` | resposta final igual à do dig +trace | mac | PASS | www.nic.br e www.iana.org |
+| `dns-trace` | resposta final igual à do dig +trace | docker | PASS | www.nic.br e www.iana.org |
+| `dns-update` | -test com e sem a chave | mac | PASS | sem a chave e com a chave errada, recusado |
+| `dns-update` | -test com e sem a chave | docker | PASS | sem a chave e com a chave errada, recusado |
+| `dns-update` | mesmo efeito que o nsupdate | mac | PASS | mesmo roteiro, mesmos registros |
+| `dns-update` | mesmo efeito que o nsupdate | docker | PASS | mesmo roteiro, mesmos registros |
+| `dns-validate` | veredito igual ao do delv no laboratório | mac | PASS | 5 respostas, 2 delas negativas |
+| `dns-validate` | veredito igual ao do delv no laboratório | docker | PASS | 5 respostas, 2 delas negativas |
+| `dns-validate` | a partir da raiz do laboratório | mac | N/A | endereços da rede do Docker, inalcançáveis a partir do Mac |
+| `dns-validate` | a partir da raiz do laboratório | docker | PASS | homolog.test segura, bogus.test falsa |
+| `dns-validate` | zonas certas e falsas do dns-mock -lab | mac | N/A | o macOS só tem 127.0.0.1; o laboratório roda no Docker |
+| `dns-validate` | zonas certas e falsas do dns-mock -lab | docker | PASS | 2 seguras e 3 falsas |
+| `dns-validate` | veredito igual ao do delv em zonas reais | mac | PASS | www.nic.br secure; cloudflare.com secure; google.com insecure; dnssec-failed.org bogus; missing-name-homologation.nic.br secure |
+| `dns-validate` | veredito igual ao do delv em zonas reais | docker | PASS | www.nic.br secure; cloudflare.com secure; google.com insecure; dnssec-failed.org bogus; missing-name-homologation.nic.br secure |
+| `dns-keys` | DS iguais aos do dnssec-dsfromkey | mac | PASS | 2 chaves, 3 resumos cada |
+| `dns-keys` | DS iguais aos do dnssec-dsfromkey | docker | PASS | 2 chaves, 3 resumos cada |
+| `dns-keys` | hashes iguais aos do nsec3hash | mac | PASS | 9 hashes |
+| `dns-keys` | hashes iguais aos do nsec3hash | docker | PASS | 9 hashes |
+| `dns-keys` | âncora e chaves da raiz | mac | PASS | 4 chaves publicadas |
+| `dns-keys` | âncora e chaves da raiz | docker | PASS | 4 chaves publicadas |
+| `dns-zonecheck` | aceita e recusa como named-checkzone | mac | PASS | 14 zonas, 4 aceitas pelos dois |
+| `dns-zonecheck` | aceita e recusa como named-checkzone | docker | PASS | 14 zonas, 4 aceitas pelos dois |
+| `dns-zonecheck` | aceita e recusa como dnssec-verify | mac | PASS | 11 zonas com NSEC e NSEC3, 2 aceitas pelos dois |
+| `dns-zonecheck` | aceita e recusa como dnssec-verify | docker | PASS | 11 zonas com NSEC e NSEC3, 2 aceitas pelos dois |
+| `dns-zonecheck` | forma canônica igual à do named-compilezone | mac | PASS | 103 registros iguais |
+| `dns-zonecheck` | forma canônica igual à do named-compilezone | docker | PASS | 103 registros iguais |
+| `dns-capture` | dnstap igual ao do dnstap-read | mac | PASS | 250 mensagens iguais às do dnstap-read |
+| `dns-capture` | dnstap igual ao do dnstap-read | docker | PASS | 484 mensagens iguais às do dnstap-read |
+| `dns-capture` | captura ao vivo de consultas do dig | mac | N/A | só funciona no Linux |
+| `dns-capture` | captura ao vivo de consultas do dig | docker | PASS | 4 consultas por UDP e 4 por TCP, todas vistas uma vez |
+| `dns-mdns` | respondedor direto e erro sem respostas | mac | PASS | sem multicast, que o Docker não repassa ao Mac |
+| `dns-mdns` | respondedor direto e erro sem respostas | docker | PASS | sem multicast, que o Docker não repassa ao Mac |
+| `dns-compare` | -subnets com servidor que usa, que responde a todos igual e que ignora | mac | PASS | exit 0 no servidor que usa a sub-rede |
+| `dns-compare` | -subnets com servidor que usa, que responde a todos igual e que ignora | docker | PASS | exit 0 no servidor que usa a sub-rede |
+| `dns-bench` | -ramp até o limite pedido | mac | PASS | 4 degraus até 400/s |
+| `dns-bench` | -ramp até o limite pedido | docker | PASS | 4 degraus até 400/s |
+| `dns-bench` | -update-zone contado no BIND | mac | PASS | 60 atualizações; o serial subiu 64, com as 4 remoções |
+| `dns-bench` | -update-zone contado no BIND | docker | PASS | 60 atualizações; o serial subiu 64, com as 4 remoções |
 | `dns-compliance` | resolvedor BIND em todos os transportes | mac | PASS | 38 PASS, 1 WARN, 0 FAIL |
 | `dns-compliance` | resolvedor BIND em todos os transportes | docker | PASS | 37 PASS, 2 WARN, 0 FAIL |
 | `dns-compliance` | autoritativo e nome não servido | mac | PASS | zona servida: conforme; REFUSED: inconclusivo |
@@ -123,8 +208,8 @@ diferença na 1.3.1; grave-os de novo.
 | `dns-monitor` | syslog local | docker | N/A | não há soquete de syslog no contêiner |
 | `dns-delegation` | zona correta e zona divergente no BIND, por IPv4 e IPv6 | mac | N/A | endereços da rede do Docker, inalcançáveis a partir do Mac |
 | `dns-delegation` | zona correta e zona divergente no BIND, por IPv4 e IPv6 | docker | PASS | DS e assinaturas do dnssec-signzone aceitos; 4 endereços, 2 deles IPv6 |
-| `dns-delegation` | 14 zonas do laboratório | mac | N/A | o macOS só tem 127.0.0.1; o laboratório roda no Docker |
-| `dns-delegation` | 14 zonas do laboratório | docker | PASS | 14 zonas com o achado esperado |
+| `dns-delegation` | 15 zonas do laboratório | mac | N/A | o macOS só tem 127.0.0.1; o laboratório roda no Docker |
+| `dns-delegation` | 15 zonas do laboratório | docker | PASS | 15 zonas com o achado esperado |
 | `dns-delegation` | zona real com DNSSEC quebrado e zona inexistente | mac | PASS | DS de dnssec-failed.org reprovado |
 | `dns-delegation` | zona real com DNSSEC quebrado e zona inexistente | docker | PASS | DS de dnssec-failed.org reprovado |
 | `dns-compare` | valores iguais aos do dig em 14 tipos | mac | PASS | 16 respostas idênticas às do dig, uma delas truncada em UDP |
@@ -136,7 +221,7 @@ diferença na 1.3.1; grave-os de novo.
 | `dns-propagation` | estado de cada resolvedor | mac | PASS | current, outdated, failing e unavailable |
 | `dns-propagation` | estado de cada resolvedor | docker | PASS | current, outdated, failing e unavailable |
 | `dns-propagation` | -wait até a mudança chegar | mac | PASS | completou 5 s depois de iniciar; a mudança foi aos 3 s |
-| `dns-propagation` | -wait até a mudança chegar | docker | PASS | completou 5 s depois de iniciar; a mudança foi aos 3 s |
+| `dns-propagation` | -wait até a mudança chegar | docker | PASS | completou 6 s depois de iniciar; a mudança foi aos 3 s |
 | `dns-propagation` | resposta atual a partir da raiz | mac | N/A | endereços da rede do Docker, inalcançáveis a partir do Mac |
 | `dns-propagation` | resposta atual a partir da raiz | docker | PASS | A, CNAME e NXDOMAIN; zona divergente não completa |
 | `dns-propagation` | resolvedores públicos | mac | PASS | 17 de 17 com a resposta atual, 0 sem resposta |
@@ -145,9 +230,9 @@ diferença na 1.3.1; grave-os de novo.
 | `dns-bench` | consultas contadas no servidor | docker | PASS | 6000 enviadas, 6000 contadas no servidor, 2000/s |
 | `dns-bench` | perda conhecida de 10% | mac | PASS | mediu 10.00% |
 | `dns-bench` | perda conhecida de 10% | docker | PASS | mediu 10.00% |
-| `dns-bench` | BIND nos quatro transportes | mac | PASS | 127.0.0.1 p50 0.9 ms; tcp p50 0.5 ms; dot p50 0.5 ms; https p50 0.6 ms |
-| `dns-bench` | BIND nos quatro transportes | docker | PASS | r p50 0.3 ms; tcp p50 0.2 ms; dot p50 0.3 ms; https p50 0.5 ms |
+| `dns-bench` | BIND nos quatro transportes | mac | PASS | 127.0.0.1 p50 1.0 ms; tcp p50 2.2 ms; dot p50 3.2 ms; https p50 2.4 ms |
+| `dns-bench` | BIND nos quatro transportes | docker | PASS | r p50 0.8 ms; tcp p50 0.8 ms; dot p50 1.2 ms; https p50 1.7 ms |
 | `dns-bench` | limites, -yes e Ctrl-C | mac | PASS | recusou 3 endereços externos sem -yes |
 | `dns-bench` | limites, -yes e Ctrl-C | docker | PASS | recusou 3 endereços externos sem -yes |
 | `bundle` | todos os programas na imagem | mac | N/A | só se aplica às imagens |
-| `bundle` | todos os programas na imagem | docker | PASS | 7 programas; nenhuma imagem usa root |
+| `bundle` | todos os programas na imagem | docker | PASS | 15 programas; nenhuma imagem usa root |

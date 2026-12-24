@@ -15,6 +15,10 @@ dns-compare -norecurse -servers ns-antigo.example.com,ns-novo.example.com -file 
 # antes e depois de uma mudança no mesmo servidor
 dns-compare -norecurse -servers 192.0.2.53 -save antes.json -file nomes.txt
 dns-compare -norecurse -servers 192.0.2.53 -baseline antes.json
+
+# GeoDNS: o que um servidor responde a cada sub-rede de cliente (EDNS Client Subnet)
+dns-compare -all -norecurse -types A -servers ns1.example.com \
+  -subnets 200.160.0.0/24,133.0.0.0/24 www.example.com
 ```
 
 Um servidor é `host[:porta]` (UDP, com repetição por TCP se a resposta vier truncada),
@@ -41,6 +45,13 @@ _sip._tcp.example.com SRV
 Nomes servidos por CDN ou com balanceamento podem responder valores diferentes a cada
 consulta; nesses casos uma diferença não é defeito.
 
+## Sub-redes de clientes
+
+Com `-subnets`, a primeira sub-rede é a referência. Em GeoDNS a diferença é o esperado, e o
+código `1` só diz que as respostas variam. Cada resposta traz o escopo (`answer good for a
+/24`): o tamanho de rede para o qual o servidor diz que ela vale. O programa avisa quando o
+escopo é `/0` (igual para todos) e quando o servidor ignora a sub-rede.
+
 ## Flags
 
 | Flag | Padrão | Descrição |
@@ -48,6 +59,7 @@ consulta; nesses casos uma diferença não é defeito.
 | `-servers` | — | Servidores separados por vírgula; o primeiro é a referência |
 | `-types` | `A,AAAA,CNAME,MX,NS,TXT` | Tipos para os nomes sem tipo próprio |
 | `-file` | — | Arquivo de nomes; `-` lê da entrada padrão |
+| `-subnets` | — | Sub-redes de cliente a comparar em um só servidor |
 | `-save` / `-baseline` | — | Grava as respostas / compara com as gravadas |
 | `-norecurse` | `false` | RD=0, para servidores autoritativos |
 | `-ttl`, `-flags` | `false` | Comparações adicionais |

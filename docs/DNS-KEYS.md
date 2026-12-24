@@ -1,0 +1,35 @@
+# dns-keys
+
+Confere as chaves DNSSEC de uma zona, o DS no pai, os registros CDS, a âncora da raiz e as
+datas dos arquivos de chave. Faz o papel de `dnssec-dsfromkey`, `dnssec-checkds`,
+`dnssec-cds` (a parte que confere), `dnssec-coverage`, `getds`, `getdnskeys`, `lsdnssec`,
+`nsec3hash`, `knsec3hash`, `trustman` e `unbound-anchor`.
+
+```bash
+dns-keys example.com                                   # DNSKEY, DS, CDS e assinaturas
+dns-keys .                                             # a raiz contra a âncora da IANA
+dns-keys -anchor ancoras.conf example.com              # contra as suas âncoras
+dns-keys -dir /var/lib/bind -period 180d example.com   # também as datas dos K*.key
+dns-keys -file Kexample.com.+013+12345.key             # DS, sem usar a rede
+dns-keys -nsec3hash "- 0" www.example.com
+```
+
+Chaves privadas nunca são lidas; de `-dir` só interessam os `K*.key`.
+
+| Grupo | IDs |
+|---|---|
+| Chaves | `keys.present`, `keys.consistent`, `keys.flags`, `keys.algorithms`, `keys.signed`, `keys.revoked` |
+| Pai | `ds.present`, `ds.consistent`, `ds.match`, `ds.digest` |
+| Sincronismo com o pai (RFC 7344) | `cds.valid`, `cds.consistent`, `cds.signed`, `cds.state` |
+| Âncora | `anchor.match`, `anchor.new`, `anchor.stale` |
+| Datas dos arquivos | `coverage.signing`, `coverage.prepublish`, `coverage.published` |
+
+`cds.state` diz o que o pai deveria fazer: nada, trocar o DS ou apagá-lo.
+
+Flags próprias: `-server` (um resolvedor em vez dos autoritativos), `-anchor`, `-file` (pode
+repetir), `-digests` (padrão `2,4`), `-dir`, `-period` (padrão `90d`), `-offline`,
+`-nsec3hash`, `-root`, `-port` e `-strict`. As de conexão são as do
+[`dns-query`](DNS-QUERY.md).
+
+Códigos de saída: `0` = conferido, mesmo com achados; `1` = nada pôde ser conferido, ou há
+falha ou aviso com `-strict`; `2` = erro de uso.

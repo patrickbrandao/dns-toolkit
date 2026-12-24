@@ -25,6 +25,11 @@ FROM base AS dns-bench
 COPY --from=build /out/dns-bench /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/dns-bench"]
 
+# Listening to an interface needs "--network host --cap-add NET_RAW -u 0".
+FROM base AS dns-capture
+COPY --from=build /out/dns-capture /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-capture"]
+
 FROM base AS dns-compare
 COPY --from=build /out/dns-compare /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/dns-compare"]
@@ -36,6 +41,15 @@ ENTRYPOINT ["/usr/local/bin/dns-compliance"]
 FROM base AS dns-delegation
 COPY --from=build /out/dns-delegation /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/dns-delegation"]
+
+FROM base AS dns-keys
+COPY --from=build /out/dns-keys /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-keys"]
+
+# Multicast only reaches the local network with "--network host".
+FROM base AS dns-mdns
+COPY --from=build /out/dns-mdns /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-mdns"]
 
 FROM base AS dns-mock
 COPY --from=build /out/dns-mock /usr/local/bin/
@@ -51,6 +65,26 @@ CMD ["-config", "/etc/dns-monitor.json"]
 FROM base AS dns-propagation
 COPY --from=build /out/dns-propagation /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/dns-propagation"]
+
+FROM base AS dns-query
+COPY --from=build /out/dns-query /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-query"]
+
+FROM base AS dns-trace
+COPY --from=build /out/dns-trace /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-trace"]
+
+FROM base AS dns-update
+COPY --from=build /out/dns-update /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-update"]
+
+FROM base AS dns-validate
+COPY --from=build /out/dns-validate /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-validate"]
+
+FROM base AS dns-zonecheck
+COPY --from=build /out/dns-zonecheck /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-zonecheck"]
 
 # All programs, with a shell to call them by name.
 FROM alpine:3 AS bundle

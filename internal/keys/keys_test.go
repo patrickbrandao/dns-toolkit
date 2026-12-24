@@ -1,0 +1,179 @@
+package keys
+
+import (
+	"errors"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/dnssec"
+	"dnstoolkit/internal/iterate"
+	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/validate"
+)
+
+func lab() Asker {
+	return Authoritative(&iterate.Walker{Exchange: mockdns.LabExchange(),
+		Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}}})
+}
+
+func summary(r *report.Report) string {
+	var out []string
+	for _, x := range r.Results {
+		out = append(out, x.ID+"="+string(x.Status))
+	}
+	return strings.Join(out, " ")
+}
+
+func TestLab(t *testing.T) {
+	anchors, err := validate.ParseAnchors(mockdns.LabAnchor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	internet := validate.RootAnchor()
+	for _, tc := range []struct {
+		zone   string
+		anchor *validate.Anchor
+		want   []string
+	}{
+		{"good.test", nil, []string{"keys.present=PASS", "keys.consistent=PASS", "keys.signed=PASS", "ds.present=PASS", "ds.match=PASS", "cds.state=INFO"}},
+		{"plain.test", nil, []string{"keys.present=INFO"}},
+		{"badds.test", nil, []string{"ds.match=WARN", "ds.match=FAIL"}},
+		{"expired.test", nil, []string{"keys.signed=FAIL", "ds.match=FAIL"}},
+		{".", &anchors[0], []string{"anchor.match=PASS", "anchor.new=PASS", "anchor.stale=PASS"}},
+		{".", &internet, []string{"anchor.match=FAIL", "anchor.new=WARN", "anchor.stale=INFO"}},
+	} {
+		r, out := Run(Config{Zone: tc.zone, Ask: lab(), Anchor: tc.anchor})
+		for _, w := range tc.want {
+			if !strings.Contains(summary(r), w) {
+				t.Errorf("%s: no %s in %s", tc.zone, w, summary(r))
+			}
+		}
+		if tc.zone == "good.test" && (len(out.Keys) != 1 || !out.Keys[0].InParent || !out.Keys[0].Signs || r.ExitCode(true) != 0) {
+			t.Errorf("good: %+v", out)
+		}
+		if r.ExitCode(false) != 0 {
+			t.Errorf("%s: a DNSSEC finding changed the default exit code", tc.zone)
+		}
+	}
+	r, _ := Run(Config{Zone: "x.test", Ask: func(string, string, uint16) ([]Reply, error) { return nil, errors.New("nobody") }})
+	if r.Inconclusive == "" {
+		t.Error("no answer must be inconclusive")
+	}
+}
+
+// zone answers for x.test and its parent from two servers.
+func zone(t *testing.T, key *dnssec.Signer, extra, second string, ds string) Asker {
+	t.Helper()
+	make := func(more string) *mockdns.Authority {
+		a, err := mockdns.NewAuthority(
+			mockdns.Zone{Name: "x.test", Signer: key, Records: "@ SOA ns.x.test h.x.test 1 2 1 9 1\n@ NS ns.x.test\nns.x.test A 192.0.2.1\n" + more},
+			mockdns.Zone{Name: "test", Records: "@ SOA ns.test h.test 1 2 1 9 1\n@ NS ns.test\nx.test NS ns.x.test\n" + ds})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	servers := []*mockdns.Authority{make(extra), make(second)}
+	return func(_, name string, typ uint16) ([]Reply, error) {
+		var out []Reply
+		for i, a := range servers {
+			m, _, err := a.Exchange(client.QuerySpec{Name: name, Type: typ, EDNS: true, DO: true})
+			out = append(out, Reply{Server: string(rune('a' + i)), Msg: m, Err: err})
+		}
+		return out, nil
+	}
+}
+
+func TestCDS(t *testing.T) {
+	now := time.Now()
+	key := dnssec.NewSigner("a", now.Add(-time.Hour), now.Add(time.Hour))
+	next := dnssec.NewSigner("b", now, now)
+	have := DS("x.test", key.Key, 2)[0]
+	other := DS("x.test", next.Key, 2)[0]
+	pub := func(k dnssec.Key) string { return dnsmsg.RDATAText(dnsmsg.TypeDNSKEY, k.Raw) }
+	for name, tc := range map[string]struct{ extra, second, want string }{
+		"in sync":       {"@ CDS " + have + "\n@ CDNSKEY " + pub(key.Key), "", "cds.valid=PASS cds.state=PASS"},
+		"rollover":      {"@ DNSKEY " + pub(next.Key) + "\n@ CDS " + other, "", "cds.valid=PASS cds.state=WARN"},
+		"unknown key":   {"@ CDS " + other, "", "cds.valid=FAIL"},
+		"disagreement":  {"@ CDS " + have + "\n@ CDNSKEY " + pub(next.Key), "", "cds.valid=FAIL"},
+		"removal":       {"@ CDS 0 0 0 00", "", "cds.state=WARN"},
+		"other servers": {"@ CDS " + have, "@ CDS 0 0 0 00", "cds.consistent=FAIL"},
+	} {
+		if tc.second == "" {
+			tc.second = tc.extra
+		}
+		r, _ := Run(Config{Zone: "x.test", Ask: zone(t, key, tc.extra, tc.second, "x.test DS "+have)})
+		if !strings.Contains(summary(r), tc.want) {
+			t.Errorf("%s: %s, want %s", name, summary(r), tc.want)
+		}
+		if name == "in sync" && r.Find("cds.signed").Status != report.StatusPass {
+			t.Errorf("%s: %+v", name, r.Find("cds.signed"))
+		}
+	}
+}
+
+func TestFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, seed string, flags byte, dates string) {
+		k := dnssec.NewSigner(seed, time.Time{}, time.Time{}).Key
+		raw := append([]byte{1, flags}, k.Raw[2:]...)
+		text := "; This is a key, for x.test.\n"
+		for _, d := range strings.Fields(dates) {
+			n, v, _ := strings.Cut(d, "=")
+			text += "; " + n + ": " + v + "000000 (some day)\n"
+		}
+		text += "x.test. IN DNSKEY " + dnsmsg.RDATAText(dnsmsg.TypeDNSKEY, raw) + "\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("Kx.test.+015+1.key", "ksk", 1, "Publish=20260101 Activate=20260101")
+	write("Kx.test.+015+2.key", "z1", 0, "Publish=20260101 Activate=20260101 Inactive=20260301 Delete=20260401")
+	write("Kx.test.+015+3.key", "z2", 0, "Publish=20260301 Activate=20260302 Inactive=20260601")
+	write("ignored.key", "z3", 0, "")
+	files, err := ReadDir(dir, "x.test")
+	if err != nil || len(files) != 3 {
+		t.Fatalf("%d files, %v", len(files), err)
+	}
+	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		i    int
+		at   time.Time
+		want string
+	}{{1, now, "active"}, {1, now.AddDate(0, 1, 1), "retired"}, {1, now.AddDate(0, 3, 0), "deleted"}, {2, now, "future"}, {2, now.AddDate(0, 1, 0), "published"}} {
+		if got := files[tc.i].State(tc.at); got != tc.want {
+			t.Errorf("file %d at %s: %s, want %s", tc.i, tc.at, got, tc.want)
+		}
+	}
+	r, _ := Run(Config{Zone: "x.test", Files: files, Period: 90 * 24 * time.Hour, Now: now})
+	if got := summary(r); got != "coverage.signing=PASS coverage.signing=FAIL coverage.prepublish=PASS" {
+		t.Errorf("%s", got)
+	}
+	if d := r.Results[1].Detail; d != "no active key from 2026-03-01T00:00:00Z to 2026-03-02T00:00:00Z" {
+		t.Errorf("gap: %s", d)
+	}
+	r, _ = Run(Config{Zone: "x.test", Files: files, Period: 24 * time.Hour, Now: now})
+	if r.ExitCode(true) != 0 {
+		t.Errorf("a day: %s", summary(r))
+	}
+	if _, err := ReadDir(dir, "other.test"); err == nil {
+		t.Error("files of another zone were accepted")
+	}
+}
+
+func TestCheckIDsAreUnique(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range checks {
+		if seen[c.ID] || c.RFC == "" {
+			t.Errorf("bad check %+v", c)
+		}
+		seen[c.ID] = true
+	}
+}

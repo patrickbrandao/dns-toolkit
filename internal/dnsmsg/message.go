@@ -26,7 +26,7 @@ type Question struct {
 
 // RR is a resource record. Data holds the raw RDATA; DataOffset is the offset
 // of RDATA inside the containing *Message's Wire bytes, which allows names
-// inside RDATA to be decompressed.
+// inside RDATA to be decompressed. Offset is where the record starts.
 type RR struct {
 	Name       string
 	Type       uint16
@@ -34,6 +34,7 @@ type RR struct {
 	TTL        uint32
 	Data       []byte
 	DataOffset int
+	Offset     int
 }
 
 // Message is a DNS message. Wire retains the bytes the message was unpacked
@@ -118,6 +119,21 @@ type OPTInfo struct {
 	DO       bool
 	Z        uint16
 	Options  []EDNSOption
+}
+
+// SubnetScope returns the scope prefix length of an answer to a query with a
+// client subnet (RFC 7871); ok is false when the server ignored the option.
+func (m *Message) SubnetScope() (scope int, ok bool) {
+	rr, ok := m.OPT()
+	if !ok {
+		return 0, false
+	}
+	info, err := ParseOPT(rr)
+	d, found := info.Option(EDNSOptionSubnet)
+	if err != nil || !found || len(d) < 4 {
+		return 0, false
+	}
+	return int(d[3]), true
 }
 
 // ParseOPT decodes an OPT pseudo-record.

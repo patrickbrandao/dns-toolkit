@@ -1,0 +1,58 @@
+# dns-validate
+
+Valida DNSSEC no próprio programa: monta a cadeia de confiança da raiz até a resposta,
+confere cada assinatura e as provas de inexistência (NSEC e NSEC3). Faz o papel de `delv`,
+`unbound-host -D`, `dt-validate`, `dt-danechk` e `dnssec-check`.
+
+```bash
+dns-validate www.example.com                           # direto dos servidores autoritativos
+dns-validate -strict -expires 7d example.com SOA MX
+dns-validate -server 9.9.9.9 www.example.com           # este resolvedor valida?
+dns-validate -dane mail.example.com:25                 # certificado contra o TLSA
+```
+
+| Resultado | Significado |
+|---|---|
+| `secure` | Provado, da âncora até a resposta, também quando a resposta é "não existe" |
+| `insecure` | A cadeia prova que a zona não é assinada, ou usa um algoritmo sem suporte |
+| `bogus` | A prova falha: assinatura errada ou vencida, DS sem chave, negação sem prova |
+| `indeterminate` | Nada pôde ser provado, por falta de resposta |
+
+Com `-server`, os dados vêm do resolvedor com CD=1 e são validados aqui; depois a mesma
+pergunta sem CD mostra se ele também valida (bit AD, ou SERVFAIL no que é falso).
+
+| ID | Verificação |
+|---|---|
+| `chain.zone` | Chaves de cada zona provadas pela âncora ou pelo DS |
+| `chain.algorithms` | Algoritmos e tamanhos de chave atuais (RFC 8624) |
+| `answer.secure` | Resposta provada |
+| `answer.nsec3` | NSEC3 sem iterações nem salt (RFC 9276) |
+| `answer.expires` | Validade das assinaturas, com `-expires` |
+| `resolver.verdict` | O resolvedor de `-server` valida e concorda |
+| `dane.tlsa`, `dane.certificate` | TLSA seguro e igual ao certificado apresentado |
+
+Flags próprias: `-server`, `-anchor` (DS, DNSKEY, `trust-anchors` do BIND ou XML da IANA),
+`-root`, `-port`, `-expires`, `-dane` (pode repetir), `-starttls` (`smtp`, `none` ou `auto`) e
+`-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
+
+Códigos de saída: como no resto do projeto, DNSSEC é informativo. `0` = houve conclusão,
+**mesmo que seja `bogus`**; `1` = nenhuma conclusão, ou algum `bogus` ou aviso com `-strict`;
+`2` = erro de uso. Em scripts, use `-strict`.
+
+Algoritmos conferidos: RSA (SHA-1, SHA-256, SHA-512), ECDSA P-256 e P-384 e Ed25519. DSA,
+GOST e Ed448 não existem na biblioteca padrão do Go e contam como sem suporte.
+
+As âncoras da raiz são as da IANA e fazem parte do programa; `dns-keys .` avisa quando elas
+ficarem velhas.
+
+## Laboratório sem internet
+
+O `dns-mock -lab` mostra ao iniciar a âncora da sua raiz. `good.test` é segura, `plain.test`
+não é assinada, `expired.test` e `badds.test` são falsas, e em `forged.test` só `www` foi
+alterado depois da assinatura:
+
+```bash
+docker run --rm tmsoftbrasil/dns-toolkit sh -c \
+  'dns-mock -lab >/tmp/lab & sleep 1; sed -n "s/^anchor: //p" /tmp/lab >/tmp/a
+   dns-validate -anchor /tmp/a -root 127.0.0.1 -port 5533 good.test www.forged.test'
+```

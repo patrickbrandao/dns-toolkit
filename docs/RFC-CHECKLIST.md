@@ -116,6 +116,9 @@ Stable identifiers used in the JSON report (`id`). Record types use
 
 ## Known gaps
 
+These are about `dns-compliance`; other programs cover some of them, as shown in
+[EQUIVALENCIAS.md](EQUIVALENCIAS.md).
+
 - No QNAME minimisation, 0x20 enforcement, DNS64, EDNS Client Subnet,
   keepalive (RFC 7828), or padding (RFC 7830) probes.
 - No multi-message AXFR analysis (only the first message is inspected).

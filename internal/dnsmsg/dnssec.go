@@ -82,5 +82,5 @@ func ParseRRSIG(rr RR) (Signature, error) {
 // SubdomainOf reports whether name is zone or lies below it.
 func SubdomainOf(name, zone string) bool {
 	name, zone = strings.ToLower(Fqdn(name)), strings.ToLower(Fqdn(zone))
-	return zone == "." || name == zone || strings.HasSuffix(name, "."+zone)
+	return zone == "." || name == zone || strings.HasSuffix(name, "."+zone) && !escapedAt(name, len(name)-len(zone)-1)
 }

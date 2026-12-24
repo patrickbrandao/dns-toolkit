@@ -1,9 +1,6 @@
 package mockdns
 
 import (
-	"encoding/base64"
-	"encoding/binary"
-	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"sort"
@@ -12,6 +9,7 @@ import (
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/dnssec"
 )
 
 // LabRoot is the address of the lab's root server.
@@ -34,12 +32,20 @@ const LabRoot = "127.0.0.1"
 //	outside.test   nameservers named in another zone, without glue
 //	loop.test      nameserver names that depend on loop2.test and vice versa
 //	alias.test     a nameserver name that is a CNAME
+//	forged.test    signed, but www was changed after signing
+//
+// The root and test are signed too, so LabAnchor validates the whole tree.
+// good.test also has a wildcard and an alias to an unsigned zone.
 //
 // Every zone but dead ones has www A 192.0.2.80.
 func Lab() map[string]*Authority {
 	const ns1, ns2, ns3, absent = "127.0.1.1", "127.0.2.1", "127.0.3.1", "127.0.9.1"
 	now := time.Now()
-	key, rogue := labKey(1), labKey(2)
+	valid := func(seed string) *dnssec.Signer {
+		return dnssec.NewSigner(seed, now.Add(-10*24*time.Hour), now.Add(30*24*time.Hour))
+	}
+	key, rogue := valid("child"), valid("rogue")
+	expiredKey := dnssec.NewSigner("child", now.Add(-10*24*time.Hour), now.Add(-24*time.Hour))
 
 	tld := `
 		@ SOA ns.test hostmaster.test 1 7200 3600 1209600 3600
@@ -59,17 +65,16 @@ func Lab() map[string]*Authority {
 	for zone, addrs := range map[string][2]string{
 		"good.test": {ns1, ns2}, "plain.test": {ns1, ns2}, "lame.test": {ns1, ns2}, "dead.test": {ns1, absent},
 		"stale.test": {ns1, ns2}, "badds.test": {ns1, ns2}, "expired.test": {ns1, ns2}, "open.test": {ns1, ns3},
-		"mismatch.test": {ns1, ns2},
+		"mismatch.test": {ns1, ns2}, "forged.test": {ns1, ns2},
 	} {
 		tld += fmt.Sprintf("%[1]s NS ns1.%[1]s\n%[1]s NS ns2.%[1]s\nns1.%[1]s A %[2]s\nns2.%[1]s A %[3]s\n", zone, addrs[0], addrs[1])
 	}
-	for zone, k := range map[string][]byte{"good.test": key, "expired.test": key, "badds.test": rogue} {
-		digest, _ := dnsmsg.DSDigest(zone, k, 2)
-		tld += fmt.Sprintf("%s DS %d %d 2 %s\n", zone, dnsmsg.KeyTag(k), k[3], hex.EncodeToString(digest))
+	for zone, k := range map[string]*dnssec.Signer{"good.test": key, "expired.test": key, "forged.test": key, "badds.test": rogue} {
+		tld += zone + " DS " + dsText(zone, k.Key) + "\n"
 	}
 
 	plain := func(name string, serial int, addr2 string) Zone {
-		return Zone{name, fmt.Sprintf(`
+		return Zone{Name: name, Records: fmt.Sprintf(`
 			@ SOA ns1.%[1]s hostmaster.%[1]s %[2]d 7200 3600 1209600 3600
 			@ NS ns1.%[1]s
 			@ NS ns2.%[1]s
@@ -78,25 +83,22 @@ func Lab() map[string]*Authority {
 			www.%[1]s A 192.0.2.80
 			`, name, serial, ns1, addr2)}
 	}
-	signed := func(name string, expires time.Time) Zone {
+	signed := func(name string, signer *dnssec.Signer) Zone {
 		z := plain(name, 2026010101, ns2)
-		z.Records += "@ DNSKEY 257 3 8 " + base64.StdEncoding.EncodeToString(key[4:]) + "\n"
-		for _, t := range []uint16{dnsmsg.TypeSOA, dnsmsg.TypeDNSKEY} {
-			z.Records += `@ RRSIG \# ` + labSignature(name, t, now.Add(-10*24*time.Hour), expires) + "\n"
-		}
+		z.Signer = signer
 		return z
 	}
-	outside := Zone{"outside.test", `
+	outside := Zone{Name: "outside.test", Records: `
 		@ SOA ns1.plain.test hostmaster.plain.test 1 7200 3600 1209600 3600
 		@ NS ns1.plain.test
 		@ NS ns2.plain.test
 		www.outside.test A 192.0.2.80`}
-	alias := Zone{"alias.test", `
+	alias := Zone{Name: "alias.test", Records: `
 		@ SOA ns1.alias.test hostmaster.alias.test 1 7200 3600 1209600 3600
 		@ NS ns1.alias.test
 		@ NS www.plain.test
 		ns1.alias.test A ` + ns1}
-	single := Zone{"single.test", `
+	single := Zone{Name: "single.test", Records: `
 		@ SOA ns1.single.test hostmaster.single.test 1 7200 7200 3600 604800
 		@ NS ns1.single.test
 		ns1.single.test A ` + ns1 + `
@@ -110,14 +112,16 @@ func Lab() map[string]*Authority {
 	plainWWW.Records = strings.Replace(plainWWW.Records, "www.plain.test A 192.0.2.80",
 		"www.plain.test CNAME web.plain.test\nweb.plain.test A "+ns2, 1)
 
-	good, badds := signed("good.test", now.Add(30*24*time.Hour)), signed("badds.test", now.Add(30*24*time.Hour))
-	expired := signed("expired.test", now.Add(-24*time.Hour))
+	good, badds := signed("good.test", key), signed("badds.test", key)
+	good.Records += "*.wild.good.test TXT from the wildcard\nalias.good.test CNAME www.plain.test\n"
+	expired, forged := signed("expired.test", expiredKey), signed("forged.test", key)
 	servers := map[string][]Zone{
-		LabRoot:     {{".", "@ SOA a.root hostmaster.root 1 7200 3600 1209600 3600\n@ NS a.root\na.root A " + LabRoot + "\ntest NS ns.test\nns.test A 127.0.0.2"}},
-		"127.0.0.2": {{"test", tld}},
+		LabRoot: {{Name: ".", Signer: valid("root"), Records: "@ SOA a.root hostmaster.root 1 7200 3600 1209600 3600\n@ NS a.root\na.root A " + LabRoot +
+			"\ntest NS ns.test\nns.test A 127.0.0.2\ntest DS " + dsText("test", valid("test").Key)}},
+		"127.0.0.2": {{Name: "test", Records: tld, Signer: valid("test")}},
 		ns1: {good, plainWWW, plain("lame.test", 1, ns2), plain("dead.test", 1, absent), plain("stale.test", 2026010101, ns2),
-			badds, expired, plain("open.test", 1, ns3), mismatch, single, outside, alias},
-		ns2: {good, plainWWW, stale, badds, expired, mismatch, outside, alias},
+			badds, expired, forged, plain("open.test", 1, ns3), mismatch, single, outside, alias},
+		ns2: {good, plainWWW, stale, badds, expired, forged, mismatch, outside, alias},
 		ns3: {plain("open.test", 1, ns3), mismatch},
 	}
 	out := map[string]*Authority{}
@@ -129,7 +133,25 @@ func Lab() map[string]*Authority {
 		out[addr] = a
 	}
 	out[ns3].RA = true
+	for _, addr := range []string{ns1, ns2} {
+		www := out[addr].zones["forged.test"]["www.forged.test"]
+		for i := range www {
+			if www[i].Type == dnsmsg.TypeA {
+				www[i].Data = []byte{192, 0, 2, 66}
+			}
+		}
+	}
 	return out
+}
+
+// LabAnchor is the DS record of the lab's root key, which is always the same.
+func LabAnchor() string {
+	return ". DS " + dsText(".", dnssec.NewSigner("root", time.Time{}, time.Time{}).Key)
+}
+
+func dsText(zone string, k dnssec.Key) string {
+	digest, _ := dnsmsg.DSDigest(zone, k.Raw, 2)
+	return fmt.Sprintf("%d %d 2 %X", k.Tag, k.Algorithm, digest)
 }
 
 // LabExchange answers queries from the lab in memory, for tests on systems
@@ -183,25 +205,4 @@ func StartLab(port int) ([]*Server, error) {
 		out = append(out, s)
 	}
 	return out, nil
-}
-
-// labKey is DNSKEY RDATA with filler instead of a real public key.
-func labKey(fill byte) []byte {
-	key := []byte{1, 1, 3, 8}
-	for i := 0; i < 64; i++ {
-		key = append(key, fill)
-	}
-	return key
-}
-
-// labSignature is RRSIG RDATA with real dates and a filler signature.
-func labSignature(zone string, covered uint16, from, to time.Time) string {
-	b := binary.BigEndian.AppendUint16(nil, covered)
-	b = append(b, 8, byte(strings.Count(zone, ".")+1))
-	b = binary.BigEndian.AppendUint32(b, 300)
-	b = binary.BigEndian.AppendUint32(b, uint32(to.Unix()))
-	b = binary.BigEndian.AppendUint32(b, uint32(from.Unix()))
-	b = binary.BigEndian.AppendUint16(b, dnsmsg.KeyTag(labKey(1)))
-	b = append(b, nameData(zone)...)
-	return hex.EncodeToString(append(b, make([]byte, 64)...))
 }

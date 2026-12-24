@@ -13,6 +13,8 @@ import (
 
 	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/compare"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/query"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/ui"
 	"dnstoolkit/internal/version"
@@ -28,6 +30,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 type result struct {
 	answer.Question
 	Server      string        `json:"server"`
+	Subnet      string        `json:"subnet,omitempty"`
 	Equal       bool          `json:"equal"`
 	Differences []string      `json:"differences,omitempty"`
 	Expected    answer.Answer `json:"expected"`
@@ -44,6 +47,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		serverList = fs.String("servers", "", "comma-separated servers; the first one is the reference")
 		types      = fs.String("types", defaultTypes, "record types for names given without one")
 		file       = fs.String("file", "", `file with one name per line, optionally followed by types ("-" = stdin)`)
+		subnets    = fs.String("subnets", "", "comma-separated client subnets: compare what one server answers to each (EDNS Client Subnet); the first one is the reference")
 		save       = fs.String("save", "", "save the answers of a single server to this file instead of comparing")
 		baseline   = fs.String("baseline", "", "compare with the answers saved in this file")
 		noRecurse  = fs.Bool("norecurse", false, "ask without recursion (RD=0), for authoritative servers")
@@ -63,6 +67,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 Usage:
   %[1]s [flags] -servers <reference>,<server>[,...] <name> [name...]
+  %[1]s [flags] -servers <server> -subnets <subnet>,<subnet>[,...] <name> [name...]
   %[1]s [flags] -servers <server> -save <file> <name> [name...]
   %[1]s [flags] -servers <server> -baseline <file>
 
@@ -71,6 +76,7 @@ Usage:
 Examples:
   %[1]s -servers 1.1.1.1,8.8.8.8 example.com
   %[1]s -norecurse -servers ns-old.example.com,ns-new.example.com -file names.txt
+  %[1]s -servers ns1.example.com -norecurse -subnets 192.0.2.0/24,2001:db8::/48 www.example.com
   %[1]s -servers 192.0.2.53 -save before.json example.com www.example.com
   %[1]s -servers 192.0.2.53 -baseline before.json
 
@@ -104,6 +110,26 @@ Flags:
 		}
 		srv.Recursive = !*noRecurse
 		servers = append(servers, srv)
+	}
+	var prefixes []string
+	if *subnets != "" {
+		if len(servers) != 1 || *save != "" || *baseline != "" {
+			return fail("-subnets needs exactly one server in -servers, and no snapshot")
+		}
+		one := servers[0]
+		servers = nil
+		for _, s := range strings.Split(*subnets, ",") {
+			p, err := query.ParseSubnet(strings.TrimSpace(s))
+			if err != nil {
+				return fail("%v", err)
+			}
+			one.Options = []dnsmsg.EDNSOption{query.SubnetOption(p)}
+			servers = append(servers, one)
+			prefixes = append(prefixes, p.Masked().String())
+		}
+		if len(servers) < 2 {
+			return fail("need two subnets or more in -subnets")
+		}
 	}
 	single := *save != "" || *baseline != ""
 	switch {
@@ -166,6 +192,9 @@ Flags:
 	}
 
 	reference := servers[0].String()
+	if len(prefixes) > 0 {
+		reference += " for " + prefixes[0]
+	}
 	expected := answers[0]
 	others, got := servers[1:], answers[1:]
 	if snap != nil {
@@ -181,12 +210,31 @@ Flags:
 	for q, question := range questions {
 		for s, srv := range others {
 			r := result{Question: question, Server: srv.String(), Expected: expected[q], Got: got[s][q]}
+			if len(prefixes) > 0 {
+				r.Subnet = prefixes[s+1]
+			}
 			r.Differences = compare.Diff(r.Expected, r.Got, opt)
 			r.Equal = len(r.Differences) == 0
 			if !r.Equal {
 				different++
 			}
 			results = append(results, r)
+		}
+	}
+
+	// Without a scope in the answer, the server did not look at the subnet and
+	// equal answers mean nothing.
+	ignored, forAll := 0, 0
+	if len(prefixes) > 0 {
+		for _, byQuestion := range answers {
+			for _, a := range byQuestion {
+				if a.Error == "" && a.Scope == nil {
+					ignored++
+				}
+				if a.Scope != nil && *a.Scope == 0 {
+					forAll++
+				}
+			}
 		}
 	}
 
@@ -198,12 +246,22 @@ Flags:
 			Reference  string   `json:"reference"`
 			Compared   int      `json:"compared"`
 			Different  int      `json:"different"`
+			NoSubnet   int      `json:"answers_ignoring_subnet,omitempty"`
+			ForAll     int      `json:"answers_for_every_subnet,omitempty"`
 			CheckTTL   bool     `json:"check_ttl"`
 			CheckFlags bool     `json:"check_flags"`
 			Results    []result `json:"results"`
-		}{version.Version, reference, len(results), different, opt.TTL, opt.Flags, results})
+		}{version.Version, reference, len(results), different, ignored, forAll, opt.TTL, opt.Flags, results})
 	} else {
 		printText(ui.New(stdout, *color, *noColor), stdout, reference, results, different, *all)
+		if forAll > 0 {
+			fmt.Fprintln(stdout, ui.New(stdout, *color, *noColor).Mark(report.StatusInfo, fmt.Sprintf(
+				"%d answer(s) with scope /0: the server says that they are the same for every subnet", forAll)))
+		}
+		if ignored > 0 {
+			fmt.Fprintln(stdout, ui.New(stdout, *color, *noColor).Mark(report.StatusWarn, fmt.Sprintf(
+				"%d answer(s) without the client subnet option: the server does not use it for these names (RFC 7871)", ignored)))
+		}
 	}
 	if different > 0 {
 		return 1
@@ -214,6 +272,12 @@ Flags:
 func printText(p *ui.Printer, w io.Writer, reference string, results []result, different int, all bool) {
 	fmt.Fprintf(w, "Reference: %s\n", reference)
 	for _, r := range results {
+		if r.Subnet != "" {
+			r.Server = r.Subnet
+			if r.Got.Scope != nil {
+				r.Server += fmt.Sprintf(", answer good for a /%d", *r.Got.Scope)
+			}
+		}
 		if r.Equal {
 			if all {
 				fmt.Fprintf(w, "%s  %s\n", p.Mark(report.StatusPass, r.Question.String()), p.Dim(r.Server))

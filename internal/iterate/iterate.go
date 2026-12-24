@@ -259,10 +259,10 @@ func (w *Walker) AskReferral(s Server, parent, name string) (*Referral, *dnsmsg.
 		if !m.AA() {
 			return nil, m, errors.New("answer is not authoritative (AA=0)")
 		}
-		return &Referral{NS: ns, Glue: glue(m, parent, ns), Authoritative: true}, m, nil
+		return &Referral{NS: ns, Glue: Glue(m, parent, ns), Authoritative: true}, m, nil
 	}
 	if ns := Hosts(m, m.Authorities, name); len(ns) > 0 && len(m.Answers) == 0 {
-		return &Referral{NS: ns, Glue: glue(m, parent, ns)}, m, nil
+		return &Referral{NS: ns, Glue: Glue(m, parent, ns)}, m, nil
 	}
 	if !m.AA() {
 		return nil, m, fmt.Errorf("server is not authoritative for %s (AA=0)", parent)
@@ -288,9 +288,9 @@ func Hosts(m *dnsmsg.Message, section []dnsmsg.RR, owner string) []string {
 	return out
 }
 
-// glue collects the addresses sent along with a referral, ignoring those the
+// Glue collects the addresses sent along with a referral, ignoring those the
 // parent has no authority to give.
-func glue(m *dnsmsg.Message, parent string, ns []string) map[string][]netip.Addr {
+func Glue(m *dnsmsg.Message, parent string, ns []string) map[string][]netip.Addr {
 	wanted := map[string]bool{}
 	for _, h := range ns {
 		wanted[h] = dnsmsg.SubdomainOf(h, parent)

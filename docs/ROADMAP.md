@@ -35,9 +35,17 @@ Regras:
 | `dns-mock` | Servidor DNS de laboratório | projeto original | pronto |
 | `dns-monitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
 | `dns-delegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | pronto |
-| `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | pronto, sem leitura de PCAP |
+| `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | pronto |
 | `dns-propagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
 | `dns-bench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | pronto |
+| `dns-query` | Consulta com controle total | [equivalências](EQUIVALENCIAS.md) | pronto |
+| `dns-trace` | Caminho da raiz à resposta | [equivalências](EQUIVALENCIAS.md) | pronto |
+| `dns-validate` | Validação DNSSEC e DANE | [equivalências](EQUIVALENCIAS.md) | pronto |
+| `dns-keys` | Chaves, DS, CDS e âncoras | [equivalências](EQUIVALENCIAS.md) | pronto |
+| `dns-zonecheck` | Verificação de zona inteira | [equivalências](EQUIVALENCIAS.md) | pronto |
+| `dns-update` | Atualizações dinâmicas | [equivalências](EQUIVALENCIAS.md) | pronto |
+| `dns-capture` | Análise de tráfego capturado | [equivalências](EQUIVALENCIAS.md) | pronto |
+| `dns-mdns` | DNS multicast e descoberta de serviços | [equivalências](EQUIVALENCIAS.md) | pronto |
 
 "Pronto" quer dizer implementado e
 testado; a homologação é feita pelo responsável do projeto.
@@ -78,4 +86,7 @@ O que já está definido:
 5. Homologação de todas as ferramentas no Linux (Docker) e no Mac (terminal).
    **Concluída:** versão 1.3.1 aprovada pelo responsável do projeto em 24/12/2026, com o
    resultado em [HOMOLOGACAO.md](HOMOLOGACAO.md).
-6. Desktop e mobile, só quando o responsável do projeto pedir.
+6. Comandos próprios para os testes das ferramentas do guia do Alpine, em
+   [EQUIVALENCIAS.md](EQUIVALENCIAS.md). **Implementada na 1.5.0**; falta a homologação
+   pelo responsável do projeto.
+7. Desktop e mobile, só quando o responsável do projeto pedir.

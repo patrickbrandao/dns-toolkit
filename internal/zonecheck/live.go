@@ -1,0 +1,259 @@
+package zonecheck
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/dnssec"
+	"dnstoolkit/internal/iterate"
+	"dnstoolkit/internal/pool"
+	"dnstoolkit/internal/report"
+)
+
+// Live compares the zone with what the DNS has.
+type Live struct {
+	Walker *iterate.Walker
+}
+
+// Limits of what is asked, so that a large zone does not become a flood.
+const (
+	maxLiveSets     = 1000
+	maxLiveNames    = 200
+	liveConcurrency = 8
+)
+
+func (c *run) live() {
+	w := c.cfg.Live.Walker
+	cut := &iterate.Cut{Zone: "."}
+	var err error
+	if c.zone != "." {
+		cut, err = w.Find(c.zone)
+	}
+	if err != nil {
+		c.add(chkParent, "", report.StatusFail, "%v", err)
+		return
+	}
+	c.liveParent(w, cut)
+	servers, err := w.Servers(cut, 0)
+	if err != nil {
+		c.add(chkSerial, "", report.StatusFail, "%v", err)
+	} else {
+		c.liveServers(w, servers)
+	}
+	c.liveChildren(w)
+	c.liveTargets(w)
+}
+
+func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
+	if c.zone == "." {
+		return
+	}
+	var bad issues
+	var ns []string
+	for _, d := range c.get(c.zone, dnsmsg.TypeNS) {
+		ns = append(ns, targetOf(dnsmsg.TypeNS, d))
+	}
+	sort.Strings(ns)
+	if got := strings.Join(cut.NS, ", "); got != strings.Join(ns, ", ") {
+		bad.add("the parent lists %s, the zone %s", got, strings.Join(ns, ", "))
+	}
+	ds, err := lookupDS(w, cut)
+	keys := c.get(c.zone, dnsmsg.TypeDNSKEY)
+	match := false
+	for _, d := range ds {
+		for _, k := range keys {
+			ok, _ := dnsmsg.DSMatches(c.zone, d, k)
+			match = match || ok
+		}
+	}
+	switch {
+	case err != nil:
+		bad.add("no DS answer: %v", err)
+	case len(ds) > 0 && !match:
+		bad.add("the parent has a DS that matches no key of the zone")
+	case len(ds) == 0 && len(keys) > 0:
+		bad.add("the zone is signed but the parent has no DS")
+	}
+	c.settle(chkParent, report.StatusWarn, bad, fmt.Sprintf("%d NS, %d DS", len(ns), len(ds)))
+}
+
+func lookupDS(w *iterate.Walker, cut *iterate.Cut) ([][]byte, error) {
+	servers, err := w.Servers(cut.Parent, 4)
+	if err != nil {
+		return nil, err
+	}
+	return lookup(w, servers, cut.Zone, dnsmsg.TypeDS)
+}
+
+func lookup(w *iterate.Walker, servers []iterate.Server, name string, typ uint16) ([][]byte, error) {
+	m, err := w.Ask(servers, client.QuerySpec{Name: name, Type: typ, EDNS: true, DO: true})
+	if err != nil {
+		return nil, err
+	}
+	sets, err := dnssec.Sets(m, m.Answers)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sets {
+		if s.Name == dnsmsg.LowerName(name) && s.Type == typ {
+			return s.Data, nil
+		}
+	}
+	return nil, nil
+}
+
+func (c *run) liveServers(w *iterate.Walker, servers []iterate.Server) {
+	var bad issues
+	var current []iterate.Server
+	for _, s := range servers {
+		data, err := lookup(w, []iterate.Server{s}, c.zone, dnsmsg.TypeSOA)
+		if err != nil || len(data) != 1 {
+			bad.add("%s: no SOA: %v", s, err)
+			continue
+		}
+		soa, err := parseSOA(data[0])
+		if err != nil || c.soa == nil {
+			continue
+		}
+		if soa.Serial != c.soa.Serial {
+			bad.add("%s has serial %d", s, soa.Serial)
+		} else {
+			current = append(current, s)
+		}
+	}
+	c.settle(chkSerial, report.StatusWarn, bad, fmt.Sprintf("%d servers", len(servers)))
+	if len(current) == 0 {
+		c.add(chkSame, "", report.StatusSkip, "no server has this version of the zone")
+		return
+	}
+	var todo []*dnssec.RRset
+	for _, s := range c.sets {
+		if len(s.Data) > 0 && !c.hidden(s.Name) && s.Type != dnsmsg.TypeNSEC3 && (!c.cuts[s.Name] || s.Type == dnsmsg.TypeDS) {
+			todo = append(todo, s)
+		}
+	}
+	total := len(todo)
+	if total > maxLiveSets {
+		todo = todo[:maxLiveSets]
+	}
+	faults := make([]string, len(todo))
+	pool.Run(len(todo), liveConcurrency, func(i int) {
+		s := todo[i]
+		data, err := lookup(w, current[i%len(current):i%len(current)+1], s.Name, s.Type)
+		switch {
+		case err != nil:
+			faults[i] = fmt.Sprintf("%s: %v", s, err)
+		case contents(s.Type, data) != contents(s.Type, s.Data):
+			faults[i] = fmt.Sprintf("%s is different at %s", s, current[i%len(current)])
+		}
+	})
+	var diff issues
+	for _, f := range faults {
+		if f != "" {
+			diff.add("%s", f)
+		}
+	}
+	detail := fmt.Sprintf("%d sets", len(todo))
+	if total > len(todo) {
+		detail += fmt.Sprintf(" of %d", total)
+	}
+	c.settle(chkSame, report.StatusFail, diff, detail)
+}
+
+func contents(typ uint16, data [][]byte) string {
+	out := make([]string, len(data))
+	for i, d := range data {
+		b, err := dnsmsg.CanonicalRDATA(typ, d)
+		if err != nil {
+			b = d
+		}
+		out[i] = string(b)
+	}
+	sort.Strings(out)
+	return strings.Join(out, "\x00|")
+}
+
+func (c *run) liveChildren(w *iterate.Walker) {
+	var bad issues
+	asked, total := 0, 0
+	for _, n := range c.names {
+		if !c.cuts[n] || c.hidden(n) {
+			continue
+		}
+		if total++; asked == maxLiveNames {
+			continue
+		}
+		asked++
+		cut := &iterate.Cut{Zone: n}
+		for _, d := range c.get(n, dnsmsg.TypeNS) {
+			cut.NS = append(cut.NS, targetOf(dnsmsg.TypeNS, d))
+		}
+		servers, err := w.Servers(cut, 4)
+		if err != nil {
+			bad.add("%s: %v", n, err)
+			continue
+		}
+		if _, err := lookup(w, servers, n, dnsmsg.TypeSOA); err != nil {
+			bad.add("%s: %v", n, err)
+			continue
+		}
+		ds := c.get(n, dnsmsg.TypeDS)
+		if len(ds) == 0 {
+			continue
+		}
+		keys, err := lookup(w, servers, n, dnsmsg.TypeDNSKEY)
+		match := false
+		for _, d := range ds {
+			for _, k := range keys {
+				ok, _ := dnsmsg.DSMatches(n, d, k)
+				match = match || ok
+			}
+		}
+		if err != nil {
+			bad.add("%s: no DNSKEY: %v", n, err)
+		} else if !match {
+			bad.add("%s: the DS matches no key", n)
+		}
+	}
+	if total > 0 {
+		c.settle(chkChildren, report.StatusFail, bad, fmt.Sprintf("%d of %d", asked, total))
+	}
+}
+
+func (c *run) liveTargets(w *iterate.Walker) {
+	var bad issues
+	seen := map[string]bool{}
+	asked := 0
+	for _, n := range c.names {
+		if c.hidden(n) {
+			continue
+		}
+		for _, typ := range []uint16{dnsmsg.TypeNS, dnsmsg.TypeMX, dnsmsg.TypeSRV, dnsmsg.TypeCNAME} {
+			for _, d := range c.get(n, typ) {
+				t := targetOf(typ, d)
+				if t == "." || dnsmsg.SubdomainOf(t, c.zone) || seen[t] || asked == maxLiveNames {
+					continue
+				}
+				seen[t] = true
+				asked++
+				h, err := w.Addresses(t)
+				var none *iterate.NotDelegatedError
+				switch {
+				case err != nil && !errors.As(err, &none):
+					bad.add("%s %s: %v", n, dnsmsg.TypeName(typ), err)
+				case len(h.Addrs) == 0 && typ != dnsmsg.TypeCNAME:
+					bad.add("%s %s: %s has no address", n, dnsmsg.TypeName(typ), t)
+				case h.CNAME != "" && typ != dnsmsg.TypeCNAME:
+					bad.add("%s %s: %s is an alias", n, dnsmsg.TypeName(typ), t)
+				}
+			}
+		}
+	}
+	if asked > 0 {
+		c.settle(chkOutsiders, report.StatusWarn, bad, fmt.Sprintf("%d names", asked))
+	}
+}

@@ -1,0 +1,109 @@
+package update
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/tsig"
+)
+
+func start(t *testing.T, accept bool, key *tsig.Key) answer.Server {
+	t.Helper()
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: "u.test", Records: "@ SOA ns.u.test h.u.test 1 2 1 9 1\n@ NS ns.u.test\nwww.u.test A 192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Update = accept
+	s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: a.Handle, TSIG: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	srv, err := answer.ParseServer(s.UDPAddr, 2*time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv
+}
+
+func statuses(r *report.Report) string {
+	var out []string
+	for _, x := range r.Results {
+		out = append(out, strings.TrimPrefix(x.ID, "update.")+"="+string(x.Status))
+	}
+	return strings.Join(out, " ")
+}
+
+func TestServerTest(t *testing.T) {
+	key, _ := tsig.ParseKey("k.test:c2VjcmV0")
+	other, _ := tsig.ParseKey("k.test:b3RoZXI=")
+	for _, tc := range []struct {
+		name            string
+		accept          bool
+		server, client  *tsig.Key
+		write           bool
+		want            string
+		requiredFailure bool
+	}{
+		{"open", true, nil, nil, true, "accepted=PASS add=PASS visible=PASS prerequisite=PASS delete=PASS gone=PASS", false},
+		{"probe only", true, nil, nil, false, "accepted=PASS", false},
+		{"refused", false, nil, nil, true, "accepted=FAIL", true},
+		{"signed", true, key, key, true, "unsigned=PASS accepted=PASS add=PASS visible=PASS prerequisite=PASS delete=PASS gone=PASS", false},
+		{"wrong key", true, key, other, true, "unsigned=PASS accepted=FAIL", true},
+	} {
+		r := Test(start(t, tc.accept, tc.server), "u.test", tc.client, tc.write)
+		if got := statuses(r); got != tc.want || (r.ExitCode(false) != 0) != tc.requiredFailure {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestScript(t *testing.T) {
+	srv := start(t, true, nil)
+	msgs, err := Script("u.test", strings.Split(`; comment
+ttl 60
+prereq yxrrset www.u.test A 192.0.2.1
+prereq nxdomain new.u.test.
+update add new.u.test A 192.0.2.7
+update add new.u.test. 5 IN TXT "two words"
+send
+update delete new.u.test 0 IN TXT "two words"
+del www.u.test A`, "\n"), 300)
+	if err != nil || len(msgs) != 2 || msgs[0].Changes[0].TTL != 60 || msgs[0].Changes[1].TTL != 5 {
+		t.Fatalf("%+v, %v", msgs, err)
+	}
+	for i, want := range []string{"NOERROR", "NOERROR"} {
+		if rc, _, err := Send(srv, msgs[i], nil); rc != want || err != nil {
+			t.Errorf("message %d: %s, %v", i, rc, err)
+		}
+	}
+	// The first message again: its prerequisites no longer hold.
+	if rc, _, err := Send(srv, msgs[0], nil); rc != "NXRRSET" || err != nil {
+		t.Errorf("repeated: %s, %v", rc, err)
+	}
+	for q, want := range map[string]int{"new.u.test A": 1, "new.u.test TXT": 0, "www.u.test A": 0} {
+		f := strings.Fields(q)
+		if a := srv.Ask(answer.Question{Name: f[0], Type: f[1]}); a.Error != "" || len(a.Records) != want {
+			t.Errorf("%s: %+v", q, a)
+		}
+	}
+	for _, bad := range []string{"add www A 192.0.2.1", "add x.other.test A 192.0.2.1", "zone x", "nope", "add x.u.test A 1", "prereq nxrrset www.u.test A 192.0.2.1", "delete"} {
+		if _, err := Script("u.test", []string{bad}, 1); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+func TestCheckIDsAreUnique(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range checks {
+		if seen[c.id] || c.rfc == "" || !strings.HasPrefix(c.id, "update.") {
+			t.Errorf("bad check %+v", c)
+		}
+		seen[c.id] = true
+	}
+}

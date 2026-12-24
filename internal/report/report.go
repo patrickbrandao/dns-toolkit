@@ -85,6 +85,15 @@ type Report struct {
 // Add appends a result.
 func (r *Report) Add(res Result) { r.Results = append(r.Results, res) }
 
+// Arrange puts the results of each group together, in the order given.
+func (r *Report) Arrange(groups ...string) {
+	at := map[string]int{}
+	for i, g := range groups {
+		at[g] = i
+	}
+	sort.SliceStable(r.Results, func(i, j int) bool { return at[r.Results[i].Group] < at[r.Results[j].Group] })
+}
+
 // AddLatency records one sample for transport.
 func (r *Report) AddLatency(transport string, d time.Duration) {
 	for i := range r.Latencies {

@@ -40,7 +40,10 @@ type Answer struct {
 	Flags     []string `json:"flags,omitempty"` // of AA, RA and AD, those that are set
 	Records   []Record `json:"records,omitempty"`
 	LatencyMS float64  `json:"latency_ms,omitempty"`
-	Error     string   `json:"error,omitempty"`
+	// Scope is the prefix length for which the server says that the answer is
+	// good, when it was asked with a client subnet and took it into account.
+	Scope *int   `json:"subnet_scope,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // Values returns the data of the records of the given type, sorted. CNAME
@@ -71,6 +74,7 @@ type Server struct {
 	Client    client.Client
 	Transport string // udp, tcp, dot or doh
 	Recursive bool   // set RD
+	Options   []dnsmsg.EDNSOption
 }
 
 // ParseServer understands "host[:port]", optionally after a transport as in
@@ -130,7 +134,7 @@ func (s Server) Ask(q Question) Answer {
 	if !ok {
 		return Answer{Error: "unknown record type " + q.Type}
 	}
-	spec := client.QuerySpec{Name: q.Name, Type: typ, RD: s.Recursive, EDNS: true}
+	spec := client.QuerySpec{Name: q.Name, Type: typ, RD: s.Recursive, EDNS: true, Options: s.Options}
 	c := s.Client
 	m, lat, err := c.Exchange(s.Transport, spec)
 	if s.Transport == "udp" && client.IsTimeout(err) {
@@ -144,6 +148,9 @@ func (s Server) Ask(q Question) Answer {
 	}
 	a := FromMessage(m)
 	a.LatencyMS = report.Millis(lat)
+	if scope, ok := m.SubnetScope(); ok {
+		a.Scope = &scope
+	}
 	return a
 }
 

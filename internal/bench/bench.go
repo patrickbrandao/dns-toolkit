@@ -5,8 +5,10 @@ package bench
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"math/bits"
 	"net/netip"
 	"sync"
@@ -15,7 +17,10 @@ import (
 	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/query"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/tsig"
+	"dnstoolkit/internal/update"
 )
 
 // Hard limits, so that a typing mistake cannot turn into a flood.
@@ -32,6 +37,13 @@ type Config struct {
 	QPS       int
 	Duration  time.Duration
 	InFlight  int // queries waiting for an answer at the same time
+
+	NoEDNS bool
+	DO     bool
+	Key    *tsig.Key // sign everything
+	// UpdateZone sends dynamic updates of this zone instead of queries. They
+	// write TXT records below a name of their own, which are removed at the end.
+	UpdateZone string
 }
 
 // Validate checks the limits.
@@ -43,7 +55,7 @@ func (c Config) Validate() error {
 		return fmt.Errorf("the duration must be positive and at most %s", MaxDuration)
 	case c.InFlight < 1 || c.InFlight > MaxInFlight:
 		return fmt.Errorf("the queries in flight must be between 1 and %d", MaxInFlight)
-	case len(c.Questions) == 0:
+	case c.UpdateZone == "" && len(c.Questions) == 0:
 		return errors.New("no names to ask about")
 	}
 	return nil
@@ -68,6 +80,7 @@ type Result struct {
 	Rcodes      map[string]int `json:"rcodes"`
 	Latency     Latency        `json:"latency_ms"`
 	LastError   string         `json:"last_error,omitempty"`
+	Leftover    string         `json:"leftover,omitempty"` // test records that could not be removed
 }
 
 // Latency summarizes the valid answers, in milliseconds. Percentiles are
@@ -79,6 +92,8 @@ type Latency struct {
 	P95 float64 `json:"p95"`
 	P99 float64 `json:"p99"`
 	Max float64 `json:"max"`
+
+	StdDev float64 `json:"stddev"`
 }
 
 // IsLocal reports whether addr belongs to a private network or to this host.
@@ -94,13 +109,9 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	if err := cfg.Validate(); err != nil {
 		return Result{}, err
 	}
-	specs := make([]client.QuerySpec, len(cfg.Questions))
-	for i, q := range cfg.Questions {
-		typ, ok := dnsmsg.TypeByName(q.Type)
-		if !ok {
-			return Result{}, fmt.Errorf("unknown record type %q", q.Type)
-		}
-		specs[i] = client.QuerySpec{Name: q.Name, Type: typ, RD: cfg.Server.Recursive, EDNS: true}
+	next, cleanup, err := messages(cfg)
+	if err != nil {
+		return Result{}, err
 	}
 	send, stop := sender(cfg)
 	defer stop()
@@ -136,23 +147,181 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 			continue
 		}
 		r.res.Sent++
-		spec := specs[i%len(specs)]
 		wg.Add(1)
-		go func() {
+		go func(i int) {
 			defer func() { <-slots; wg.Done() }()
-			m, lat, err := send(spec)
-			r.add(spec, m, lat, err)
-		}()
+			msg, err := next(i)
+			if err != nil {
+				r.add(message{}, nil, 0, err)
+				return
+			}
+			resp, lat, err := send(msg.raw)
+			r.add(msg, resp, lat, err)
+		}(i)
 	}
 	// The last query also takes its share of the time.
 	elapsed := time.Since(start) + gap
 	wg.Wait()
-	return r.finish(elapsed), nil
+	res := r.finish(elapsed)
+	if cleanup != nil {
+		res.Leftover = cleanup()
+	}
+	return res, nil
 }
 
-type sendFunc func(client.QuerySpec) (*dnsmsg.Message, time.Duration, error)
+// message is what is sent, and what is needed to judge the answer.
+type message struct {
+	raw, mac []byte
+	question dnsmsg.Question
+	key      *tsig.Key
+}
 
-// sender returns how to send one query over the server's transport. TCP, DoT
+// updateNames is how many names the updates write to, in turn.
+const updateNames = 32
+
+// messages returns a function that builds the i-th message.
+func messages(cfg Config) (next func(i int) (message, error), cleanup func() (leftover string), err error) {
+	if cfg.UpdateZone != "" {
+		base := fmt.Sprintf("_dns-bench-%04x%04x.%s", query.NewID(), query.NewID(), cfg.UpdateZone)
+		next = func(i int) (message, error) {
+			name := fmt.Sprintf("u%d.%s", i%updateNames, base)
+			m := update.Message{Zone: cfg.UpdateZone}
+			if err := m.Delete(name + " TXT"); err != nil {
+				return message{}, err
+			}
+			if err := m.Add(fmt.Sprintf("%s TXT %d", name, i), 1); err != nil {
+				return message{}, err
+			}
+			raw, mac, err := m.Pack(cfg.Key)
+			return message{raw, mac, dnsmsg.Question{Name: cfg.UpdateZone, Type: dnsmsg.TypeSOA}, cfg.Key}, err
+		}
+		if _, err := next(0); err != nil {
+			return nil, nil, err
+		}
+		return next, func() string {
+			for first := 0; first < updateNames; first += 8 {
+				m := update.Message{Zone: cfg.UpdateZone}
+				for i := first; i < first+8; i++ {
+					_ = m.Delete(fmt.Sprintf("u%d.%s", i, base))
+				}
+				// Removing again what is gone does no harm, so a lost answer
+				// is asked for once more.
+				rcode, _, err := update.Send(cfg.Server, &m, cfg.Key)
+				if client.IsTimeout(err) {
+					rcode, _, err = update.Send(cfg.Server, &m, cfg.Key)
+				}
+				if err != nil {
+					return fmt.Sprintf("names below %s: %s", base, client.DescribeErr(err))
+				}
+				if rcode != "NOERROR" {
+					return fmt.Sprintf("names below %s: the removal was answered with %s", base, rcode)
+				}
+			}
+			return ""
+		}, nil
+	}
+	types := make([]uint16, len(cfg.Questions))
+	for i, q := range cfg.Questions {
+		var ok bool
+		if types[i], ok = dnsmsg.TypeByName(q.Type); !ok {
+			return nil, nil, fmt.Errorf("unknown record type %q", q.Type)
+		}
+	}
+	return func(i int) (message, error) {
+		i %= len(types)
+		q := query.Query{Name: cfg.Questions[i].Name, Type: types[i], NoEDNS: cfg.NoEDNS, OPT: dnsmsg.OPTInfo{DO: cfg.DO}, Key: cfg.Key}
+		if cfg.Server.Recursive {
+			q.Flags = dnsmsg.FlagRD
+		}
+		raw, mac, err := q.Build()
+		if err == nil && cfg.Server.Transport == "doh" && cfg.Key == nil {
+			raw[0], raw[1] = 0, 0 // lets HTTP caches work (RFC 8484 section 4.1)
+		}
+		return message{raw, mac, dnsmsg.Question{Name: q.Name, Type: q.Type}, cfg.Key}, err
+	}, nil, nil
+}
+
+var errInvalid = errors.New("invalid response")
+
+// read unpacks an answer and checks that it is one to msg.
+func (msg message) read(resp []byte) (*dnsmsg.Message, error) {
+	m, err := dnsmsg.Unpack(resp)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", client.ErrMalformed, err)
+	}
+	if id := binary.BigEndian.Uint16(msg.raw); m.ID != id {
+		return nil, fmt.Errorf("%w: response ID %d does not match query ID %d", errInvalid, m.ID, id)
+	}
+	// Refused updates usually come back without the question.
+	if m.Opcode() != dnsmsg.OpcodeUpdate || !m.QR() {
+		if issues := m.ResponseIssues(msg.question.Name, msg.question.Type); len(issues) > 0 {
+			return nil, fmt.Errorf("%w: %s", errInvalid, issues[0])
+		}
+	}
+	if msg.key != nil {
+		if err := tsig.NewVerifier(msg.key, msg.mac).Check(m, time.Now()); err != nil && !(errors.Is(err, tsig.ErrUnsigned) && m.ExtRcode() != 0) {
+			return nil, fmt.Errorf("%w: %w", errInvalid, err)
+		}
+	}
+	return m, nil
+}
+
+// Ramp raises the rate in equal steps up to cfg.QPS, sharing cfg.Duration
+// between them, and stops after the first step that the server does not hold:
+// one that loses more than maxLoss percent, or that could not be sent whole.
+func Ramp(ctx context.Context, cfg Config, steps int, maxLoss float64, progress func(Result)) (RampResult, error) {
+	out := RampResult{Steps: []Result{}}
+	if err := cfg.Validate(); err != nil {
+		return out, err
+	}
+	if steps < 2 || steps > 1000 || steps > cfg.QPS {
+		return out, errors.New("the ramp needs between 2 and 1000 steps, and not more than the rate")
+	}
+	step := cfg
+	step.Duration = cfg.Duration / time.Duration(steps)
+	for i := 1; i <= steps; i++ {
+		step.QPS = cfg.QPS * i / steps
+		res, err := Run(ctx, step)
+		if err != nil {
+			return out, err
+		}
+		out.Steps = append(out.Steps, res)
+		if progress != nil {
+			progress(res)
+		}
+		if res.AnsweredQPS > out.MaxAnsweredQPS {
+			out.MaxAnsweredQPS = res.AnsweredQPS
+		}
+		switch {
+		case res.Interrupted:
+			out.Stopped = "interrupted"
+		case res.LossPercent > maxLoss || res.Answered == 0:
+			out.Stopped = fmt.Sprintf("at %d/s, %.2f%% of the queries got no valid answer", step.QPS, res.LossPercent)
+		case res.NotSent > 0:
+			out.Stopped = fmt.Sprintf("at %d/s, too many queries were waiting for an answer", step.QPS)
+		case res.SentQPS < 0.95*float64(step.QPS):
+			out.Stopped, out.OwnLimit = fmt.Sprintf("this computer could not send %d/s", step.QPS), true
+		}
+		if out.Stopped != "" {
+			return out, nil
+		}
+		out.HeldQPS = step.QPS
+	}
+	return out, nil
+}
+
+// RampResult is the outcome of Ramp.
+type RampResult struct {
+	HeldQPS        int      `json:"held_qps"`          // the highest rate within the limits, 0 for none
+	MaxAnsweredQPS float64  `json:"max_answered_qps"`  // in any step
+	Stopped        string   `json:"stopped,omitempty"` // why it did not reach the end
+	OwnLimit       bool     `json:"own_limit,omitempty"`
+	Steps          []Result `json:"steps"`
+}
+
+type sendFunc func(raw []byte) (resp []byte, lat time.Duration, err error)
+
+// sender returns how to send one message over the server's transport. TCP, DoT
 // and DoH connections are reused, as real clients do.
 func sender(cfg Config) (send sendFunc, stop func()) {
 	c := cfg.Server.Client
@@ -166,30 +335,24 @@ func sender(cfg Config) (send sendFunc, stop func()) {
 		return pooled(cfg.InFlight, c.DialTLS)
 	case "doh":
 		stop = c.KeepDoHAlive(cfg.InFlight)
-		return func(spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
-			m, res, err := c.ExchangeDoH(spec, true)
+		return func(raw []byte) ([]byte, time.Duration, error) {
+			res, err := c.QueryDoHPost(raw)
 			if res == nil {
-				return m, 0, err
+				return nil, 0, err
 			}
-			return m, res.Latency, err
+			return res.Response, res.Latency, err
 		}, stop
 	}
-	return func(spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
-		m, _, lat, err := c.ExchangeUDP(spec)
-		return m, lat, err
-	}, func() {}
+	return c.QueryUDP, func() {}
 }
 
 // pooled keeps idle connections for the next queries. The latency includes
 // opening a connection when none is idle.
 func pooled(size int, dial func() (*client.TCPConn, error)) (sendFunc, func()) {
 	idle := make(chan *client.TCPConn, size)
-	send := func(spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
-		raw, id, err := client.BuildQuery(spec)
-		if err != nil {
-			return nil, 0, err
-		}
+	send := func(raw []byte) ([]byte, time.Duration, error) {
 		start := time.Now()
+		var err error
 		var conn *client.TCPConn
 		reused := true
 		select {
@@ -216,14 +379,7 @@ func pooled(size int, dial func() (*client.TCPConn, error)) (sendFunc, func()) {
 			return nil, lat, err
 		}
 		idle <- conn // never blocks: at most size queries are in flight
-		m, err := dnsmsg.Unpack(resp)
-		if err != nil {
-			return nil, lat, fmt.Errorf("%w: %w", client.ErrMalformed, err)
-		}
-		if m.ID != id {
-			return m, lat, fmt.Errorf("response ID %d does not match query ID %d", m.ID, id)
-		}
-		return m, lat, nil
+		return resp, lat, nil
 	}
 	return send, func() {
 		for {
@@ -244,24 +400,23 @@ type recorder struct {
 	hist histogram
 }
 
-func (r *recorder) add(spec client.QuerySpec, m *dnsmsg.Message, lat time.Duration, err error) {
+func (r *recorder) add(msg message, resp []byte, lat time.Duration, err error) {
+	var m *dnsmsg.Message
+	if err == nil {
+		m, err = msg.read(resp)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err != nil {
 		switch {
 		case client.IsTimeout(err):
 			r.res.Timeouts++
-		case errors.Is(err, client.ErrMalformed) || m != nil:
+		case errors.Is(err, client.ErrMalformed) || errors.Is(err, errInvalid):
 			r.res.Invalid++
 		default:
 			r.res.NetErrors++
 		}
 		r.res.LastError = client.DescribeErr(err)
-		return
-	}
-	if issues := m.ResponseIssues(spec.Name, spec.Type); len(issues) > 0 {
-		r.res.Invalid++
-		r.res.LastError = "invalid response: " + issues[0]
 		return
 	}
 	r.res.Answered++
@@ -294,6 +449,7 @@ type histogram struct {
 	counts   [64 * subBuckets]int
 	n        int
 	sum      time.Duration
+	squares  float64 // of the milliseconds
 	min, max time.Duration
 }
 
@@ -329,6 +485,14 @@ func (h *histogram) add(d time.Duration) {
 	}
 	h.n++
 	h.sum += d
+	h.squares += ms(d) * ms(d)
+}
+
+func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+
+func (h *histogram) stddev() float64 {
+	avg := ms(h.sum) / float64(h.n)
+	return math.Round(1000*math.Sqrt(math.Max(0, h.squares/float64(h.n)-avg*avg))) / 1000
 }
 
 func (h *histogram) percentile(p int) float64 {
@@ -352,6 +516,6 @@ func (h *histogram) summary() Latency {
 	}
 	return Latency{
 		Min: report.Millis(h.min), Avg: report.Millis(h.sum / time.Duration(h.n)),
-		P50: h.percentile(50), P95: h.percentile(95), P99: h.percentile(99), Max: report.Millis(h.max),
+		P50: h.percentile(50), P95: h.percentile(95), P99: h.percentile(99), Max: report.Millis(h.max), StdDev: h.stddev(),
 	}
 }

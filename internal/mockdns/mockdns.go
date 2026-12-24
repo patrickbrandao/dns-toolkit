@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/tsig"
 )
 
 const (
@@ -48,6 +49,8 @@ type Options struct {
 	IgnoreUDPLimit bool
 	// Handler replaces the fixture zone, for example with Authority.Handle.
 	Handler func(*dnsmsg.Message) *dnsmsg.Message
+	// TSIG makes the server refuse queries that are not signed with the key.
+	TSIG *tsig.Key
 	// Ports default to 0 (ephemeral).
 	UDPPort int
 	TCPPort int
@@ -65,6 +68,7 @@ type Server struct {
 	DoHAddr string
 
 	ignoreUDPLimit bool
+	tsig           *tsig.Key
 	handler        func(*dnsmsg.Message) *dnsmsg.Message
 
 	cert       tls.Certificate
@@ -92,7 +96,7 @@ func Start(opts Options) (*Server, error) {
 		opts.UDP, opts.TCP, opts.DoT, opts.DoH = true, true, true, true
 	}
 	s := &Server{Zone: dnsmsg.Fqdn(opts.Zone), closed: make(chan struct{}),
-		ignoreUDPLimit: opts.IgnoreUDPLimit, handler: opts.Handler}
+		ignoreUDPLimit: opts.IgnoreUDPLimit, handler: opts.Handler, tsig: opts.TSIG}
 	if s.handler == nil {
 		s.handler = s.Handle
 	}
@@ -332,6 +336,20 @@ func (s *Server) process(raw []byte, udp bool) []byte {
 	req, err := dnsmsg.Unpack(raw)
 	if err != nil {
 		return nil
+	}
+	if s.tsig != nil {
+		sign, ok := s.tsig.Server(req, time.Now())
+		if !ok {
+			resp := &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | req.Flags&0x7800 | dnsmsg.RcodeNotAuth, Questions: req.Questions}
+			packed, _ := resp.Pack()
+			return packed
+		}
+		req.Additionals = req.Additionals[:len(req.Additionals)-1]
+		packed, err := s.handler(req).Pack()
+		if err != nil {
+			return nil
+		}
+		return sign(packed)
 	}
 	resp := s.handler(req)
 	packed, err := resp.Pack()
