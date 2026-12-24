@@ -10,6 +10,7 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | `dnsdelegation` | Verifica a delegação de uma zona: pai, glue, servidores, consistência e DS ([documentação](docs/DNSDELEGATION.md)) |
 | `dnsmonitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNSMONITOR.md)) |
 | `dnspropagation` | Mostra quais resolvedores públicos já têm a resposta atual ([documentação](docs/DNSPROPAGATION.md)) |
+| `dnsbench` | Mede um servidor sob carga, com taxa e duração limitadas ([documentação](docs/DNSBENCH.md)) |
 | `dnsmock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
 
 O que vem a seguir está em [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -170,6 +171,7 @@ sudo apt install -y golang-go make git ca-certificates bind9-dnsutils openssl
 
 ```
 cmd/dnscompliance/   testador de conformidade
+cmd/dnsbench/        medidor de carga
 cmd/dnscompare/      comparador de respostas
 cmd/dnsdelegation/   verificador de delegação
 cmd/dnsmonitor/      monitor de servidores
@@ -185,6 +187,7 @@ internal/answer/     respostas em forma comparável
 internal/compare/    diferenças e arquivos de referência
 internal/propagation/  resposta atual e estado de cada resolvedor
 internal/pool/       concorrência limitada
+internal/bench/      carga a taxa fixa e medidas
 internal/sensor/     cadastro e validação de sensores
 internal/monitor/    sondagem e mudança de estado
 internal/notify/     stdout, JSON Lines, syslog e webhook

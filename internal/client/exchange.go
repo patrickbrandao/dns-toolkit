@@ -3,6 +3,7 @@ package client
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"sync/atomic"
@@ -10,6 +11,9 @@ import (
 
 	"dnstoolkit/internal/dnsmsg"
 )
+
+// ErrMalformed is wrapped by the errors about responses that cannot be parsed.
+var ErrMalformed = errors.New("malformed response")
 
 // QuerySpec describes one query to build.
 type QuerySpec struct {
@@ -89,7 +93,7 @@ func (c *Client) ExchangeUDP(spec QuerySpec) (*dnsmsg.Message, []byte, time.Dura
 	}
 	m, err := dnsmsg.Unpack(respRaw)
 	if err != nil {
-		return nil, respRaw, lat, fmt.Errorf("malformed response: %w", err)
+		return nil, respRaw, lat, fmt.Errorf("%w: %w", ErrMalformed, err)
 	}
 	if m.ID != id {
 		return m, respRaw, lat, fmt.Errorf("response ID %d does not match query ID %d (RFC 1035 §4.1.1)", m.ID, id)
@@ -109,7 +113,7 @@ func (c *Client) ExchangeTCP(spec QuerySpec) (*dnsmsg.Message, []byte, time.Dura
 	}
 	m, err := dnsmsg.Unpack(respRaw)
 	if err != nil {
-		return nil, respRaw, lat, fmt.Errorf("malformed response: %w", err)
+		return nil, respRaw, lat, fmt.Errorf("%w: %w", ErrMalformed, err)
 	}
 	if m.ID != id {
 		return m, respRaw, lat, fmt.Errorf("response ID %d does not match query ID %d", m.ID, id)
@@ -129,7 +133,7 @@ func (c *Client) ExchangeTLS(spec QuerySpec) (*dnsmsg.Message, *TLSSession, erro
 	}
 	m, err := dnsmsg.Unpack(sess.Response)
 	if err != nil {
-		return nil, sess, fmt.Errorf("malformed response: %w", err)
+		return nil, sess, fmt.Errorf("%w: %w", ErrMalformed, err)
 	}
 	if m.ID != id {
 		return m, sess, fmt.Errorf("response ID %d does not match query ID %d", m.ID, id)
@@ -171,7 +175,7 @@ func (c *Client) ExchangeDoH(spec QuerySpec, post bool) (*dnsmsg.Message, *DoHRe
 	}
 	msg, err := dnsmsg.Unpack(res.Response)
 	if err != nil {
-		return nil, res, fmt.Errorf("malformed DoH response: %w", err)
+		return nil, res, fmt.Errorf("%w: %w", ErrMalformed, err)
 	}
 	return msg, res, nil
 }

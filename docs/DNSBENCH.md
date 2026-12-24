@@ -1,0 +1,63 @@
+# dnsbench
+
+Envia consultas a uma taxa fixa e mede como o servidor respondeu: taxa real, perda, RCODEs
+e latência (p50, p95, p99).
+
+**Teste só servidores seus, ou com permissão de quem os opera.** Carga sem autorização pode
+ser tratada como ataque.
+
+## Uso
+
+```bash
+dnsbench 192.168.0.53 example.com                       # 100 consultas/s por 10 s
+dnsbench -qps 2000 -duration 1m -max-loss 0.1 192.168.0.53 example.com
+dnsbench -norecurse -file nomes.txt tcp://10.0.0.53
+docker run --rm dns-toolkit/dnsbench 192.168.0.53 example.com
+```
+
+O servidor é `host[:porta]` (UDP), `tcp://host`, `dot://host` ou `https://host/dns-query`.
+O arquivo de nomes tem o mesmo formato do [`dnscompare`](DNSCOMPARE.md); os nomes são usados
+em rodízio.
+
+## Limites de segurança
+
+- Padrão de 100 consultas/s por 10 s. O máximo é 50.000 consultas/s por 1 hora.
+- Se o servidor não estiver em uma rede privada (loopback, RFC 1918, ULA ou link-local),
+  nada é enviado sem `-yes`. Um nome com qualquer endereço fora dessas redes também exige
+  a confirmação.
+- O nome do servidor é resolvido uma vez, e a carga vai só para esse endereço. Com DoH, o
+  nome é resolvido de novo a cada conexão, e redirecionamentos não são seguidos.
+- Ctrl-C para o envio e mostra o que já foi medido.
+
+## Flags
+
+| Flag | Padrão | Descrição |
+|---|---|---|
+| `-qps` | `100` | Consultas por segundo |
+| `-duration` | `10s` | Tempo de envio |
+| `-in-flight` | `500` | Consultas aguardando resposta ao mesmo tempo |
+| `-timeout` | `2s` | Espera por resposta; não há segunda tentativa |
+| `-types` | `A` | Tipos para os nomes sem tipo próprio |
+| `-file` | — | Arquivo de nomes |
+| `-norecurse` | `false` | RD=0, para servidores autoritativos |
+| `-max-loss` | `100` | Sai com 1 se a perda, em %, passar deste valor |
+| `-yes` | `false` | Confirma que você pode testar um servidor fora de redes privadas |
+| `-insecure` | `false` | Não valida certificados de DoT e DoH |
+| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dnscompliance` |
+
+Códigos de saída: `0` = teste feito; `1` = nenhuma resposta válida, ou perda acima de
+`-max-loss`; `2` = erro de uso ou falta de `-yes`.
+
+## Como ler o resultado
+
+- A taxa não se adapta ao servidor. Se ele fica lento, as consultas continuam saindo no
+  horário, até `-in-flight`; as que não couberem aparecem como não enviadas.
+- **Perda** soma timeouts, erros de rede e respostas inválidas. SERVFAIL e REFUSED são
+  respostas: aparecem nos RCODEs, não na perda.
+- TCP, DoT e DoH reutilizam conexões. A latência inclui abrir a conexão quando nenhuma está
+  livre.
+- Os percentis têm precisão de cerca de 2%.
+- O resultado também depende deste computador e da rede. Se aparecer o aviso de que a taxa
+  não foi mantida, o limite medido não é o do servidor.
+- Poucos nomes medem o cache de um servidor recursivo. Para medir a resolução, use `-file`
+  com muitos nomes diferentes.

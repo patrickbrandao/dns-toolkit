@@ -3,7 +3,7 @@
 Project instructions for Claude Code live in **[AGENTS.md](AGENTS.md)** — read it
 first. Summary:
 
-- Independent Go programs in `cmd/` (`dnscompare`, `dnscompliance`,
+- Independent Go programs in `cmd/` (`dnsbench`, `dnscompare`, `dnscompliance`,
   `dnsdelegation`, `dnsmonitor`, `dnspropagation`, `dnsmock`) over shared
   libraries in `internal/`; **stdlib only, no new modules**. Roadmap:
   `docs/ROADMAP.md`.
@@ -17,6 +17,7 @@ first. Summary:
   Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`.
   Delegation: `internal/iterate`, `internal/delegation`. Comparable answers: `internal/answer`,
   `internal/compare`, `internal/propagation`.
+  Load: `internal/bench` (keep its limits).
 - Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and
   probes must not affect the default exit code.

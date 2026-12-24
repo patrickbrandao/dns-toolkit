@@ -36,9 +36,9 @@ Regras:
 | `dnsdelegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | pronto |
 | `dnscompare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | pronto, sem leitura de PCAP |
 | `dnspropagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
-| `dnsbench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | proposto, a confirmar |
+| `dnsbench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | pronto |
 
-Os nomes dos programas propostos são provisórios. "Pronto" quer dizer implementado e
+"Pronto" quer dizer implementado e
 testado; a homologação é feita pelo responsável do projeto.
 
 ## Monitoramento
@@ -72,6 +72,7 @@ O que já está definido:
 2. Correção dos cinco problemas conhecidos do `dnscompliance`. **Concluída.**
 3. `dnsmonitor` e as bibliotecas de sensores, monitoramento e notificação.
    **Concluída.**
-4. Demais comandos propostos, um de cada vez.
+4. Demais comandos propostos: `dnsdelegation`, `dnscompare`, `dnspropagation` e
+   `dnsbench`. **Concluída.**
 5. Homologação de todas as ferramentas no Linux (Docker) e no Mac (terminal).
 6. Desktop e mobile, só quando o responsável do projeto pedir.
