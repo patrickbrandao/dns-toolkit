@@ -1,8 +1,8 @@
 # Homologação
 
 Execução de 24/12/2026, versão 1.7.0: **166 casos aprovados, nenhum reprovado**. Outros 12
-não se aplicam ao ambiente. A última versão **aprovada pelo responsável do projeto** é a
-1.6.0, em 24/12/2026; a 1.7.0 aguarda aprovação.
+não se aplicam ao ambiente. **Aprovada pelo responsável do projeto em 24/12/2026.** A 1.7.1
+só registra a aprovação; os programas são os mesmos.
 
 Na primeira execução da 1.7.0, dois casos do Docker falharam porque o 1.1.1.1 não respondeu a
 tempo, nem ao `dig`. Repetidos, passaram; a tabela é da segunda execução completa.

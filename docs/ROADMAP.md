@@ -109,5 +109,5 @@ Recomendações do relatório ainda não atendidas, ou só em parte:
    versionado (§7.3.4). **Concluída:** versão 1.6.0 aprovada pelo responsável do projeto em
    24/12/2026.
 8. Texto, JSON e JSON Lines, com e sem cores, em todos os programas, e shell em todas as
-   imagens. **Implementada** na versão 1.7.0; falta a aprovação do responsável do projeto.
+   imagens. **Concluída:** versão 1.7.0 aprovada pelo responsável do projeto em 24/12/2026.
 9. Desktop e mobile, só quando o responsável do projeto pedir.
