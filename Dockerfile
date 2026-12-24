@@ -1,6 +1,6 @@
 # One target per program plus "bundle", which carries all of them:
 #
-#   docker build --target dnscompliance -t tmsoftbrasil/dnscompliance .
+#   docker build --target dns-compliance -t tmsoftbrasil/dns-compliance .
 #   docker build --target bundle -t tmsoftbrasil/dns-toolkit .
 #
 # "make docker" builds every target. A new program in cmd/ needs its own stage.
@@ -21,36 +21,36 @@ COPY LICENSE NOTICE /
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 USER 65532:65532
 
-FROM base AS dnsbench
-COPY --from=build /out/dnsbench /usr/local/bin/
-ENTRYPOINT ["/usr/local/bin/dnsbench"]
+FROM base AS dns-bench
+COPY --from=build /out/dns-bench /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-bench"]
 
-FROM base AS dnscompare
-COPY --from=build /out/dnscompare /usr/local/bin/
-ENTRYPOINT ["/usr/local/bin/dnscompare"]
+FROM base AS dns-compare
+COPY --from=build /out/dns-compare /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-compare"]
 
-FROM base AS dnscompliance
-COPY --from=build /out/dnscompliance /usr/local/bin/
-ENTRYPOINT ["/usr/local/bin/dnscompliance"]
+FROM base AS dns-compliance
+COPY --from=build /out/dns-compliance /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-compliance"]
 
-FROM base AS dnsdelegation
-COPY --from=build /out/dnsdelegation /usr/local/bin/
-ENTRYPOINT ["/usr/local/bin/dnsdelegation"]
+FROM base AS dns-delegation
+COPY --from=build /out/dns-delegation /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-delegation"]
 
-FROM base AS dnsmock
-COPY --from=build /out/dnsmock /usr/local/bin/
+FROM base AS dns-mock
+COPY --from=build /out/dns-mock /usr/local/bin/
 EXPOSE 5533/udp 5533/tcp 8853/tcp 8443/tcp
-ENTRYPOINT ["/usr/local/bin/dnsmock"]
+ENTRYPOINT ["/usr/local/bin/dns-mock"]
 CMD ["-host", "0.0.0.0", "-port", "5533", "-tls-port", "8853", "-doh-port", "8443"]
 
-FROM base AS dnsmonitor
-COPY --from=build /out/dnsmonitor /usr/local/bin/
-ENTRYPOINT ["/usr/local/bin/dnsmonitor"]
-CMD ["-config", "/etc/dnsmonitor.json"]
+FROM base AS dns-monitor
+COPY --from=build /out/dns-monitor /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-monitor"]
+CMD ["-config", "/etc/dns-monitor.json"]
 
-FROM base AS dnspropagation
-COPY --from=build /out/dnspropagation /usr/local/bin/
-ENTRYPOINT ["/usr/local/bin/dnspropagation"]
+FROM base AS dns-propagation
+COPY --from=build /out/dns-propagation /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dns-propagation"]
 
 # All programs, with a shell to call them by name.
 FROM alpine:3 AS bundle

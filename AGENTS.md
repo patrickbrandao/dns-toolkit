@@ -5,9 +5,9 @@ Instructions for agentic contributors (Claude Code, Codex, Cursor, etc.).
 ## Project
 
 `dns-toolkit` is a set of independent Go programs that share the libraries in
-`internal/`. `dnscompliance` tests a server for RFC compliance across UDP, TCP,
-DoT and DoH and prints a colored report with latency and findings; `dnsmonitor`
-watches servers and reports failures; `dnsmock` runs a local fixture server. Goals, architecture rules and planned programs are
+`internal/`. `dns-compliance` tests a server for RFC compliance across UDP, TCP,
+DoT and DoH and prints a colored report with latency and findings; `dns-monitor`
+watches servers and reports failures; `dns-mock` runs a local fixture server. Goals, architecture rules and planned programs are
 in `docs/ROADMAP.md`.
 Everything is implemented with the Go standard library — **do not add external
 Go modules**. The DNS wire codec lives in `internal/dnsmsg`; do not replace it
@@ -17,7 +17,7 @@ with miekg/dns.
 
 ```bash
 make build        # every program in cmd/, into bin/
-make dnsmock      # a single program (any directory name in cmd/)
+make dns-mock      # a single program (any directory name in cmd/)
 make docker       # one image per program + bundle (make docker-<program>)
 make test         # go test ./... (unit + mock integration, fully offline)
 make vet
@@ -31,14 +31,15 @@ Install toolchain (Debian/Ubuntu): `sudo apt install -y golang-go make`.
 Run against the built-in mock (offline):
 
 ```bash
-./bin/dnsmock -port 5533 -tls-port 8853 -doh-port 8443 &
-./bin/dnscompliance -insecure -port 5533 -tls-port 8853 \
+./bin/dns-mock -port 5533 -tls-port 8853 -doh-port 8443 &
+./bin/dns-compliance -insecure -port 5533 -tls-port 8853 \
   -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test
 ```
 
 ## Layout
 
-- `cmd/<program>/` — one independent program per directory: flag parsing, input
+- `cmd/dns-<name>/` — every program name starts with `dns-`, a requirement of the
+  project owner. One independent program per directory: flag parsing, input
   validation, exit codes. Logic belongs in `internal/`; programs never import
   each other.
 - `Dockerfile` — one target per program plus `bundle`.
@@ -56,13 +57,13 @@ Run against the built-in mock (offline):
   events. `internal/notify/` — event delivery (stdout, JSONL, syslog, webhook).
   Neither depends on flags or files.
 - `internal/iterate/` — follows delegations from the root (`Walker`), with no
-  resolver. `internal/delegation/` — the checks of `dnsdelegation`, defined in
+  resolver. `internal/delegation/` — the checks of `dns-delegation`, defined in
   `checks.go`.
 - `internal/answer/` — asks a server and normalizes the response so that it can
-  be compared. `internal/compare/` — differences and snapshots of `dnscompare`.
+  be compared. `internal/compare/` — differences and snapshots of `dns-compare`.
 - `internal/propagation/` — the current answer of a name and the state of each
-  resolver, for `dnspropagation`. `internal/pool/` — bounded concurrency.
-- `internal/bench/` — fixed-rate load for `dnsbench`. Its limits (`MaxQPS`,
+  resolver, for `dns-propagation`. `internal/pool/` — bounded concurrency.
+- `internal/bench/` — fixed-rate load for `dns-bench`. Its limits (`MaxQPS`,
   `MaxDuration`, `MaxInFlight`) and the `-yes` confirmation outside private
   networks are requirements of the project owner: do not relax them. Tests must
   only load servers on 127.0.0.1.
@@ -74,7 +75,7 @@ Run against the built-in mock (offline):
 - `internal/mockdns/` — mock zone `example.test` and UDP/TCP/DoT/DoH servers
   used by tests and demos. `zones.go` serves any zones given as text; `lab.go`
   is a tree of correct and broken delegations. Tests use it in memory, because
-  macOS lacks the loopback addresses it needs; `dnsmock -lab` serves it on Linux.
+  macOS lacks the loopback addresses it needs; `dns-mock -lab` serves it on Linux.
 
 ## Publishing: every change goes out at once
 

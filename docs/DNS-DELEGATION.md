@@ -1,4 +1,4 @@
-# dnsdelegation
+# dns-delegation
 
 Verifica se uma zona está bem delegada: o que o pai publica, se cada servidor responde
 pela zona e se todos concordam. Parte dos servidores raiz e segue as delegações, sem usar
@@ -7,10 +7,10 @@ nenhum resolvedor.
 ## Uso
 
 ```bash
-dnsdelegation example.com
-dnsdelegation -strict example.com            # avisos também saem com 1
-dnsdelegation -json example.com > delegacao.json
-docker run --rm tmsoftbrasil/dnsdelegation example.com
+dns-delegation example.com
+dns-delegation -strict example.com            # avisos também saem com 1
+dns-delegation -json example.com > delegacao.json
+docker run --rm tmsoftbrasil/dns-delegation example.com
 ```
 
 | Flag | Padrão | Descrição |
@@ -20,7 +20,7 @@ docker run --rm tmsoftbrasil/dnsdelegation example.com
 | `-root` | raiz da Internet | Endereços de outra raiz, separados por vírgula |
 | `-port` | `53` | Porta de todos os servidores (laboratório) |
 | `-strict` | `false` | Sai com 1 também para avisos e falhas opcionais |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dnscompliance` |
+| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
 
 Códigos de saída: `0` = nenhuma falha obrigatória; `1` = alguma falha obrigatória, ou não
 foi possível consultar o pai; `2` = erro de uso.
@@ -61,12 +61,12 @@ foi possível consultar o pai; `2` = erro de uso.
 
 ## Laboratório sem internet
 
-`dnsmock -lab` sobe uma raiz, um TLD `.test` e zonas certas e quebradas. Ele usa vários
+`dns-mock -lab` sobe uma raiz, um TLD `.test` e zonas certas e quebradas. Ele usa vários
 endereços 127.x, que só o Linux tem prontos; no Mac, use o bundle:
 
 ```bash
 docker run --rm tmsoftbrasil/dns-toolkit sh -c \
-  'dnsmock -lab >/dev/null & sleep 1; dnsdelegation -root 127.0.0.1 -port 5533 lame.test'
+  'dns-mock -lab >/dev/null & sleep 1; dns-delegation -root 127.0.0.1 -port 5533 lame.test'
 ```
 
 Zonas: `good`, `plain`, `lame`, `dead`, `stale`, `mismatch`, `single`, `noglue`, `badds`,

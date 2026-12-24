@@ -25,9 +25,9 @@ jobs:
         run: make build
       - name: smoke test against mock
         run: |
-          ./bin/dnsmock -port 5533 -tls-port 8853 -doh-port 8443 &
+          ./bin/dns-mock -port 5533 -tls-port 8853 -doh-port 8443 &
           sleep 1
-          ./bin/dnscompliance -insecure -no-color -port 5533 -tls-port 8853 \
+          ./bin/dns-compliance -insecure -no-color -port 5533 -tls-port 8853 \
             -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test
 
   docker:
@@ -39,13 +39,13 @@ jobs:
       - name: smoke test images
         run: |
           docker network create dns
-          docker run -d --name mock --network dns tmsoftbrasil/dnsmock
+          docker run -d --name mock --network dns tmsoftbrasil/dns-mock
           sleep 1
           args="-insecure -no-color -port 5533 -tls-port 8853 -doh-url https://mock:8443/dns-query mock example.test"
-          docker run --rm --network dns tmsoftbrasil/dnscompliance $args
-          docker run --rm --network dns tmsoftbrasil/dns-toolkit dnscompliance $args
-          docker run --rm --network dns tmsoftbrasil/dnsmonitor -once mock:5533 example.test
-          docker run --rm tmsoftbrasil/dns-toolkit sh -c 'dnsmock -lab -port 5533 >/dev/null & sleep 1; dnsdelegation -no-color -root 127.0.0.1 -port 5533 good.test'
-          docker run --rm --network dns tmsoftbrasil/dnscompare -servers mock:5533,tcp://mock:5533 example.test
-          docker run --rm --network dns tmsoftbrasil/dnspropagation -resolvers mock:5533 -expect 192.0.2.20 www.example.test
-          docker run --rm --network dns tmsoftbrasil/dnsbench -qps 200 -duration 2s -max-loss 1 mock:5533 example.test
+          docker run --rm --network dns tmsoftbrasil/dns-compliance $args
+          docker run --rm --network dns tmsoftbrasil/dns-toolkit dns-compliance $args
+          docker run --rm --network dns tmsoftbrasil/dns-monitor -once mock:5533 example.test
+          docker run --rm tmsoftbrasil/dns-toolkit sh -c 'dns-mock -lab -port 5533 >/dev/null & sleep 1; dns-delegation -no-color -root 127.0.0.1 -port 5533 good.test'
+          docker run --rm --network dns tmsoftbrasil/dns-compare -servers mock:5533,tcp://mock:5533 example.test
+          docker run --rm --network dns tmsoftbrasil/dns-propagation -resolvers mock:5533 -expect 192.0.2.20 www.example.test
+          docker run --rm --network dns tmsoftbrasil/dns-bench -qps 200 -duration 2s -max-loss 1 mock:5533 example.test

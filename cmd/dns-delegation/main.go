@@ -1,4 +1,4 @@
-// Command dnsdelegation checks how a zone is delegated: parent, glue, every
+// Command dns-delegation checks how a zone is delegated: parent, glue, every
 // nameserver, consistency between them and the DNSSEC link to the parent.
 package main
 
@@ -16,7 +16,7 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-const prog = "dnsdelegation"
+const prog = "dns-delegation"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -47,7 +47,7 @@ Follows the delegation from the root servers; no resolver is used.
 Examples:
   %[1]s example.com
   %[1]s -json example.com > delegation.json
-  %[1]s -root 127.0.0.1 -port 5533 good.test    # lab: dnsmock -lab -port 5533
+  %[1]s -root 127.0.0.1 -port 5533 good.test    # lab: dns-mock -lab -port 5533
 
 Flags:
 `, prog, version.Version)

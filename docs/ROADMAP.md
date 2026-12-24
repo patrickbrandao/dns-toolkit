@@ -23,7 +23,7 @@ Dockerfile           um alvo por programa de cmd/, mais o bundle
 
 Regras:
 
-1. **Um diretório em `cmd/` é um programa.** O Makefile os descobre sozinho:
+1. **Um diretório em `cmd/` é um programa**, com nome no formato `dns-xxxx`. O Makefile os descobre sozinho:
    `make <programa>` gera o binário e `make docker-<programa>` gera a imagem.
 2. **A lógica fica em `internal/`.** Um programa não importa outro.
 
@@ -31,20 +31,20 @@ Regras:
 
 | Programa | Finalidade | Origem | Estado |
 |---|---|---|---|
-| `dnscompliance` | Conformidade com RFCs | projeto original | pronto |
-| `dnsmock` | Servidor DNS de laboratório | projeto original | pronto |
-| `dnsmonitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
-| `dnsdelegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | pronto |
-| `dnscompare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | pronto, sem leitura de PCAP |
-| `dnspropagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
-| `dnsbench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | pronto |
+| `dns-compliance` | Conformidade com RFCs | projeto original | pronto |
+| `dns-mock` | Servidor DNS de laboratório | projeto original | pronto |
+| `dns-monitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
+| `dns-delegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | pronto |
+| `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3 e §7.3.3 | pronto, sem leitura de PCAP |
+| `dns-propagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
+| `dns-bench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | pronto |
 
 "Pronto" quer dizer implementado e
 testado; a homologação é feita pelo responsável do projeto.
 
 ## Monitoramento
 
-O monitoramento é uma biblioteca, usada pelo [`dnsmonitor`](DNSMONITOR.md):
+O monitoramento é uma biblioteca, usada pelo [`dns-monitor`](DNS-MONITOR.md):
 
 - `internal/sensor`: cadastro de sensores. Um sensor é um servidor recursivo com
   nomes de teste, ou um servidor autoritativo com seus domínios.
@@ -70,11 +70,11 @@ O que já está definido:
 ## Fases
 
 1. Estrutura de programas independentes e imagens Docker. **Concluída.**
-2. Correção dos cinco problemas conhecidos do `dnscompliance`. **Concluída.**
-3. `dnsmonitor` e as bibliotecas de sensores, monitoramento e notificação.
+2. Correção dos cinco problemas conhecidos do `dns-compliance`. **Concluída.**
+3. `dns-monitor` e as bibliotecas de sensores, monitoramento e notificação.
    **Concluída.**
-4. Demais comandos propostos: `dnsdelegation`, `dnscompare`, `dnspropagation` e
-   `dnsbench`. **Concluída.**
+4. Demais comandos propostos: `dns-delegation`, `dns-compare`, `dns-propagation` e
+   `dns-bench`. **Concluída.**
 5. Homologação de todas as ferramentas no Linux (Docker) e no Mac (terminal).
    **Concluída:** versão 1.3.1 aprovada pelo responsável do projeto em 24/12/2026, com o
    resultado em [HOMOLOGACAO.md](HOMOLOGACAO.md).

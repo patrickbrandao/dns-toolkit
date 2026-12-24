@@ -1,4 +1,4 @@
-# dnsmonitor
+# dns-monitor
 
 Monitora servidores DNS recursivos e autoritativos, uma vez ou continuamente, e
 avisa quando um alvo falha e quando volta.
@@ -7,19 +7,19 @@ avisa quando um alvo falha e quando volta.
 
 ```bash
 # uma verificação; sai com 1 se algo falhar
-dnsmonitor -once 1.1.1.1 example.com
+dns-monitor -once 1.1.1.1 example.com
 
 # contínuo, a cada 10 segundos
-dnsmonitor -interval 10s 1.1.1.1 example.com
+dns-monitor -interval 10s 1.1.1.1 example.com
 
 # servidor autoritativo e seus domínios
-dnsmonitor -kind authoritative ns1.example.com example.com example.org
+dns-monitor -kind authoritative ns1.example.com example.com example.org
 
 # vários sensores e destinos em um arquivo
-dnsmonitor -config monitor.json
+dns-monitor -config monitor.json
 ```
 
-O arquivo de exemplo está em [examples/dnsmonitor.json](examples/dnsmonitor.json).
+O arquivo de exemplo está em [examples/dns-monitor.json](examples/dns-monitor.json).
 
 ## O que conta como falha
 
@@ -89,14 +89,14 @@ falhas; `2` = erro de uso ou de configuração.
 
 ## Docker
 
-A imagem lê `/etc/dnsmonitor.json` por padrão e roda com o usuário 65532, que
+A imagem lê `/etc/dns-monitor.json` por padrão e roda com o usuário 65532, que
 precisa poder ler esse arquivo:
 
 ```bash
-docker run -d --name dnsmonitor --restart unless-stopped \
-  -v "$PWD/monitor.json:/etc/dnsmonitor.json:ro" tmsoftbrasil/dnsmonitor
+docker run -d --name dns-monitor --restart unless-stopped \
+  -v "$PWD/monitor.json:/etc/dns-monitor.json:ro" tmsoftbrasil/dns-monitor
 
-docker run --rm tmsoftbrasil/dnsmonitor -once 1.1.1.1 example.com
+docker run --rm tmsoftbrasil/dns-monitor -once 1.1.1.1 example.com
 ```
 
 Dentro de um contêiner não há soquete de syslog local; use um endereço remoto.

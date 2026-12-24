@@ -1,4 +1,4 @@
-// Command dnsmonitor watches recursive and authoritative DNS servers, once or
+// Command dns-monitor watches recursive and authoritative DNS servers, once or
 // continuously, and reports failures and recoveries to stdout, a JSON Lines
 // file, syslog and webhooks.
 package main
@@ -21,7 +21,7 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-const prog = "dnsmonitor"
+const prog = "dns-monitor"
 
 // closeGrace is how long pending notifications may take at exit.
 const closeGrace = 15 * time.Second

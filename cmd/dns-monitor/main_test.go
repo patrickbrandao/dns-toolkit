@@ -59,7 +59,7 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestExampleConfigIsValid(t *testing.T) {
-	data, err := os.ReadFile("../../docs/examples/dnsmonitor.json")
+	data, err := os.ReadFile("../../docs/examples/dns-monitor.json")
 	if err != nil {
 		t.Fatal(err)
 	}

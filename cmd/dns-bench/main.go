@@ -1,4 +1,4 @@
-// Command dnsbench sends DNS queries at a fixed rate and reports how the
+// Command dns-bench sends DNS queries at a fixed rate and reports how the
 // server answered: rate, loss, response codes and latency percentiles.
 package main
 
@@ -25,7 +25,7 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-const prog = "dnsbench"
+const prog = "dns-bench"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

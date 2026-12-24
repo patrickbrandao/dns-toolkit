@@ -1,4 +1,4 @@
-// Command dnsmock runs a local DNS server (UDP/TCP/DoT/DoH) with a small
+// Command dns-mock runs a local DNS server (UDP/TCP/DoT/DoH) with a small
 // fixture zone. It lets you exercise the other tools without internet access.
 package main
 
@@ -15,7 +15,7 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-const prog = "dnsmock"
+const prog = "dns-mock"
 
 func main() { os.Exit(run(os.Args[1:])) }
 
@@ -111,7 +111,7 @@ func run(args []string) int {
 			args = append(args, "-doh-url", "https://"+srv.DoHAddr+"/dns-query")
 		}
 		args = append(args, *host, srv.Zone)
-		fmt.Printf("  dnscompliance %s\n", strings.Join(args, " "))
+		fmt.Printf("  dns-compliance %s\n", strings.Join(args, " "))
 	}
 	fmt.Println("\nCtrl-C to stop")
 
@@ -138,7 +138,7 @@ func runLab(port int) int {
 	fmt.Println("\nzones:")
 	fmt.Println("  good.test plain.test lame.test dead.test stale.test mismatch.test single.test noglue.test")
 	fmt.Println("  badds.test expired.test open.test outside.test loop.test alias.test")
-	fmt.Printf("\nexample:\n  dnsdelegation -root %s -port %d lame.test\n\nCtrl-C to stop\n", mockdns.LabRoot, port)
+	fmt.Printf("\nexample:\n  dns-delegation -root %s -port %d lame.test\n\nCtrl-C to stop\n", mockdns.LabRoot, port)
 	waitSignal()
 	return 0
 }

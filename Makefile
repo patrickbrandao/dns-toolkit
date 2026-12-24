@@ -14,13 +14,13 @@ all: build
 
 build: $(PROGRAMS)
 
-# "make dnscompliance" builds only that program.
+# "make dns-compliance" builds only that program.
 $(PROGRAMS):
 	@mkdir -p $(BIN)
 	$(GO) build -trimpath -ldflags "-s -w" -o $(BIN)/$@ ./cmd/$@
 	@echo "built $(BIN)/$@ $(VERSION)"
 
-# One image per program plus the bundle; "make docker-dnsmock" builds just one.
+# One image per program plus the bundle; "make docker-dns-mock" builds just one.
 docker: $(IMAGES:%=docker-%)
 
 # The bundle image is called dns-toolkit.
@@ -50,14 +50,14 @@ check: fmt vet test
 homologation: build docker
 	$(GO) run ./scripts/homologation
 
-mock: dnsmock
-	./$(BIN)/dnsmock -port 5533 -tls-port 8853 -doh-port 8443
+mock: dns-mock
+	./$(BIN)/dns-mock -port 5533 -tls-port 8853 -doh-port 8443
 
-demo: dnscompliance dnsmock
+demo: dns-compliance dns-mock
 	bash scripts/demo.sh
 
-run: dnscompliance
-	./$(BIN)/dnscompliance $(ARGS)
+run: dns-compliance
+	./$(BIN)/dns-compliance $(ARGS)
 
 clean:
 	rm -rf $(BIN) coverage.out

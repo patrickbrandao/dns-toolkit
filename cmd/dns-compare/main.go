@@ -1,4 +1,4 @@
-// Command dnscompare shows the differences between what DNS servers answer,
+// Command dns-compare shows the differences between what DNS servers answer,
 // or between a server now and a snapshot saved before a change.
 package main
 
@@ -18,7 +18,7 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-const prog = "dnscompare"
+const prog = "dns-compare"
 
 const defaultTypes = "A,AAAA,CNAME,MX,NS,TXT"
 

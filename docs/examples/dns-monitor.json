@@ -30,8 +30,8 @@
     }
   ],
   "notify": {
-    "jsonl": "dnsmonitor-events.jsonl",
-    "syslog": { "address": "udp://192.0.2.10:514", "facility": "local0", "tag": "dnsmonitor" },
+    "jsonl": "dns-monitor-events.jsonl",
+    "syslog": { "address": "udp://192.0.2.10:514", "facility": "local0", "tag": "dns-monitor" },
     "webhook": {
       "url": "https://alerts.example.net/dns",
       "headers": { "Authorization": "Bearer TOKEN" }

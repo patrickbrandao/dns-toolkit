@@ -1,4 +1,4 @@
-// Command dnspropagation shows which public resolvers already have the
+// Command dns-propagation shows which public resolvers already have the
 // current answer for a name, and can wait until all of them do.
 package main
 
@@ -22,7 +22,7 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-const prog = "dnspropagation"
+const prog = "dns-propagation"
 
 // minInterval keeps -wait from hammering public resolvers.
 const minInterval = 5 * time.Second

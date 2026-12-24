@@ -18,7 +18,7 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-var programs = []string{"dnsbench", "dnscompare", "dnscompliance", "dnsdelegation", "dnsmock", "dnsmonitor", "dnspropagation"}
+var programs = []string{"dns-bench", "dns-compare", "dns-compliance", "dns-delegation", "dns-mock", "dns-monitor", "dns-propagation"}
 
 const (
 	noLab       = "o macOS só tem 127.0.0.1; o laboratório roda no Docker"
@@ -35,40 +35,40 @@ func cases() []testCase {
 	}
 	for _, s := range [][2]string{{"1.1.1.1", "https://cloudflare-dns.com/dns-query"}, {"8.8.8.8", "https://dns.google/dns-query"}} {
 		s := s
-		list = append(list, testCase{tool: "dnscompliance", name: s[0] + " com certificado válido", internet: true, slow: true, run: func(c *C) { compliancePublic(c, s[0], s[1]) }})
+		list = append(list, testCase{tool: "dns-compliance", name: s[0] + " com certificado válido", internet: true, slow: true, run: func(c *C) { compliancePublic(c, s[0], s[1]) }})
 	}
 	for _, z := range []string{"example.com", "iana.org", "nic.br", "com.br"} {
 		z := z
-		list = append(list, testCase{tool: "dnsdelegation", name: z + " conferida com o dig", internet: true, slow: true, run: func(c *C) { delegationReal(c, z) }})
+		list = append(list, testCase{tool: "dns-delegation", name: z + " conferida com o dig", internet: true, slow: true, run: func(c *C) { delegationReal(c, z) }})
 	}
 	return append(list,
-		testCase{tool: "dnscompliance", name: "resolvedor BIND em todos os transportes", run: complianceBIND},
-		testCase{tool: "dnscompliance", name: "autoritativo e nome não servido", run: complianceAuthority},
-		testCase{tool: "dnscompliance", name: "transferência de zona aberta e -strict", run: complianceAXFR},
-		testCase{tool: "dnscompliance", name: "servidor sem TCP, sem UDP e desligado", slow: true, run: complianceBroken},
-		testCase{tool: "dnscompliance", name: "um pacote UDP perdido", run: complianceLoss},
-		testCase{tool: "dnsmock", name: "respostas conferidas com o dig", run: mockDig},
-		testCase{tool: "dnsmock", name: "encerramento e porta ocupada", run: mockStop},
-		testCase{tool: "dnsmock", name: "aviso de -lab no macOS", only: "mac", why: dockerOnlyLab, run: mockLabMac},
-		testCase{tool: "dnsmock", name: "IPv6 (::1) com as outras ferramentas", only: "mac", why: "o IPv6 do Docker é testado no dnsdelegation", run: mockIPv6},
-		testCase{tool: "dnsmonitor", name: "-once nos quatro transportes", run: monitorOnce},
-		testCase{tool: "dnsmonitor", name: "-once com falhas", run: monitorFailures},
-		testCase{tool: "dnsmonitor", name: "contínuo: queda, volta e todos os destinos", slow: true, run: monitorContinuous},
-		testCase{tool: "dnsmonitor", name: "syslog local", only: "mac", why: "não há soquete de syslog no contêiner", run: monitorLocalSyslog},
-		testCase{tool: "dnsdelegation", name: "zona correta e zona divergente no BIND, por IPv4 e IPv6", only: "docker", why: noContainer, run: delegationBIND},
-		testCase{tool: "dnsdelegation", name: "14 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
-		testCase{tool: "dnsdelegation", name: "zona real com DNSSEC quebrado e zona inexistente", internet: true, slow: true, run: delegationBroken},
-		testCase{tool: "dnscompare", name: "valores iguais aos do dig em 14 tipos", run: compareDig},
-		testCase{tool: "dnscompare", name: "diferenças entre servidores", run: compareServers},
-		testCase{tool: "dnscompare", name: "antes e depois de uma mudança real", run: compareSnapshot},
-		testCase{tool: "dnspropagation", name: "estado de cada resolvedor", run: propagationStates},
-		testCase{tool: "dnspropagation", name: "-wait até a mudança chegar", run: propagationWait},
-		testCase{tool: "dnspropagation", name: "resposta atual a partir da raiz", only: "docker", why: noContainer, run: propagationRoot},
-		testCase{tool: "dnspropagation", name: "resolvedores públicos", internet: true, slow: true, run: propagationPublic},
-		testCase{tool: "dnsbench", name: "consultas contadas no servidor", alone: true, run: benchCount},
-		testCase{tool: "dnsbench", name: "perda conhecida de 10%", alone: true, run: benchLoss},
-		testCase{tool: "dnsbench", name: "BIND nos quatro transportes", alone: true, run: benchBIND},
-		testCase{tool: "dnsbench", name: "limites, -yes e Ctrl-C", run: benchLimits},
+		testCase{tool: "dns-compliance", name: "resolvedor BIND em todos os transportes", run: complianceBIND},
+		testCase{tool: "dns-compliance", name: "autoritativo e nome não servido", run: complianceAuthority},
+		testCase{tool: "dns-compliance", name: "transferência de zona aberta e -strict", run: complianceAXFR},
+		testCase{tool: "dns-compliance", name: "servidor sem TCP, sem UDP e desligado", slow: true, run: complianceBroken},
+		testCase{tool: "dns-compliance", name: "um pacote UDP perdido", run: complianceLoss},
+		testCase{tool: "dns-mock", name: "respostas conferidas com o dig", run: mockDig},
+		testCase{tool: "dns-mock", name: "encerramento e porta ocupada", run: mockStop},
+		testCase{tool: "dns-mock", name: "aviso de -lab no macOS", only: "mac", why: dockerOnlyLab, run: mockLabMac},
+		testCase{tool: "dns-mock", name: "IPv6 (::1) com as outras ferramentas", only: "mac", why: "o IPv6 do Docker é testado no dns-delegation", run: mockIPv6},
+		testCase{tool: "dns-monitor", name: "-once nos quatro transportes", run: monitorOnce},
+		testCase{tool: "dns-monitor", name: "-once com falhas", run: monitorFailures},
+		testCase{tool: "dns-monitor", name: "contínuo: queda, volta e todos os destinos", slow: true, run: monitorContinuous},
+		testCase{tool: "dns-monitor", name: "syslog local", only: "mac", why: "não há soquete de syslog no contêiner", run: monitorLocalSyslog},
+		testCase{tool: "dns-delegation", name: "zona correta e zona divergente no BIND, por IPv4 e IPv6", only: "docker", why: noContainer, run: delegationBIND},
+		testCase{tool: "dns-delegation", name: "14 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
+		testCase{tool: "dns-delegation", name: "zona real com DNSSEC quebrado e zona inexistente", internet: true, slow: true, run: delegationBroken},
+		testCase{tool: "dns-compare", name: "valores iguais aos do dig em 14 tipos", run: compareDig},
+		testCase{tool: "dns-compare", name: "diferenças entre servidores", run: compareServers},
+		testCase{tool: "dns-compare", name: "antes e depois de uma mudança real", run: compareSnapshot},
+		testCase{tool: "dns-propagation", name: "estado de cada resolvedor", run: propagationStates},
+		testCase{tool: "dns-propagation", name: "-wait até a mudança chegar", run: propagationWait},
+		testCase{tool: "dns-propagation", name: "resposta atual a partir da raiz", only: "docker", why: noContainer, run: propagationRoot},
+		testCase{tool: "dns-propagation", name: "resolvedores públicos", internet: true, slow: true, run: propagationPublic},
+		testCase{tool: "dns-bench", name: "consultas contadas no servidor", alone: true, run: benchCount},
+		testCase{tool: "dns-bench", name: "perda conhecida de 10%", alone: true, run: benchLoss},
+		testCase{tool: "dns-bench", name: "BIND nos quatro transportes", alone: true, run: benchBIND},
+		testCase{tool: "dns-bench", name: "limites, -yes e Ctrl-C", run: benchLimits},
 		testCase{tool: "bundle", name: "todos os programas na imagem", only: "docker", why: dockerOnly, run: bundle},
 	)
 }
@@ -85,7 +85,7 @@ func usage(c *C, tool string) {
 	bad := c.run(tool, "-no-such-flag")
 	c.exit(bad, 2)
 	c.check(bad.out == "" && bad.err != "", "usage error: %s", bad)
-	if tool != "dnsmock" && !(tool == "dnsmonitor" && c.t.docker) { // these have defaults to run with
+	if tool != "dns-mock" && !(tool == "dns-monitor" && c.t.docker) { // these have defaults to run with
 		o := c.run(tool)
 		c.exit(o, 2)
 		c.check(o.out == "", "stdout without arguments: %s", o)
@@ -133,7 +133,7 @@ func complianceArgs(e endpoint, args ...string) []string {
 }
 
 func complianceBIND(c *C) {
-	o := c.run("dnscompliance", complianceArgs(c.t.r, "-insecure", c.t.r.host, "homolog.test")...)
+	o := c.run("dns-compliance", complianceArgs(c.t.r, "-insecure", c.t.r.host, "homolog.test")...)
 	var r report
 	c.exit(o, 0)
 	if !c.decode(o, &r) {
@@ -145,17 +145,17 @@ func complianceBIND(c *C) {
 	c.note("%d PASS, %d WARN, %d FAIL", r.Summary.Pass, r.Summary.Warn, r.Summary.Fail)
 	// The certificate is self-signed: without -insecure DoT must fail, and
 	// being optional it must not change the exit code.
-	o = c.run("dnscompliance", complianceArgs(c.t.r, c.t.r.host, "homolog.test")...)
+	o = c.run("dns-compliance", complianceArgs(c.t.r, c.t.r.host, "homolog.test")...)
 	c.exit(o, 0)
 	if c.decode(o, &r) {
 		c.check(r.status("transport.dot", "") != "PASS" && r.status("transport.doh-post", "") != "PASS", "self-signed certificate accepted")
 	}
-	text := c.run("dnscompliance", "-insecure", "-samples", "1", "-port", strconv.Itoa(c.t.r.dns), c.t.r.host, "homolog.test")
+	text := c.run("dns-compliance", "-insecure", "-samples", "1", "-port", strconv.Itoa(c.t.r.dns), c.t.r.host, "homolog.test")
 	c.check(text.code == 0 && strings.Contains(text.out, "RESULT: COMPLIANT") && !strings.Contains(text.out, "\x1b["), "text: %s", text)
 }
 
 func complianceAuthority(c *C) {
-	o := c.run("dnscompliance", complianceArgs(c.t.a, "-insecure", c.t.a.host, "homolog.test")...)
+	o := c.run("dns-compliance", complianceArgs(c.t.a, "-insecure", c.t.a.host, "homolog.test")...)
 	var r report
 	c.exit(o, 0)
 	if c.decode(o, &r) {
@@ -163,37 +163,37 @@ func complianceAuthority(c *C) {
 		c.want(r, "PASS", "", "transport.udp", "transport.tcp", "dnssec.dnskey")
 	}
 	args := complianceArgs(c.t.a, "-insecure", c.t.a.host, "not-served.example")
-	o = c.run("dnscompliance", args...)
+	o = c.run("dns-compliance", args...)
 	c.exit(o, 0)
 	if c.decode(o, &r) {
 		c.check(r.Verdict == "inconclusive", "verdict for REFUSED: %q", r.Verdict)
 	}
-	c.exit(c.run("dnscompliance", append([]string{"-strict"}, args...)...), 1)
+	c.exit(c.run("dns-compliance", append([]string{"-strict"}, args...)...), 1)
 	c.note("zona servida: conforme; REFUSED: inconclusivo")
 }
 
 func complianceAXFR(c *C) {
 	args := complianceArgs(c.t.a, "-insecure", c.t.a.host, "open.test")
-	o := c.run("dnscompliance", args...)
+	o := c.run("dns-compliance", args...)
 	var r report
 	c.exit(o, 0)
 	if c.decode(o, &r) {
 		c.want(r, "FAIL", "", "security.axfr")
 		c.check(r.Verdict == "compliant-core", "verdict %q", r.Verdict)
 	}
-	c.exit(c.run("dnscompliance", append([]string{"-strict"}, args...)...), 1)
+	c.exit(c.run("dns-compliance", append([]string{"-strict"}, args...)...), 1)
 	c.note("AXFR aberto detectado")
 }
 
 var ports int64 = 15400
 
-// mock starts dnsmock on the target and returns how the other programs and
+// mock starts dns-mock on the target and returns how the other programs and
 // dig reach it.
 func (c *C) mock(args ...string) (e endpoint, digHost string, stop, start func()) {
 	if c.t.docker {
 		name := fmt.Sprintf("%s-mock-%d", network, atomic.AddInt64(&containerSeq, 1))
 		e = endpoint{name, 5533, 8853, 8443}
-		run := []string{"run", "-d", "--label", label, "--name", name, "--network", network, image("dnsmock")}
+		run := []string{"run", "-d", "--label", label, "--name", name, "--network", network, image("dns-mock")}
 		if len(args) > 0 {
 			run = append(append(run, "-host", "0.0.0.0", "-port", "5533", "-tls-port", "8853", "-doh-port", "8443"), args...)
 		}
@@ -208,8 +208,8 @@ func (c *C) mock(args ...string) (e endpoint, digHost string, stop, start func()
 	all := append([]string{"-port", strconv.Itoa(p), "-tcp-port", strconv.Itoa(p), "-tls-port", strconv.Itoa(p + 1), "-doh-port", strconv.Itoa(p + 2)}, args...)
 	var cmd *exec.Cmd
 	start = func() {
-		cmd = exec.Command(filepath.Join("bin", "dnsmock"), all...)
-		c.check(cmd.Start() == nil, "dnsmock did not start")
+		cmd = exec.Command(filepath.Join("bin", "dns-mock"), all...)
+		c.check(cmd.Start() == nil, "dns-mock did not start")
 		time.Sleep(500 * time.Millisecond)
 	}
 	stop = func() {
@@ -227,7 +227,7 @@ func (c *C) mock(args ...string) (e endpoint, digHost string, stop, start func()
 func complianceBroken(c *C) {
 	for flag, id := range map[string]string{"-no-tcp": "transport.tcp", "-no-udp": "transport.udp"} {
 		e, _, _, _ := c.mock(flag)
-		o := c.run("dnscompliance", complianceArgs(e, "-insecure", "-timeout", "500ms", "-types", "A", e.host, "example.test")...)
+		o := c.run("dns-compliance", complianceArgs(e, "-insecure", "-timeout", "500ms", "-types", "A", e.host, "example.test")...)
 		var r report
 		c.exit(o, 1)
 		if c.decode(o, &r) {
@@ -236,14 +236,14 @@ func complianceBroken(c *C) {
 		}
 	}
 	off := endpoint{c.t.a.host, 9, 9, 9}
-	o := c.run("dnscompliance", complianceArgs(off, "-timeout", "500ms", off.host, "example.test")...)
+	o := c.run("dns-compliance", complianceArgs(off, "-timeout", "500ms", off.host, "example.test")...)
 	c.exit(o, 1)
 	c.check(o.took < 45*time.Second, "took %s with the server off", o.took)
 	c.note("desligado: termina em %.0f s", o.took.Seconds())
 }
 
 func compliancePublic(c *C, server, url string) {
-	o := c.run("dnscompliance", "-json", "-samples", "2", "-timeout", "4s", "-doh-url", url, server, "example.com")
+	o := c.run("dns-compliance", "-json", "-samples", "2", "-timeout", "4s", "-doh-url", url, server, "example.com")
 	var r report
 	if c.decode(o, &r) {
 		c.check(o.code == 0, "exit %d: %s", o.code, r.failures())
@@ -260,7 +260,7 @@ func complianceLoss(c *C) {
 		return
 	}
 	defer srv.conn.Close()
-	o := c.run("dnscompliance", "-json", "-samples", "1", "-timeout", "500ms", "-types", "A", "-port", strconv.Itoa(srv.port), c.t.host, "example.test")
+	o := c.run("dns-compliance", "-json", "-samples", "1", "-timeout", "500ms", "-types", "A", "-port", strconv.Itoa(srv.port), c.t.host, "example.test")
 	var r report
 	if c.decode(o, &r) {
 		c.want(r, "PASS", "", "transport.udp")
@@ -289,7 +289,7 @@ func mockDig(c *C) {
 
 func mockStop(c *C) {
 	for _, sig := range []os.Signal{syscall.SIGTERM, os.Interrupt} {
-		o := c.runWith(opts{after: 2 * time.Second, sig: sig}, "dnsmock", "-port", "0")
+		o := c.runWith(opts{after: 2 * time.Second, sig: sig}, "dns-mock", "-port", "0")
 		c.exit(o, 0)
 		c.check(o.took < 6*time.Second, "%s: took %s to stop", sig, o.took)
 	}
@@ -299,31 +299,31 @@ func mockStop(c *C) {
 	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if c.check(err == nil, "%v", err) {
 		defer conn.Close()
-		o := c.runWith(opts{after: 3 * time.Second, sig: syscall.SIGTERM}, "dnsmock", "-port", strconv.Itoa(conn.LocalAddr().(*net.UDPAddr).Port))
+		o := c.runWith(opts{after: 3 * time.Second, sig: syscall.SIGTERM}, "dns-mock", "-port", strconv.Itoa(conn.LocalAddr().(*net.UDPAddr).Port))
 		c.check(o.code == 1 && o.err != "", "port in use: %s", o)
 	}
 }
 
 func mockLabMac(c *C) {
-	o := c.run("dnsmock", "-lab", "-port", "15533")
+	o := c.run("dns-mock", "-lab", "-port", "15533")
 	c.exit(o, 1)
 	c.check(strings.Contains(o.err, "Docker"), "no hint: %s", o)
 }
 
 func mockIPv6(c *C) {
 	p := int(atomic.AddInt64(&ports, 3))
-	cmd := exec.Command(filepath.Join("bin", "dnsmock"), "-host", "::1", "-port", strconv.Itoa(p), "-tcp-port", strconv.Itoa(p), "-tls-port", strconv.Itoa(p+1), "-doh-port", strconv.Itoa(p+2))
-	if !c.check(cmd.Start() == nil, "dnsmock did not start on ::1") {
+	cmd := exec.Command(filepath.Join("bin", "dns-mock"), "-host", "::1", "-port", strconv.Itoa(p), "-tcp-port", strconv.Itoa(p), "-tls-port", strconv.Itoa(p+1), "-doh-port", strconv.Itoa(p+2))
+	if !c.check(cmd.Start() == nil, "dns-mock did not start on ::1") {
 		return
 	}
 	defer func() { _ = cmd.Process.Signal(syscall.SIGTERM); _ = cmd.Wait() }()
 	time.Sleep(500 * time.Millisecond)
 	s := fmt.Sprintf("[::1]:%d", p)
-	c.exit(c.run("dnscompliance", "-insecure", "-samples", "1", "-tls-port", strconv.Itoa(p+1), "-doh-url", fmt.Sprintf("https://[::1]:%d/dns-query", p+2), s, "example.test"), 0)
-	c.exit(c.run("dnsmonitor", "-once", s, "example.test"), 0)
-	c.exit(c.run("dnscompare", "-insecure", "-servers", fmt.Sprintf("%s,tcp://%s,dot://[::1]:%d,https://[::1]:%d/dns-query", s, s, p+1, p+2), "example.test"), 0)
-	c.exit(c.run("dnspropagation", "-resolvers", s, "-expect", "192.0.2.20", "www.example.test"), 0)
-	c.exit(c.run("dnsbench", "-qps", "100", "-duration", "1s", "-max-loss", "0", s, "example.test"), 0)
+	c.exit(c.run("dns-compliance", "-insecure", "-samples", "1", "-tls-port", strconv.Itoa(p+1), "-doh-url", fmt.Sprintf("https://[::1]:%d/dns-query", p+2), s, "example.test"), 0)
+	c.exit(c.run("dns-monitor", "-once", s, "example.test"), 0)
+	c.exit(c.run("dns-compare", "-insecure", "-servers", fmt.Sprintf("%s,tcp://%s,dot://[::1]:%d,https://[::1]:%d/dns-query", s, s, p+1, p+2), "example.test"), 0)
+	c.exit(c.run("dns-propagation", "-resolvers", s, "-expect", "192.0.2.20", "www.example.test"), 0)
+	c.exit(c.run("dns-bench", "-qps", "100", "-duration", "1s", "-max-loss", "0", s, "example.test"), 0)
 	c.note("cinco ferramentas por ::1")
 }
 
@@ -334,7 +334,7 @@ func monitorOnce(c *C) {
 		"dot": {"-transport", "dot", "-insecure", fmt.Sprintf("%s:%d", r.host, r.dot)},
 		"doh": {"-transport", "doh", "-insecure", "-doh-url", r.url(), r.host},
 	} {
-		o := c.run("dnsmonitor", append(append([]string{"-once", "-json"}, args...), "www.homolog.test")...)
+		o := c.run("dns-monitor", append(append([]string{"-once", "-json"}, args...), "www.homolog.test")...)
 		var ev struct {
 			OK        bool
 			Transport string
@@ -344,7 +344,7 @@ func monitorOnce(c *C) {
 			c.check(ev.OK && ev.Transport == name, "%s: %s", name, o)
 		}
 	}
-	o := c.run("dnsmonitor", "-once", "-kind", "authoritative", c.t.a.udp(), "homolog.test", "drift.test")
+	o := c.run("dns-monitor", "-once", "-kind", "authoritative", c.t.a.udp(), "homolog.test", "drift.test")
 	c.exit(o, 0)
 	c.check(strings.Count(o.out, "OK") == 2, "authoritative: %s", o)
 	c.note("UDP, TCP, DoT e DoH; recursivo e autoritativo")
@@ -362,14 +362,14 @@ func monitorFailures(c *C) {
 		"latency":  {[]string{"-max-latency", "1us", c.t.r.udp(), "www.homolog.test"}, "ms"},
 		"off":      {[]string{"-timeout", "500ms", c.t.a.host + ":9", "www.homolog.test"}, "FAIL"},
 	} {
-		o := c.run("dnsmonitor", append([]string{"-once"}, tc.args...)...)
+		o := c.run("dns-monitor", append([]string{"-once"}, tc.args...)...)
 		c.exit(o, 1)
 		c.check(strings.Contains(o.out, tc.want), "%s: no %q in %s", name, tc.want, o)
 	}
 	dir := c.tempDir()
 	_ = os.WriteFile(filepath.Join(dir, "bad.json"), []byte(`{"sensors":[{"name":"x","kind":"recursive","servr":"1.1.1.1"}]}`), 0o644)
 	o := opts{dir: dir}
-	c.exit(c.runWith(o, "dnsmonitor", "-once", "-config", c.path(o, "bad.json")), 2)
+	c.exit(c.runWith(o, "dns-monitor", "-once", "-config", c.path(o, "bad.json")), 2)
 	c.note("NXDOMAIN, SERVFAIL de DNSSEC, REFUSED, sem recursão, lento e desligado")
 }
 
@@ -403,10 +403,10 @@ func monitorContinuous(c *C) {
 	_ = os.WriteFile(file, conf, 0o644)
 	args := []string{"-config", file}
 	if c.t.docker { // the image reads this path by default
-		o.mounts, args = []string{file + ":/etc/dnsmonitor.json:ro"}, nil
+		o.mounts, args = []string{file + ":/etc/dns-monitor.json:ro"}, nil
 	}
 	done := make(chan output, 1)
-	go func() { done <- c.runWith(o, "dnsmonitor", args...) }()
+	go func() { done <- c.runWith(o, "dns-monitor", args...) }()
 	time.Sleep(4 * time.Second)
 	stop()
 	time.Sleep(5 * time.Second)
@@ -434,9 +434,9 @@ func monitorContinuous(c *C) {
 
 func monitorLocalSyslog(c *C) {
 	name := fmt.Sprintf("h%d.homolog.test", time.Now().UnixNano())
-	c.runWith(opts{after: 4 * time.Second, sig: syscall.SIGTERM}, "dnsmonitor", "-interval", "1s", "-failures", "1", "-syslog", "local", c.t.r.udp(), name)
+	c.runWith(opts{after: 4 * time.Second, sig: syscall.SIGTERM}, "dns-monitor", "-interval", "1s", "-failures", "1", "-syslog", "local", c.t.r.udp(), name)
 	for i := 0; i < 5; i++ {
-		out, err := sh(c.ctx, "", "/usr/bin/log", "show", "--last", "1m", "--style", "compact", "--predicate", `process == "dnsmonitor" OR eventMessage CONTAINS "`+name+`"`)
+		out, err := sh(c.ctx, "", "/usr/bin/log", "show", "--last", "1m", "--style", "compact", "--predicate", `process == "dns-monitor" OR eventMessage CONTAINS "`+name+`"`)
 		if err == nil && strings.Contains(out, name) {
 			c.note("encontrado no log unificado")
 			return
@@ -448,7 +448,7 @@ func monitorLocalSyslog(c *C) {
 
 func delegationBIND(c *C) {
 	root := net4 + "10," + net6 + "10"
-	o := c.run("dnsdelegation", "-json", "-root", root, "homolog.test")
+	o := c.run("dns-delegation", "-json", "-root", root, "homolog.test")
 	var r report
 	c.exit(o, 0)
 	if !c.decode(o, &r) {
@@ -460,13 +460,13 @@ func delegationBIND(c *C) {
 	c.want(r, "PASS", "", "delegation.parent", "delegation.glue", "delegation.glue-match", "consistency.parent-child", "consistency.serial", "dnssec.ds", "dnssec.signatures")
 	c.check(r.Summary.Fail == 0, "failures: %s", o)
 	// The root over IPv6 only.
-	c.exit(c.run("dnsdelegation", "-root", net6+"10", "homolog.test"), 0)
-	o = c.run("dnsdelegation", "-json", "-root", root, "drift.test")
+	c.exit(c.run("dns-delegation", "-root", net6+"10", "homolog.test"), 0)
+	o = c.run("dns-delegation", "-json", "-root", root, "drift.test")
 	c.exit(o, 0)
 	if c.decode(o, &r) {
 		c.want(r, "WARN", "", "consistency.serial")
 	}
-	o = c.run("dnsdelegation", "-json", "-root", root, "absent.test")
+	o = c.run("dns-delegation", "-json", "-root", root, "absent.test")
 	c.exit(o, 1)
 	c.note("DS e assinaturas do dnssec-signzone aceitos; 4 endereços, 2 deles IPv6")
 }
@@ -480,9 +480,9 @@ func delegationLab(c *C) {
 		{"expired", "0", "FAIL", "dnssec.signatures"}, {"open", "0", "WARN", "ns.recursion"}, {"outside", "0", "PASS", "delegation.glue"},
 		{"loop", "1", "FAIL", "ns.address"}, {"alias", "0", "FAIL", "ns.cname"},
 	}
-	script := "dnsmock -lab -port 5533 >/dev/null & sleep 1\n"
+	script := "dns-mock -lab -port 5533 >/dev/null & sleep 1\n"
 	for _, z := range zones {
-		script += fmt.Sprintf("dnsdelegation -json -timeout 700ms -root 127.0.0.1 -port 5533 %s.test > /tmp/o; echo \"@@ %s $?\"; cat /tmp/o\n", z.zone, z.zone)
+		script += fmt.Sprintf("dns-delegation -json -timeout 700ms -root 127.0.0.1 -port 5533 %s.test > /tmp/o; echo \"@@ %s $?\"; cat /tmp/o\n", z.zone, z.zone)
 	}
 	out, err := docker(c.ctx, "run", "--rm", "--label", label, image("bundle"), "sh", "-c", script)
 	if !c.check(err == nil, "%v", err) {
@@ -507,7 +507,7 @@ func delegationLab(c *C) {
 
 func delegationReal(c *C, zone string) {
 	// One server of iana.org takes about 3 s over TCP, with dig too.
-	o := c.run("dnsdelegation", "-json", "-timeout", "10s", zone)
+	o := c.run("dns-delegation", "-json", "-timeout", "10s", zone)
 	var r report
 	if !c.decode(o, &r) {
 		return
@@ -523,20 +523,20 @@ func delegationReal(c *C, zone string) {
 		}
 	}
 	for _, ns := range want {
-		c.check(seen[ns], "dig lists %s, dnsdelegation does not: %v", ns, seen)
+		c.check(seen[ns], "dig lists %s, dns-delegation does not: %v", ns, seen)
 	}
 	c.check(len(seen) == len(want), "%d servers, dig has %d", len(seen), len(want))
 	c.note("os mesmos %d NS", len(want))
 }
 
 func delegationBroken(c *C) {
-	o := c.run("dnsdelegation", "-json", "dnssec-failed.org")
+	o := c.run("dns-delegation", "-json", "dnssec-failed.org")
 	var r report
 	if c.decode(o, &r) {
 		c.check(o.code == 0, "exit %d: %s", o.code, r.failures())
 		c.want(r, "FAIL", "", "dnssec.ds")
 	}
-	c.exit(c.run("dnsdelegation", "this-zone-does-not-exist-homologation.com"), 1)
+	c.exit(c.run("dns-delegation", "this-zone-does-not-exist-homologation.com"), 1)
 	c.note("DS de dnssec-failed.org reprovado")
 }
 
@@ -562,7 +562,7 @@ func compareDig(c *C) {
 		n += len(types)
 	}
 	o.stdin = list.String()
-	res := c.runWith(o, "dnscompare", "-norecurse", "-servers", c.t.a.udp(), "-file", "-", "-save", c.path(o, "a.json"))
+	res := c.runWith(o, "dns-compare", "-norecurse", "-servers", c.t.a.udp(), "-file", "-", "-save", c.path(o, "a.json"))
 	c.exit(res, 0)
 	data, _ := os.ReadFile(filepath.Join(o.dir, "a.json"))
 	var snap struct {
@@ -617,9 +617,9 @@ type comparison struct {
 func compareServers(c *C) {
 	a, b, r := c.t.a, c.t.b, c.t.r
 	all := strings.Join([]string{a.udp(), a.tcp(), a.tls(), a.url(), b.udp()}, ",")
-	o := c.run("dnscompare", "-norecurse", "-insecure", "-servers", all, "homolog.test", "all.homolog.test", "missing.homolog.test")
+	o := c.run("dns-compare", "-norecurse", "-insecure", "-servers", all, "homolog.test", "all.homolog.test", "missing.homolog.test")
 	c.exit(o, 0)
-	o = c.run("dnscompare", "-json", "-norecurse", "-types", "A,NS", "-servers", a.udp()+","+b.udp(), "www.drift.test", "mail.drift.test", "drift.test")
+	o = c.run("dns-compare", "-json", "-norecurse", "-types", "A,NS", "-servers", a.udp()+","+b.udp(), "www.drift.test", "mail.drift.test", "drift.test")
 	var v comparison
 	c.exit(o, 1)
 	if c.decode(o, &v) {
@@ -629,24 +629,24 @@ func compareServers(c *C) {
 		}
 	}
 	// The resolver sets RA and not AA; the values are the same.
-	c.exit(c.run("dnscompare", "-types", "A", "-servers", a.udp()+","+r.udp(), "www.homolog.test"), 0)
-	c.exit(c.run("dnscompare", "-types", "A", "-flags", "-servers", a.udp()+","+r.udp(), "www.homolog.test"), 1)
-	c.exit(c.run("dnscompare", "-timeout", "500ms", "-types", "A", "-servers", a.udp()+","+a.host+":9", "www.homolog.test"), 1)
+	c.exit(c.run("dns-compare", "-types", "A", "-servers", a.udp()+","+r.udp(), "www.homolog.test"), 0)
+	c.exit(c.run("dns-compare", "-types", "A", "-flags", "-servers", a.udp()+","+r.udp(), "www.homolog.test"), 1)
+	c.exit(c.run("dns-compare", "-timeout", "500ms", "-types", "A", "-servers", a.udp()+","+a.host+":9", "www.homolog.test"), 1)
 	c.note("UDP, TCP, DoT e DoH iguais; a única diferença plantada foi achada")
 }
 
 func compareSnapshot(c *C) {
 	o, name := opts{dir: c.tempDir()}, c.t.name+"save"
 	file := c.path(o, "before.json")
-	c.exit(c.runWith(o, "dnscompare", "-norecurse", "-types", "A", "-servers", c.t.b.udp(), "-save", file, name+".change.test"), 0)
+	c.exit(c.runWith(o, "dns-compare", "-norecurse", "-types", "A", "-servers", c.t.b.udp(), "-save", file, name+".change.test"), 0)
 	again := []string{"-norecurse", "-servers", c.t.b.udp(), "-baseline", file}
-	c.exit(c.runWith(o, "dnscompare", again...), 0)
+	c.exit(c.runWith(o, "dns-compare", again...), 0)
 	err := update(c.ctx, name, "192.0.2.99")
 	c.check(err == nil, "%v", err)
-	res := c.runWith(o, "dnscompare", again...)
+	res := c.runWith(o, "dns-compare", again...)
 	c.exit(res, 1)
 	c.check(strings.Contains(res.out, "192.0.2.99") && strings.Contains(res.out, "192.0.2.1"), "difference: %s", res)
-	c.exit(c.runWith(o, "dnscompare", "-timeout", "500ms", "-servers", c.t.b.host+":9", "-save", c.path(o, "none.json"), "a.test"), 1)
+	c.exit(c.runWith(o, "dns-compare", "-timeout", "500ms", "-servers", c.t.b.host+":9", "-save", c.path(o, "none.json"), "a.test"), 1)
 	_, err = os.Stat(filepath.Join(o.dir, "none.json"))
 	c.check(os.IsNotExist(err), "a file was saved without answers")
 	c.note("mudança feita com nsupdate detectada")
@@ -659,32 +659,32 @@ type round struct {
 
 func propagationStates(c *C) {
 	list := strings.Join([]string{c.t.a.udp(), c.t.b.udp(), c.t.a.host + ":9"}, ",")
-	o := c.run("dnspropagation", "-json", "-timeout", "700ms", "-resolvers", list, "-expect", "192.0.2.80", "www.drift.test")
+	o := c.run("dns-propagation", "-json", "-timeout", "700ms", "-resolvers", list, "-expect", "192.0.2.80", "www.drift.test")
 	var r round
 	c.exit(o, 1)
 	if c.decode(o, &r) {
 		c.check(!r.Complete && r.Counts.Current == 1 && r.Counts.Outdated == 1 && r.Counts.Unavailable == 1, "%+v", r)
 	}
-	o = c.run("dnspropagation", "-json", "-resolvers", c.t.r.udp(), "-expect", "192.0.2.80", "www.bogus.test")
+	o = c.run("dns-propagation", "-json", "-resolvers", c.t.r.udp(), "-expect", "192.0.2.80", "www.bogus.test")
 	c.exit(o, 1)
 	if c.decode(o, &r) {
 		c.check(r.Counts.Failing == 1, "DNSSEC failure: %+v", r)
 	}
-	c.exit(c.run("dnspropagation", "-insecure", "-resolvers", c.t.r.tls()+","+c.t.r.url()+","+c.t.r.tcp(), "-expect", "192.0.2.80", "www.homolog.test"), 0)
+	c.exit(c.run("dns-propagation", "-insecure", "-resolvers", c.t.r.tls()+","+c.t.r.url()+","+c.t.r.tcp(), "-expect", "192.0.2.80", "www.homolog.test"), 0)
 	c.note("current, outdated, failing e unavailable")
 }
 
 func propagationWait(c *C) {
 	name := c.t.name
 	args := []string{"-interval", "5s", "-expect", "192.0.2.77", "-resolvers", c.t.b.udp() + "," + c.t.r.udp(), name + ".change.test"}
-	o := c.runWith(opts{after: 2 * time.Second, sig: os.Interrupt}, "dnspropagation", append([]string{"-wait", "60s"}, args...)...)
+	o := c.runWith(opts{after: 2 * time.Second, sig: os.Interrupt}, "dns-propagation", append([]string{"-wait", "60s"}, args...)...)
 	c.exit(o, 1)
 	c.check(o.took < 6*time.Second, "took %s to stop", o.took)
 	go func() {
 		time.Sleep(3 * time.Second)
 		_ = update(c.ctx, name, "192.0.2.77")
 	}()
-	o = c.runWith(opts{}, "dnspropagation", append([]string{"-wait", "60s"}, args...)...)
+	o = c.runWith(opts{}, "dns-propagation", append([]string{"-wait", "60s"}, args...)...)
 	c.exit(o, 0)
 	c.check(o.took > 4*time.Second && o.took < 30*time.Second, "finished after %s", o.took)
 	c.note("completou %.0f s depois de iniciar; a mudança foi aos 3 s", o.took.Seconds())
@@ -694,25 +694,25 @@ func propagationRoot(c *C) {
 	root := []string{"-json", "-root", net4 + "10", "-resolvers", "r"}
 	var r round
 	for _, name := range []string{"www.homolog.test", "alias.homolog.test", "missing.homolog.test"} {
-		o := c.run("dnspropagation", append(root, name)...)
+		o := c.run("dns-propagation", append(root, name)...)
 		c.exit(o, 0)
 		if c.decode(o, &r) {
 			c.check(r.Complete && r.Counts.Current == 1, "%s: %s", name, o)
 		}
 	}
-	c.exit(c.run("dnspropagation", append(root, "www.drift.test")...), 1) // the zone's servers disagree
+	c.exit(c.run("dns-propagation", append(root, "www.drift.test")...), 1) // the zone's servers disagree
 	c.note("A, CNAME e NXDOMAIN; zona divergente não completa")
 }
 
 func propagationPublic(c *C) {
-	o := c.run("dnspropagation", "-json", "iana.org")
+	o := c.run("dns-propagation", "-json", "iana.org")
 	var r round
 	if c.decode(o, &r) {
 		c.check(r.Counts.Outdated == 0 && r.Counts.Failing == 0 && r.Counts.Current >= 12, "%+v", r)
 		c.exit(o, 0)
 		c.note("%d de 17 com a resposta atual, %d sem resposta", r.Counts.Current, r.Counts.Unavailable)
 	}
-	c.exit(c.run("dnspropagation", "-expect", "192.0.2.1", "iana.org"), 1)
+	c.exit(c.run("dns-propagation", "-expect", "192.0.2.1", "iana.org"), 1)
 }
 
 type benchResult struct {
@@ -729,7 +729,7 @@ func benchCount(c *C) {
 		return
 	}
 	defer srv.conn.Close()
-	o := c.run("dnsbench", "-json", "-qps", "2000", "-duration", "3s", "-max-loss", "0.5", fmt.Sprintf("%s:%d", c.t.host, srv.port), "example.test")
+	o := c.run("dns-bench", "-json", "-qps", "2000", "-duration", "3s", "-max-loss", "0.5", fmt.Sprintf("%s:%d", c.t.host, srv.port), "example.test")
 	var r benchResult
 	c.exit(o, 0)
 	if c.decode(o, &r) {
@@ -748,20 +748,20 @@ func benchLoss(c *C) {
 	defer srv.conn.Close()
 	args := []string{"-json", "-qps", "500", "-duration", "2s", "-timeout", "1s"}
 	server := fmt.Sprintf("%s:%d", c.t.host, srv.port)
-	o := c.run("dnsbench", append(args, server, "example.test")...)
+	o := c.run("dns-bench", append(args, server, "example.test")...)
 	var r benchResult
 	c.exit(o, 0)
 	if c.decode(o, &r) {
 		c.check(r.Sent == 1000 && r.Loss >= 10 && r.Loss < 10.5 && r.Timeouts == r.Sent-r.Answered, "%+v", r)
 		c.note("mediu %.2f%%", r.Loss)
 	}
-	c.exit(c.run("dnsbench", append(args, "-duration", "1s", "-max-loss", "5", server, "example.test")...), 1)
+	c.exit(c.run("dns-bench", append(args, "-duration", "1s", "-max-loss", "5", server, "example.test")...), 1)
 }
 
 func benchBIND(c *C) {
 	r := c.t.r
 	for _, s := range []string{r.udp(), r.tcp(), r.tls(), r.url()} {
-		o := c.run("dnsbench", "-json", "-insecure", "-qps", "300", "-duration", "2s", "-max-loss", "0", s, "www.homolog.test")
+		o := c.run("dns-bench", "-json", "-insecure", "-qps", "300", "-duration", "2s", "-max-loss", "0", s, "www.homolog.test")
 		var b benchResult
 		c.exit(o, 0)
 		if c.decode(o, &b) {
@@ -773,13 +773,13 @@ func benchBIND(c *C) {
 
 func benchLimits(c *C) {
 	for _, s := range []string{"192.0.2.53", "tcp://198.51.100.1", "https://203.0.113.9/dns-query"} {
-		o := c.run("dnsbench", "-qps", "1", "-duration", "1s", s, "example.test")
+		o := c.run("dns-bench", "-qps", "1", "-duration", "1s", s, "example.test")
 		c.exit(o, 2)
 		c.check(strings.Contains(o.err, "-yes") && !strings.Contains(o.err, "Sending"), "%s", o)
 	}
-	c.exit(c.run("dnsbench", "-qps", "50001", c.t.a.udp(), "homolog.test"), 2)
-	c.exit(c.run("dnsbench", "-duration", "61m", c.t.a.udp(), "homolog.test"), 2)
-	o := c.runWith(opts{after: 3 * time.Second, sig: os.Interrupt}, "dnsbench", "-json", "-norecurse", "-duration", "60s", c.t.a.udp(), "homolog.test")
+	c.exit(c.run("dns-bench", "-qps", "50001", c.t.a.udp(), "homolog.test"), 2)
+	c.exit(c.run("dns-bench", "-duration", "61m", c.t.a.udp(), "homolog.test"), 2)
+	o := c.runWith(opts{after: 3 * time.Second, sig: os.Interrupt}, "dns-bench", "-json", "-norecurse", "-duration", "60s", c.t.a.udp(), "homolog.test")
 	var r benchResult
 	c.exit(o, 0)
 	if c.decode(o, &r) {

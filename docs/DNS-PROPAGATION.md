@@ -1,4 +1,4 @@
-# dnspropagation
+# dns-propagation
 
 Mostra quais resolvedores públicos já têm a resposta atual de um nome e, se pedido, espera
 até todos terem.
@@ -6,11 +6,11 @@ até todos terem.
 ## Uso
 
 ```bash
-dnspropagation www.example.com                      # tipo A
-dnspropagation example.com MX
-dnspropagation -expect 192.0.2.10 www.example.com   # valor esperado
-dnspropagation -wait 30m example.com NS             # espera; sai com 0 ao completar
-docker run --rm tmsoftbrasil/dnspropagation www.example.com
+dns-propagation www.example.com                      # tipo A
+dns-propagation example.com MX
+dns-propagation -expect 192.0.2.10 www.example.com   # valor esperado
+dns-propagation -wait 30m example.com NS             # espera; sai com 0 ao completar
+docker run --rm tmsoftbrasil/dns-propagation www.example.com
 ```
 
 ## Como a resposta atual é definida
@@ -49,7 +49,7 @@ de uso.
 | `-timeout` | `3s` | Limite por consulta; por UDP há uma segunda tentativa |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-root`, `-port` | Internet | Outra raiz e porta dos servidores da zona (laboratório) |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dnscompliance` |
+| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
 
 Um resolvedor é `host[:porta]`, `tcp://host`, `dot://host` ou `https://host/dns-query`.
 

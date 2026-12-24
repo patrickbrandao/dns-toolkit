@@ -1,6 +1,6 @@
 // Package mockdns runs a small, RFC-friendly authoritative/recursive DNS
 // server over UDP, TCP, DNS-over-TLS and DNS-over-HTTPS. It serves a fixed
-// example zone and is used by the integration tests and by cmd/dnsmock for
+// example zone and is used by the integration tests and by cmd/dns-mock for
 // offline demos of the toolkit.
 package mockdns
 

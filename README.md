@@ -5,17 +5,17 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 
 | Programa | Função |
 |---|---|
-| `dnscompliance` | Testa a conformidade de um servidor com as RFCs de DNS |
-| `dnscompare` | Mostra diferenças entre servidores, ou antes e depois de uma mudança ([documentação](docs/DNSCOMPARE.md)) |
-| `dnsdelegation` | Verifica a delegação de uma zona: pai, glue, servidores, consistência e DS ([documentação](docs/DNSDELEGATION.md)) |
-| `dnsmonitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNSMONITOR.md)) |
-| `dnspropagation` | Mostra quais resolvedores públicos já têm a resposta atual ([documentação](docs/DNSPROPAGATION.md)) |
-| `dnsbench` | Mede um servidor sob carga, com taxa e duração limitadas ([documentação](docs/DNSBENCH.md)) |
-| `dnsmock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
+| `dns-compliance` | Testa a conformidade de um servidor com as RFCs de DNS |
+| `dns-compare` | Mostra diferenças entre servidores, ou antes e depois de uma mudança ([documentação](docs/DNS-COMPARE.md)) |
+| `dns-delegation` | Verifica a delegação de uma zona: pai, glue, servidores, consistência e DS ([documentação](docs/DNS-DELEGATION.md)) |
+| `dns-monitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNS-MONITOR.md)) |
+| `dns-propagation` | Mostra quais resolvedores públicos já têm a resposta atual ([documentação](docs/DNS-PROPAGATION.md)) |
+| `dns-bench` | Mede um servidor sob carga, com taxa e duração limitadas ([documentação](docs/DNS-BENCH.md)) |
+| `dns-mock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
 
 O que vem a seguir está em [docs/ROADMAP.md](docs/ROADMAP.md).
 
-O `dnscompliance` verifica UDP, TCP, DNS-over-TLS (DoT), DNS-over-HTTPS (DoH), EDNS0, tipos de
+O `dns-compliance` verifica UDP, TCP, DNS-over-TLS (DoT), DNS-over-HTTPS (DoH), EDNS0, tipos de
 registro, respostas negativas, DNSSEC, transferência de zona e aspectos de
 segurança — sempre mostrando latência, recursos suportados e não suportados,
 erros e a RFC relacionada a cada verificação.
@@ -41,7 +41,7 @@ sudo apt install -y bind9-dnsutils ca-certificates
 ```bash
 git clone https://github.com/patrickbrandao/dns-toolkit.git && cd dns-toolkit
 make build          # gera todos os programas em bin/
-make dnscompliance  # gera só um programa
+make dns-compliance  # gera só um programa
 make test           # testes unitários + integração com servidor mock
 make demo           # sobe o mock e roda um relatório completo
 make homologation   # testa binários e imagens contra BIND, dig e internet (docs/HOMOLOGACAO.md)
@@ -57,50 +57,50 @@ Há uma imagem por programa, com o nome do programa, e a `tmsoftbrasil/dns-toolk
 todos. Todas existem para amd64 e arm64:
 
 ```bash
-docker run --rm tmsoftbrasil/dnscompliance 1.1.1.1 example.com
-docker run --rm tmsoftbrasil/dns-toolkit dnscompliance 1.1.1.1 example.com
+docker run --rm tmsoftbrasil/dns-compliance 1.1.1.1 example.com
+docker run --rm tmsoftbrasil/dns-toolkit dns-compliance 1.1.1.1 example.com
 docker run --rm -it tmsoftbrasil/dns-toolkit   # shell com todos os programas
 
 # servidor de laboratório
 docker run --rm -p 5533:5533/udp -p 5533:5533/tcp -p 8853:8853 -p 8443:8443 \
-  tmsoftbrasil/dnsmock
+  tmsoftbrasil/dns-mock
 ```
 
 As imagens rodam sem root. Para gerá-las localmente, use `make docker` ou, para uma só,
-`make docker-dnscompliance`. Para outro registro, passe o prefixo:
+`make docker-dns-compliance`. Para outro registro, passe o prefixo:
 `make docker IMAGE_PREFIX=registro.exemplo/projeto`.
 
 ## Uso
 
 ```bash
-dnscompliance [flags] <servidor> <nome> [nome...]
+dns-compliance [flags] <servidor> <nome> [nome...]
 ```
 
 Exemplos:
 
 ```bash
 # Resolvedor público
-./bin/dnscompliance 1.1.1.1 example.com
+./bin/dns-compliance 1.1.1.1 example.com
 
 # Vários nomes e apenas alguns tipos de registro
-./bin/dnscompliance -types A,AAAA,MX,TXT -samples 10 8.8.8.8 example.com example.org
+./bin/dns-compliance -types A,AAAA,MX,TXT -samples 10 8.8.8.8 example.com example.org
 
 # DoH explícito (Google) e DoT na porta 853
-./bin/dnscompliance -doh-url https://dns.google/dns-query dns.google example.com
+./bin/dns-compliance -doh-url https://dns.google/dns-query dns.google example.com
 
 # Servidor com certificado privado / laboratório
-./bin/dnscompliance -insecure -tls-server-name dns.lab.test -doh-url https://dns.lab.test/dns-query 192.0.2.53 lab.test
+./bin/dns-compliance -insecure -tls-server-name dns.lab.test -doh-url https://dns.lab.test/dns-query 192.0.2.53 lab.test
 
 # Saída JSON (para CI)
-./bin/dnscompliance -json 1.1.1.1 example.com > report.json
+./bin/dns-compliance -json 1.1.1.1 example.com > report.json
 
 # Servidor mock local, sem internet
 make mock           # terminal 1
-./bin/dnscompliance -insecure -port 5533 -tls-port 8853 \
+./bin/dns-compliance -insecure -port 5533 -tls-port 8853 \
   -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test   # terminal 2
 ```
 
-### Flags do `dnscompliance`
+### Flags do `dns-compliance`
 
 | Flag | Padrão | Descrição |
 |---|---|---|
@@ -174,13 +174,13 @@ sudo apt install -y golang-go make git ca-certificates bind9-dnsutils openssl
 ## Estrutura
 
 ```
-cmd/dnscompliance/   testador de conformidade
-cmd/dnsbench/        medidor de carga
-cmd/dnscompare/      comparador de respostas
-cmd/dnsdelegation/   verificador de delegação
-cmd/dnsmonitor/      monitor de servidores
-cmd/dnspropagation/  verificador de propagação
-cmd/dnsmock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
+cmd/dns-compliance/   testador de conformidade
+cmd/dns-bench/        medidor de carga
+cmd/dns-compare/      comparador de respostas
+cmd/dns-delegation/   verificador de delegação
+cmd/dns-monitor/      monitor de servidores
+cmd/dns-propagation/  verificador de propagação
+cmd/dns-mock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
 internal/dnsmsg/     codec DNS (wire format) sem dependências
 internal/client/     trocas DNS por UDP, TCP, DoT e DoH
 internal/checker/    verificações e registro com IDs

@@ -1,4 +1,4 @@
-// Command dnscompliance tests a DNS server against mandatory and recommended
+// Command dns-compliance tests a DNS server against mandatory and recommended
 // DNS RFC behaviour over UDP, TCP, DNS-over-TLS and DNS-over-HTTPS.
 package main
 
@@ -37,7 +37,7 @@ type options struct {
 	names         []string
 }
 
-const prog = "dnscompliance"
+const prog = "dns-compliance"
 
 func main() { os.Exit(run(os.Args[1:])) }
 

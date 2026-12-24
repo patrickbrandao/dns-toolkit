@@ -1,4 +1,4 @@
-# dnscompare
+# dns-compare
 
 Mostra as diferenças entre as respostas de servidores DNS, ou entre um servidor agora e o
 que ele respondia antes de uma mudança.
@@ -7,14 +7,14 @@ que ele respondia antes de uma mudança.
 
 ```bash
 # o primeiro servidor é a referência
-dnscompare -servers 1.1.1.1,8.8.8.8 example.com
+dns-compare -servers 1.1.1.1,8.8.8.8 example.com
 
 # migração: servidor antigo contra o novo, com uma lista de nomes
-dnscompare -norecurse -servers ns-antigo.example.com,ns-novo.example.com -file nomes.txt
+dns-compare -norecurse -servers ns-antigo.example.com,ns-novo.example.com -file nomes.txt
 
 # antes e depois de uma mudança no mesmo servidor
-dnscompare -norecurse -servers 192.0.2.53 -save antes.json -file nomes.txt
-dnscompare -norecurse -servers 192.0.2.53 -baseline antes.json
+dns-compare -norecurse -servers 192.0.2.53 -save antes.json -file nomes.txt
+dns-compare -norecurse -servers 192.0.2.53 -baseline antes.json
 ```
 
 Um servidor é `host[:porta]` (UDP, com repetição por TCP se a resposta vier truncada),
@@ -55,7 +55,7 @@ consulta; nesses casos uma diferença não é defeito.
 | `-timeout` | `3s` | Limite por consulta; por UDP há uma segunda tentativa |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-all` | `false` | Lista também as respostas iguais |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dnscompliance` |
+| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
 
 `-save` não grava nada se alguma consulta ficar sem resposta.
 
@@ -68,6 +68,6 @@ Para gravar ou ler arquivos, monte uma pasta. A imagem roda com o usuário 65532
 para poder gravar:
 
 ```bash
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" tmsoftbrasil/dnscompare \
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" tmsoftbrasil/dns-compare \
   -servers 192.0.2.53 -save /data/antes.json example.com
 ```

@@ -40,7 +40,7 @@ type Latency struct {
 	Samples   []time.Duration `json:"-"`
 }
 
-// Labels words the printed report for a tool other than dnscompliance, whose
+// Labels words the printed report for a tool other than dns-compliance, whose
 // texts are the defaults. Pass, Core and Fail name the verdicts.
 type Labels struct {
 	Title, Refs      string

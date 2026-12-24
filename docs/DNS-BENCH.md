@@ -1,4 +1,4 @@
-# dnsbench
+# dns-bench
 
 Envia consultas a uma taxa fixa e mede como o servidor respondeu: taxa real, perda, RCODEs
 e latência (p50, p95, p99).
@@ -9,14 +9,14 @@ ser tratada como ataque.
 ## Uso
 
 ```bash
-dnsbench 192.168.0.53 example.com                       # 100 consultas/s por 10 s
-dnsbench -qps 2000 -duration 1m -max-loss 0.1 192.168.0.53 example.com
-dnsbench -norecurse -file nomes.txt tcp://10.0.0.53
-docker run --rm tmsoftbrasil/dnsbench 192.168.0.53 example.com
+dns-bench 192.168.0.53 example.com                       # 100 consultas/s por 10 s
+dns-bench -qps 2000 -duration 1m -max-loss 0.1 192.168.0.53 example.com
+dns-bench -norecurse -file nomes.txt tcp://10.0.0.53
+docker run --rm tmsoftbrasil/dns-bench 192.168.0.53 example.com
 ```
 
 O servidor é `host[:porta]` (UDP), `tcp://host`, `dot://host` ou `https://host/dns-query`.
-O arquivo de nomes tem o mesmo formato do [`dnscompare`](DNSCOMPARE.md); os nomes são usados
+O arquivo de nomes tem o mesmo formato do [`dns-compare`](DNS-COMPARE.md); os nomes são usados
 em rodízio.
 
 ## Limites de segurança
@@ -43,7 +43,7 @@ em rodízio.
 | `-max-loss` | `100` | Sai com 1 se a perda, em %, passar deste valor |
 | `-yes` | `false` | Confirma que você pode testar um servidor fora de redes privadas |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dnscompliance` |
+| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
 
 Códigos de saída: `0` = teste feito; `1` = nenhuma resposta válida, ou perda acima de
 `-max-loss`; `2` = erro de uso ou falta de `-yes`.

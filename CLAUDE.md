@@ -3,8 +3,8 @@
 Project instructions for Claude Code live in **[AGENTS.md](AGENTS.md)** — read it
 first. Summary:
 
-- Independent Go programs in `cmd/` (`dnsbench`, `dnscompare`, `dnscompliance`,
-  `dnsdelegation`, `dnsmonitor`, `dnspropagation`, `dnsmock`) over shared
+- Independent Go programs in `cmd/` (`dns-bench`, `dns-compare`, `dns-compliance`,
+  `dns-delegation`, `dns-monitor`, `dns-propagation`, `dns-mock`) over shared
   libraries in `internal/`; **stdlib only, no new modules**. Roadmap:
   `docs/ROADMAP.md`.
 - Verify with `make check` (offline); demo with `make demo` or the two-terminal

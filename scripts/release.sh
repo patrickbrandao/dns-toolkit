@@ -70,7 +70,7 @@ build_image() {
     --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
     -t "$(image "$p"):$VERSION" -t "$(image "$p"):latest" . >/dev/null
   for arch in amd64 arm64; do
-    out="$(docker run --rm --platform "linux/$arch" "$(image "$p"):$VERSION" $([ "$p" = bundle ] && echo dnscompare) -version)"
+    out="$(docker run --rm --platform "linux/$arch" "$(image "$p"):$VERSION" $([ "$p" = bundle ] && echo dns-compare) -version)"
     case "$out" in *" $VERSION"*) ;; *) die "$p on $arch says: $out" ;; esac
   done
   echo "ok $(image "$p"):$VERSION"
