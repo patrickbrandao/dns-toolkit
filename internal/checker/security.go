@@ -1,19 +1,76 @@
 package checker
 
 import (
+	"context"
 	"fmt"
+	"net/netip"
 
+	"dnstoolkit/internal/bench"
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/exposure"
 	"dnstoolkit/internal/report"
 )
 
 // runSecurity covers behaviours with a security impact rather than a pure
-// interoperability requirement: zone-transfer exposure and version disclosure.
+// interoperability requirement: zone-transfer exposure, version disclosure and
+// use in amplification attacks.
 func runSecurity(r *report.Report, c *client.Client, cfg Config) {
 	name := cfg.Names[0]
 	checkAXFR(r, c, name)
 	checkVersionBind(r, c)
+	checkExposure(r, c, cfg)
+}
+
+// checkExposure looks for what makes a server useful in amplification attacks
+// (RFC 5358). It only warns: whoever runs this may be one of the clients that the
+// resolver is for, and the answer would be the same. On a private network that is
+// the usual case, so there it is just information.
+func checkExposure(r *report.Report, c *client.Client, cfg Config) {
+	const rfc = "RFC 5358"
+	ctx := context.Background()
+	p := exposure.Prober{Client: *c, Retries: c.UDPRetries}
+	exposed := report.StatusWarn
+	if addr, err := netip.ParseAddr(c.Server); err == nil && bench.IsLocal(addr) {
+		exposed = report.StatusInfo
+	}
+
+	name := cfg.OpenResolverName
+	if name == "" {
+		name = cfg.Names[0]
+	}
+	probe := p.Ask(ctx, name, dnsmsg.TypeA, false)
+	kind, detail := probe.Recursion()
+	status := report.StatusInfo
+	switch kind {
+	case exposure.Open:
+		status = exposed
+		detail += "; expected if this computer is one of its clients, and an open resolver if anyone gets this"
+	case exposure.Refused:
+		status = report.StatusPass
+	case exposure.Unclear:
+		if probe.Rcode != dnsmsg.RcodeName(dnsmsg.RcodeServFail) {
+			status = report.StatusWarn
+		}
+	case exposure.Authoritative:
+		detail += " with -open-resolver-name"
+	}
+	add(r, chkOpenResolver, name, status, detail, rfc, probe.Latency)
+
+	name = cfg.Names[0]
+	largest := exposure.Largest([]exposure.Probe{
+		p.Ask(ctx, name, dnsmsg.TypeTXT, true), p.Ask(ctx, name, dnsmsg.TypeDNSKEY, true)})
+	if largest == nil {
+		add(r, chkAmplification, name, report.StatusInfo, "not measured: no answer over UDP", rfc, 0)
+		return
+	}
+	status = report.StatusInfo
+	detail = largest.Size()
+	if kind == exposure.Open && largest.Factor >= exposure.DefaultFactor {
+		status = exposed
+		detail += ", from a server that resolves names"
+	}
+	add(r, chkAmplification, name, status, detail, rfc, largest.Latency)
 }
 
 // checkAXFR verifies that the server refuses zone transfers for the target

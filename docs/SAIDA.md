@@ -35,13 +35,14 @@ veio. A última linha tem `"line":"summary"` e os outros campos do documento:
 
 ```json
 {"line":"results","name":"example.com.","type":"A","rcode":"NOERROR","answer":["example.com. 300 IN A 192.0.2.10"]}
-{"line":"summary","tool_version":"1.7.0","failed":0}
+{"line":"summary","tool_version":"1.8.0","failed":0}
 ```
 
 Um item que não é objeto, como um registro de AXFR, vem em `value`.
 
 | Programa | Valores de `line`, além de `summary` |
 |---|---|
+| `dns-amp-scan` | `results` |
 | `dns-bench` | `steps`, com `-ramp`, à medida que cada degrau termina |
 | `dns-capture` | `latency`, `server_performance` e `tables`, com o nome da tabela em `table` |
 | `dns-compare`, `dns-compliance`, `dns-delegation` | `results` |

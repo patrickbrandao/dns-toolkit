@@ -32,4 +32,7 @@ ou sem endereço e respostas malformadas.
   Assim o programa convive com o respondedor do sistema, mas não vê anúncios espontâneos.
 - Alguns aparelhos não listam seus tipos; nesse caso use `-service`.
 
+Para saber se o mDNS de uma rede está exposto a outras, use
+[`dns-amp-scan -mdns`](DNS-AMP-SCAN.md).
+
 Códigos de saída: `0` = algo respondeu; `1` = nada respondeu; `2` = erro de uso.

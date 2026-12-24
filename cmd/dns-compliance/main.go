@@ -32,6 +32,7 @@ type options struct {
 	strict        bool
 	showVersion   bool
 	names         []string
+	resolverName  string
 }
 
 const prog = "dns-compliance"
@@ -51,6 +52,7 @@ func run(args []string) int {
 	fs.DurationVar(&o.timeout, "timeout", 2*time.Second, "timeout per DNS query")
 	fs.StringVar(&o.types, "types", "", "comma-separated record types (default: all supported)")
 	fs.IntVar(&o.samples, "samples", 5, "latency samples per transport")
+	fs.StringVar(&o.resolverName, "open-resolver-name", "", "name that the server does not serve, to test whether it resolves for anyone (default: the first name)")
 	out := cli.OutputFlags(fs, os.Stdout)
 	fs.BoolVar(&o.strict, "strict", false, "exit 1 on warnings and optional failures too")
 	fs.BoolVar(&o.showVersion, "version", false, "print version and exit")
@@ -107,6 +109,13 @@ Flags:
 		o.names = append(o.names, name)
 	}
 
+	if o.resolverName != "" {
+		if o.resolverName, err = dnsmsg.SanitizeName(o.resolverName); err != nil {
+			fmt.Fprintln(os.Stderr, "error: -open-resolver-name:", err)
+			return 2
+		}
+	}
+
 	types, err := parseTypes(o.types)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -130,6 +139,8 @@ Flags:
 		Names:         o.names,
 		Types:         types,
 		Samples:       o.samples,
+
+		OpenResolverName: o.resolverName,
 	}
 	report := checker.Run(cfg)
 

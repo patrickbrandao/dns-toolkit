@@ -49,7 +49,7 @@ jobs:
           docker run --rm tmsoftbrasil/dns-toolkit sh -c 'dns-mock -lab -port 5533 >/tmp/lab & sleep 1; sed -n "s/^anchor: //p" /tmp/lab >/tmp/a; dns-validate -strict -anchor /tmp/a -root 127.0.0.1 -port 5533 good.test && ! dns-validate -strict -anchor /tmp/a -root 127.0.0.1 -port 5533 www.forged.test'
           docker run --rm --network dns tmsoftbrasil/dns-query @mock:5533 example.test
           docker run --rm --network dns tmsoftbrasil/dns-query /bin/sh -c 'dns-query -jsonl @mock:5533 example.test | grep "\"line\":\"summary\""'
-          for p in capture keys mdns trace update validate zonecheck; do docker run --rm tmsoftbrasil/dns-$p -version; done
+          for p in amp-scan capture keys mdns trace update validate zonecheck; do docker run --rm tmsoftbrasil/dns-$p -version; done
           docker run --rm --network dns tmsoftbrasil/dns-compare -servers mock:5533,tcp://mock:5533 example.test
           docker run --rm --network dns tmsoftbrasil/dns-propagation -resolvers mock:5533 -expect 192.0.2.20 www.example.test
           docker run --rm --network dns tmsoftbrasil/dns-bench -qps 200 -duration 2s -max-loss 1 mock:5533 example.test

@@ -59,6 +59,7 @@ func invocations(t *testing.T) map[string][][]string {
 	root := []string{"-root", "127.0.0.1", "-port", port, "-timeout", "300ms"}
 	with := func(args ...string) []string { return append(slices.Clone(root), args...) }
 	return map[string][][]string{
+		"dns-amp-scan": {{"-port", port, "-zone", "example.test", "127.0.0.1"}, {"-port", "1", "-all", "-mdns", "-mdns-port", port, "127.0.0.1"}},
 		"dns-bench": {{"-qps", "50", "-duration", "200ms", udp, "example.test"},
 			{"-qps", "50", "-ramp", "2", "-duration", "400ms", udp, "example.test"}},
 		"dns-capture":     {{pcap}, {"-list", pcap}},

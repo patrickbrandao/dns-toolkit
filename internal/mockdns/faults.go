@@ -29,6 +29,7 @@ type Faults struct {
 	UnknownFlag   bool          // answer FORMERR to EDNS flags that are not known
 	EchoFlags     bool          // copy unknown EDNS flags to the answer
 	AlwaysOPT     bool          // send an OPT record to clients without EDNS
+	OpenResolver  bool          // answer about names outside the zone, instead of REFUSED
 }
 
 // FaultNames describes the values that ParseFaults accepts, in display order.
@@ -46,6 +47,7 @@ var FaultNames = [][2]string{
 	{"unknown-flag", "answer FORMERR to unknown EDNS flags"},
 	{"echo-flags", "copy unknown EDNS flags to the answer"},
 	{"always-opt", "send an OPT record also to clients without EDNS"},
+	{"open-resolver", "resolve any name for anyone, with large answers"},
 }
 
 // ParseFaults reads a comma-separated list such as "drop=20,delay=50ms".
@@ -98,6 +100,8 @@ func ParseFaults(s string) (Faults, error) {
 			f.EchoFlags = true
 		case "always-opt":
 			f.AlwaysOPT = true
+		case "open-resolver":
+			f.OpenResolver = true
 		default:
 			return Faults{}, fmt.Errorf("unknown fault %q", name)
 		}
@@ -182,6 +186,9 @@ func (s *Server) faultyAnswer(req *dnsmsg.Message) *dnsmsg.Message {
 		resp = fail(dnsmsg.RcodeFormErr)
 	default:
 		resp = s.handler(req)
+		if f.OpenResolver && resp.Rcode() == dnsmsg.RcodeRefused {
+			resolve(req, resp, info.DO)
+		}
 	}
 	if !edns && f.AlwaysOPT {
 		resp.AddOPT(1232, false, 0, 0, nil)
@@ -194,6 +201,26 @@ func (s *Server) faultyAnswer(req *dnsmsg.Message) *dnsmsg.Message {
 		}
 	}
 	return resp
+}
+
+// resolve turns a refusal into what a resolver open to anyone would answer. The
+// data is invented, and large enough to be worth abusing.
+func resolve(req, resp *dnsmsg.Message, do bool) {
+	q := req.Questions[0]
+	if q.Class != dnsmsg.ClassIN || q.Type == dnsmsg.TypeAXFR {
+		return
+	}
+	resp.SetRcode(dnsmsg.RcodeNoError)
+	resp.Flags = resp.Flags&^dnsmsg.FlagAA | dnsmsg.FlagRA
+	if q.Type == dnsmsg.TypeA || q.Type == dnsmsg.TypeANY {
+		resp.Answers = append(resp.Answers, rr(q.Name, dnsmsg.TypeA, []byte{192, 0, 2, 99}))
+	}
+	if q.Type == dnsmsg.TypeTXT || q.Type == dnsmsg.TypeANY {
+		resp.Answers = append(resp.Answers, rr(q.Name, dnsmsg.TypeTXT, txtData(bigTXT, bigTXT)), rr(q.Name, dnsmsg.TypeTXT, txtData(bigTXT, bigTXT, bigTXT)))
+	}
+	if q.Type == dnsmsg.TypeDNSKEY {
+		resp.Answers = signedAnswers(q.Name, q.Type, do)
+	}
 }
 
 // hasUnknownOption reports options other than the ones the fixture answers.

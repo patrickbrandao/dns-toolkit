@@ -29,6 +29,7 @@ func formats(c *C, tool string) {
 		root[1] = net4 + "10"
 	}
 	args := map[string][]string{
+		"dns-amp-scan":    {"-port", strconv.Itoa(r.dns), "-name", "www.homolog.test", c.address(r, 13)},
 		"dns-bench":       {"-qps", "50", "-duration", "300ms", r.udp(), "www.homolog.test"},
 		"dns-compare":     {"-all", "-types", "A", "-servers", r.udp() + "," + r.tcp(), "www.homolog.test"},
 		"dns-compliance":  {"-insecure", "-samples", "1", "-types", "A", "-port", strconv.Itoa(r.dns), "-tls-port", strconv.Itoa(r.dot), "-doh-url", r.url(), r.host, "homolog.test"},

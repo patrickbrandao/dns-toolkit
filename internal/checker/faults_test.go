@@ -1,9 +1,11 @@
 package checker
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
 )
@@ -26,6 +28,7 @@ func TestFaultsAreFound(t *testing.T) {
 		{"oversize", map[string]report.Status{"protocol.truncation": fail}, 0},
 		{"badvers", map[string]report.Status{"edns.unknown-flag": fail, "edns.no-opt": pass}, 0},
 		{"servfail", map[string]report.Status{"transport.rcode": warn}, 0},
+		{"open-resolver", map[string]report.Status{"security.open-resolver": info, "security.amplification-response": info}, 0},
 		{"wrong-id", map[string]report.Status{"transport.udp": fail, "transport.tcp": fail}, 1},
 		{"drop", map[string]report.Status{"transport.udp": fail, "edns.no-opt": warn, "edns.unknown-flag": warn}, 1},
 	}
@@ -53,6 +56,44 @@ func TestFaultsAreFound(t *testing.T) {
 		}
 		if got := rep.ExitCode(false); got != tc.exit {
 			t.Errorf("%q: exit code %d, want %d", tc.fault, got, tc.exit)
+		}
+	}
+}
+
+// The name asked decides whether the check about open resolvers proves anything.
+func TestExposure(t *testing.T) {
+	for _, tc := range []struct {
+		fault, name string
+		want        report.Status
+		detail      string
+	}{
+		{"", "", report.StatusInfo, "-open-resolver-name"}, // the first name is its own
+		{"", "example.com", report.StatusPass, "REFUSED"},
+		{"open-resolver", "example.com", report.StatusInfo, "resolved example.com."}, // 127.0.0.1 is private
+		{"servfail", "example.com", report.StatusPass, "RA=0"},
+		{"wrong-id", "example.com", report.StatusWarn, "invalid answer"},
+		{"drop", "example.com", report.StatusInfo, "timeout"},
+	} {
+		faults, err := mockdns.ParseFaults(tc.fault)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv, err := mockdns.Start(mockdns.Options{UDP: true, Faults: faults})
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, port := splitHostPort(t, srv.UDPAddr)
+		r := &report.Report{}
+		checkExposure(r, &client.Client{Server: host, Port: port, Timeout: 200 * time.Millisecond},
+			Config{Names: []string{"example.test"}, OpenResolverName: tc.name})
+		srv.Stop()
+		res := r.Find("security.open-resolver")
+		if res == nil || res.Status != tc.want || !strings.Contains(res.Detail, tc.detail) || res.Required {
+			t.Errorf("%q %q: %+v", tc.fault, tc.name, res)
+		}
+		size := r.Find("security.amplification-response")
+		if tc.fault == "" && (size == nil || !strings.Contains(size.Detail, "example.test. TXT: ")) {
+			t.Errorf("amplification: %+v", size)
 		}
 	}
 }

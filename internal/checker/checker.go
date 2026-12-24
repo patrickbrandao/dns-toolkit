@@ -27,6 +27,10 @@ type Config struct {
 	Names         []string
 	Types         []uint16
 	Samples       int
+
+	// OpenResolverName is a name that the server does not serve, to test whether
+	// it resolves names of others. Default: the first of Names.
+	OpenResolverName string
 }
 
 // Run executes all checks and returns the report. It never panics on network

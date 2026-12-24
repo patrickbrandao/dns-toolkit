@@ -5,7 +5,7 @@ first. Summary:
 
 - Independent Go programs in `cmd/` (`dns-bench`, `dns-compare`, `dns-compliance`,
   `dns-delegation`, `dns-monitor`, `dns-propagation`, `dns-query`, `dns-trace`,
-  `dns-validate`, `dns-keys`, `dns-zonecheck`, `dns-update`, `dns-capture`, `dns-mdns`,
+  `dns-validate`, `dns-keys`, `dns-amp-scan`, `dns-zonecheck`, `dns-update`, `dns-capture`, `dns-mdns`,
   `dns-mock`) over shared
   libraries in `internal/`; **stdlib only, no new modules**. Roadmap:
   `docs/ROADMAP.md`.
@@ -24,7 +24,7 @@ first. Summary:
   `internal/compare`, `internal/propagation`.
   DNSSEC: `internal/dnssec`, `internal/validate`, `internal/keys`. Zones: `internal/zonefile`,
   `internal/zonecheck`. Captures: `internal/capture`. Common flags: `internal/cli`.
-  Load: `internal/bench` (keep its limits).
+  Load: `internal/bench` (keep its limits). Amplification: `internal/exposure` (keep its limits).
 - Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and
   probes must not affect the default exit code.

@@ -65,6 +65,17 @@ nosso faz cada **teste ou verificação** que eles fazem, e o que ficou de fora.
 | `unbound`, `dnsfunnel` (servidores) | [`dns-compliance`](RFC-CHECKLIST.md), `dns-monitor`, `dns-bench` os testam | não |
 | `geodns` (servidor) | `dns-compare -subnets` compara a resposta por sub-rede | com um servidor público |
 
+## ampscan
+
+O [ampscan](https://github.com/gondimcodes/ampscan) não é um pacote do guia; ele procura portas
+que amplificam ataques.
+
+| Sonda | Comando | Comparado |
+|---|---|---|
+| DNS, 53/udp | [`dns-amp-scan`](DNS-AMP-SCAN.md) | com o `dig`, não com o ampscan |
+| mDNS, 5353/udp | `dns-amp-scan -mdns` | não |
+| As outras 25, como NTP e SNMP | nenhum: não são DNS | |
+
 ## O que não tem equivalente
 
 O conjunto testa e verifica; não administra servidores nem zonas.

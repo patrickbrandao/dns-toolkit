@@ -74,6 +74,8 @@ default exit code; optional findings are reported but do not fail a run unless
 |---|---|---|
 | AXFR refused | RFC 5936 (policy) | no (FAIL if exposed) |
 | version.bind disclosure | RFC 1035 §3.2.3 (informational) | no |
+| Resolves names that are not its own (WARN on a public address, INFO on a private one) | RFC 5358 | no |
+| Measured size of the UDP answers against the question | RFC 5358 | no |
 
 ## Check IDs
 
@@ -117,6 +119,8 @@ Stable identifiers used in the JSON report (`id`). Record types use
 | `dnssec.ad-flag` | DNSSEC AD flag (validating resolver) |
 | `security.axfr` | Zone transfer refused (AXFR/TCP) |
 | `security.version-bind` | version.bind disclosure |
+| `security.open-resolver` | Open resolver exposure |
+| `security.amplification-response` | UDP amplification (measured) |
 
 ## Known gaps
 

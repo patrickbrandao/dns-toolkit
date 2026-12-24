@@ -28,6 +28,10 @@ RUN adduser -D -u 65532 dns
 ENV ENV=/etc/dns-toolkit.shrc HOME=/home/dns
 USER 65532:65532
 
+FROM base AS dns-amp-scan
+COPY --from=build /out/dns-amp-scan /usr/local/bin/
+ENTRYPOINT ["entrypoint", "dns-amp-scan"]
+
 FROM base AS dns-bench
 COPY --from=build /out/dns-bench /usr/local/bin/
 ENTRYPOINT ["entrypoint", "dns-bench"]

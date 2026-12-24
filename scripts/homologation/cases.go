@@ -18,7 +18,7 @@ import (
 	"dnstoolkit/internal/version"
 )
 
-var programs = []string{"dns-bench", "dns-capture", "dns-compare", "dns-compliance", "dns-delegation", "dns-keys", "dns-mdns", "dns-mock",
+var programs = []string{"dns-amp-scan", "dns-bench", "dns-capture", "dns-compare", "dns-compliance", "dns-delegation", "dns-keys", "dns-mdns", "dns-mock",
 	"dns-monitor", "dns-propagation", "dns-query", "dns-trace", "dns-update", "dns-validate", "dns-zonecheck"}
 
 const (
@@ -76,6 +76,8 @@ func cases() []testCase {
 		testCase{tool: "dns-bench", name: "perda conhecida de 10%", alone: true, run: benchLoss},
 		testCase{tool: "dns-bench", name: "BIND nos quatro transportes", alone: true, run: benchBIND},
 		testCase{tool: "dns-bench", name: "limites, -yes e Ctrl-C", run: benchLimits},
+		testCase{tool: "dns-amp-scan", name: "resolvedor e autoritativos BIND, tamanhos conferidos com o dig", run: ampScanBIND},
+		testCase{tool: "dns-amp-scan", name: "resolvedor aberto simulado, limites e -yes", run: ampScanLimits},
 		testCase{tool: "bundle", name: "todos os programas na imagem", only: "docker", why: dockerOnly, run: bundle},
 		testCase{tool: "bundle", name: "shell em todas as imagens", only: "docker", why: dockerOnly, run: imageShell},
 	)

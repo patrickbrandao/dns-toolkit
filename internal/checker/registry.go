@@ -95,8 +95,10 @@ var (
 	chkDNSKEY      = define("dnssec.dnskey", groupDNSSEC, "DNSKEY + RRSIG", false)
 	chkADFlag      = define("dnssec.ad-flag", groupDNSSEC, "DNSSEC AD flag (validating resolver)", false)
 
-	chkAXFR        = define("security.axfr", groupSecurity, "Zone transfer refused (AXFR/TCP)", false)
-	chkVersionBind = define("security.version-bind", groupSecurity, "version.bind disclosure", false)
+	chkAXFR          = define("security.axfr", groupSecurity, "Zone transfer refused (AXFR/TCP)", false)
+	chkVersionBind   = define("security.version-bind", groupSecurity, "version.bind disclosure", false)
+	chkOpenResolver  = define("security.open-resolver", groupSecurity, "Open resolver exposure", false)
+	chkAmplification = define("security.amplification-response", groupSecurity, "UDP amplification (measured)", false)
 )
 
 // typeCheck returns the check for one record type. Types come from the

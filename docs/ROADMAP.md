@@ -40,6 +40,7 @@ Regras:
 | `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3, sem reenviar capturas PCAP, e §7.3.3, só a partir deste computador | pronto |
 | `dns-propagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
 | `dns-bench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | pronto |
+| `dns-amp-scan` | Servidores que amplificam ataques | relatório `tmp/AMPSCAN-DNS.md`, também local | pronto |
 | `dns-query` | Consulta com controle total | [equivalências](EQUIVALENCIAS.md) | pronto |
 | `dns-trace` | Caminho da raiz à resposta | [equivalências](EQUIVALENCIAS.md) | pronto |
 | `dns-validate` | Validação DNSSEC e DANE | [equivalências](EQUIVALENCIAS.md) | pronto |
@@ -110,4 +111,8 @@ Recomendações do relatório ainda não atendidas, ou só em parte:
    24/12/2026.
 8. Texto, JSON e JSON Lines, com e sem cores, em todos os programas, e shell em todas as
    imagens. **Concluída:** versão 1.7.0 aprovada pelo responsável do projeto em 24/12/2026.
-9. Desktop e mobile, só quando o responsável do projeto pedir.
+9. Detecção de amplificação, a partir de `tmp/AMPSCAN-DNS.md`: `dns-amp-scan`, dois testes no
+   `dns-compliance` e a falha `open-resolver` no `dns-mock`. **Implementada na versão 1.8.0;**
+   falta a aprovação do responsável do projeto. O mDNS exposto ficou só no `dns-amp-scan`,
+   porque não é conformidade de um servidor DNS.
+10. Desktop e mobile, só quando o responsável do projeto pedir.

@@ -92,6 +92,10 @@ Security | Zone transfer refused (AXFR/TCP) | signed.example.test | PASS | requi
     zone transfer refused with REFUSED
 Security | version.bind disclosure |  | INFO | required=false | RFC 1035 §3.2.3
     no version.bind TXT disclosed (REFUSED)
+Security | Open resolver exposure | signed.example.test | INFO | required=false | RFC 5358
+    it serves signed.example.test. itself (AA=1), which says nothing about recursion; ask for another name with -open-resolver-name
+Security | UDP amplification (measured) | signed.example.test | INFO | required=false | RFC 5358
+    signed.example.test. DNSKEY: 1829 bytes for a query of 48 (38.1x)
 
 capability UDP = supported
 capability TCP = supported
@@ -110,6 +114,6 @@ capability AXFR blocked = supported
 score 99 true
 finding transport.dot-cert signed.example.test WARN
 
-summary {Pass:41 Fail:0 Warn:1 Info:5 Skip:0 RequiredFailure:0 OptionalFailure:0}
+summary {Pass:41 Fail:0 Warn:1 Info:7 Skip:0 RequiredFailure:0 OptionalFailure:0}
 verdict=compliant 
 exit=0 strict=1

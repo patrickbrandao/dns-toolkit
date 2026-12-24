@@ -132,6 +132,10 @@ Security | Zone transfer refused (AXFR/TCP) | alias.example.test | PASS | requir
     zone transfer refused with REFUSED
 Security | version.bind disclosure |  | INFO | required=false | RFC 1035 §3.2.3
     no version.bind TXT disclosed (REFUSED)
+Security | Open resolver exposure | alias.example.test | INFO | required=false | RFC 5358
+    it serves alias.example.test. itself (AA=1), which says nothing about recursion; ask for another name with -open-resolver-name
+Security | UDP amplification (measured) | alias.example.test | INFO | required=false | RFC 5358
+    alias.example.test. TXT: 134 bytes for a query of 47 (2.9x)
 
 capability UDP = supported
 capability TCP = supported
@@ -152,6 +156,6 @@ finding transport.dot-cert alias.example.test WARN
 finding types.a missing.example.test WARN
 finding types.aaaa missing.example.test WARN
 
-summary {Pass:42 Fail:0 Warn:16 Info:9 Skip:0 RequiredFailure:0 OptionalFailure:0}
+summary {Pass:42 Fail:0 Warn:16 Info:11 Skip:0 RequiredFailure:0 OptionalFailure:0}
 verdict=compliant 
 exit=0 strict=1

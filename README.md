@@ -10,6 +10,7 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | `dns-delegation` | Verifica a delegação de uma zona: pai, glue, servidores, consistência e DS ([documentação](docs/DNS-DELEGATION.md)) |
 | `dns-monitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNS-MONITOR.md)) |
 | `dns-propagation` | Mostra quais resolvedores públicos já têm a resposta atual ([documentação](docs/DNS-PROPAGATION.md)) |
+| `dns-amp-scan` | Encontra servidores DNS que amplificam ataques DDoS ([documentação](docs/DNS-AMP-SCAN.md)) |
 | `dns-bench` | Mede um servidor sob carga, com taxa e duração limitadas ([documentação](docs/DNS-BENCH.md)) |
 | `dns-query` | Consulta com controle total: EDNS, TSIG, AXFR, NOTIFY, DoT e DoH ([documentação](docs/DNS-QUERY.md)) |
 | `dns-trace` | Mostra o caminho da raiz à resposta, com o que cada servidor disse ([documentação](docs/DNS-TRACE.md)) |
@@ -143,6 +144,7 @@ detalhes, e a exceção do `dns-monitor`, estão em [docs/SAIDA.md](docs/SAIDA.m
 | `-insecure` | `false` | Não valida certificados TLS (laboratório) |
 | `-timeout` | `2s` | Timeout por consulta; por UDP há uma segunda tentativa |
 | `-types` | todos | Lista separada por vírgula (A,AAAA,MX,DS,...) |
+| `-open-resolver-name` | primeiro nome | Nome que o servidor não hospeda, para testar se ele resolve para qualquer um |
 | `-samples` | `5` | Amostras de latência por transporte |
 | `-format` | `text` | `text`, `json` ou `jsonl` |
 | `-json` / `-jsonl` | — | Atalhos de `-format json` e `-format jsonl` |
@@ -203,6 +205,10 @@ formato da primeira resposta e latência.
 ### Segurança
 - AXFR deve ser recusado (RFC 5936) — falha opcional se a zona for exposta.
 - Divulgação de `version.bind` (informativo).
+- Resolvedor aberto e amplificação medida (RFC 5358): aviso se o servidor resolve nomes em um
+  endereço público, porque quem executa pode ser um cliente legítimo; em rede privada, só
+  informa. Para um autoritativo, use `-open-resolver-name` com um nome que ele não hospeda. O
+  [`dns-amp-scan`](docs/DNS-AMP-SCAN.md) testa redes inteiras, também por mDNS.
 
 ### Latência
 Amostras por transporte com mínimo, média, p50, p95 e máximo.
@@ -218,6 +224,7 @@ sudo apt install -y golang-go make git ca-certificates bind9-dnsutils openssl
 
 ```
 cmd/dns-compliance/   testador de conformidade
+cmd/dns-amp-scan/     detector de amplificação
 cmd/dns-bench/        medidor de carga
 cmd/dns-compare/      comparador de respostas
 cmd/dns-delegation/   verificador de delegação
@@ -242,6 +249,7 @@ internal/answer/     respostas em forma comparável
 internal/compare/    diferenças e arquivos de referência
 internal/propagation/  resposta atual e estado de cada resolvedor
 internal/pool/       concorrência limitada
+internal/exposure/   recursão aberta, fator de amplificação e mDNS exposto
 internal/bench/      carga a taxa fixa e medidas
 internal/query/      consultas com todas as opções
 internal/transfer/   AXFR e IXFR
