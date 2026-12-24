@@ -53,8 +53,8 @@ foi possível consultar o pai; `2` = erro de uso.
   DNSSEC, mas não muda o código de saída, como em todo o projeto. Use `-strict` se a zona
   for assinada.
 - As assinaturas não são validadas criptograficamente.
-- Sem IPv6 no computador (ou no Docker, por padrão), os endereços IPv6 aparecem como não
-  testados.
+- Sem IPv6 funcionando no computador (ou no Docker, por padrão), os endereços IPv6 aparecem
+  como não testados. Ter um endereço IPv6 não basta: um servidor raiz precisa responder.
 - `ns.recursion` olha só o bit RA; não tenta resolver nomes de terceiros.
 - Quando o servidor do pai também serve a zona, a delegação não pode ser vista
   separadamente, e as comparações entre pai e zona são puladas.

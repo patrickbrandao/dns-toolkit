@@ -81,13 +81,18 @@ func randomID() uint16 {
 	return uint16(atomic.AddUint32(&idCounter, 1))
 }
 
-// ExchangeUDP sends a query over UDP and validates the response ID.
+// ExchangeUDP sends a query over UDP and validates the response ID. The latency
+// is that of the last attempt.
 func (c *Client) ExchangeUDP(spec QuerySpec) (*dnsmsg.Message, []byte, time.Duration, error) {
 	raw, id, err := BuildQuery(spec)
 	if err != nil {
 		return nil, nil, 0, err
 	}
 	respRaw, lat, err := c.QueryUDP(raw)
+	for i := 0; i < c.UDPRetries && IsTimeout(err); i++ {
+		c.Resent++
+		respRaw, lat, err = c.QueryUDP(raw)
+	}
 	if err != nil {
 		return nil, nil, lat, err
 	}

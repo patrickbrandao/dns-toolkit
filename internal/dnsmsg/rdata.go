@@ -189,24 +189,13 @@ func (m *Message) RRText(rr RR) string {
 		}
 	case TypeSVCB, TypeHTTPS:
 		if len(rr.Data) >= 2 {
-			var sb strings.Builder
-			fmt.Fprintf(&sb, "%d %s", binary.BigEndian.Uint16(rr.Data[0:2]), m.rdataNameOrRaw(rr, 2))
 			// Parameter offset depends on the uncompressed target length.
-			_, rel, err := m.rdataName(rr, 2)
-			if err != nil {
-				return sb.String()
-			}
-			p := rr.Data[rel:]
-			for len(p) >= 4 {
-				key := binary.BigEndian.Uint16(p[0:2])
-				l := int(binary.BigEndian.Uint16(p[2:4]))
-				if 4+l > len(p) {
-					break
+			target, rel, err := m.rdataName(rr, 2)
+			if err == nil && rel <= len(rr.Data) {
+				if params, ok := svcParams(rr.Data[rel:]); ok {
+					return fmt.Sprintf("%d %s%s", binary.BigEndian.Uint16(rr.Data[0:2]), target, params)
 				}
-				fmt.Fprintf(&sb, " key%d=%s", key, strings.ToUpper(hex.EncodeToString(p[4:4+l])))
-				p = p[4+l:]
 			}
-			return sb.String()
 		}
 	case TypeOPT:
 		if info, err := ParseOPT(rr); err == nil {

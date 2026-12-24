@@ -280,7 +280,7 @@ func (c *run) reportHosts(hosts map[string]host) {
 	case v6 == 0:
 		add(c.r, chkIPv6, "", report.StatusInfo, "no nameserver has an IPv6 address", 0)
 	case !c.cfg.IPv6:
-		add(c.r, chkIPv6, "", report.StatusSkip, fmt.Sprintf("%d IPv6 address(es) not tested: IPv6 is not in use on this host", v6), 0)
+		add(c.r, chkIPv6, "", report.StatusSkip, fmt.Sprintf("%d IPv6 address(es) not tested: this computer does not reach servers over IPv6, or -4 was given", v6), 0)
 	default:
 		add(c.r, chkIPv6, "", report.StatusPass, fmt.Sprintf("%d IPv6 address(es), tested below", v6), 0)
 	}

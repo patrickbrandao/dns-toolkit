@@ -146,7 +146,7 @@ Flags:
 		exp := propagation.Expected{Values: expect}
 		if len(expect) == 0 {
 			// A new walk each time: the delegation itself may be changing.
-			w := &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, *timeout), IPv6: iterate.HasIPv6()}
+			w := &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, *timeout), IPv6: iterate.UseIPv6(*roots)}
 			var err error
 			if exp, err = propagation.Authoritative(w, q); err != nil {
 				return propagation.Round{}, fmt.Errorf("cannot tell the current answer: %w (use -expect to give it)", err)

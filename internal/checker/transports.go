@@ -68,6 +68,9 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 		if ans := answerSummary(m, 3); ans != "" {
 			detail += "; " + ans
 		}
+		if c.Resent > 0 {
+			detail += "; the first query got no answer, this is the second"
+		}
 		add(r, chkUDP, name, report.StatusPass,
 			detail, "RFC 1035 §4.2.1", lat)
 	}

@@ -45,7 +45,7 @@ que não os definirem. O timeout padrão é 2s, ou o intervalo, se for menor.
 |---|---|
 | `name` | Nome único, usado nos avisos |
 | `kind` | `recursive` ou `authoritative` |
-| `server`, `port` | IP ou nome do servidor; a porta padrão é a do transporte |
+| `server`, `port` | IP ou nome do servidor; a porta também pode vir em `server`, como `192.0.2.53:5353`. O padrão é a porta do transporte |
 | `names`, `record`, `expect` | Só recursivos: nomes, tipo e valores que devem estar na resposta |
 | `domains` | Só autoritativos: domínios que o servidor deve servir |
 | `transport` | `udp` (padrão), `tcp`, `dot` ou `doh` |

@@ -94,7 +94,7 @@ Flags:
 	r := delegation.Run(delegation.Config{
 		Zone: zone, Roots: rootServers,
 		Exchange: iterate.NetExchanger(*port, *timeout),
-		IPv6:     !*noIPv6 && iterate.HasIPv6(),
+		IPv6:     !*noIPv6 && iterate.UseIPv6(*roots),
 	})
 	if *asJSON {
 		data, err := r.JSON()

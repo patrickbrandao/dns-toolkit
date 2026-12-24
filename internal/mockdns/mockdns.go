@@ -505,7 +505,7 @@ func (s *Server) zoneAnswers(qtype uint16) []dnsmsg.RR {
 	case dnsmsg.TypeCAA:
 		return []dnsmsg.RR{rr(zone, dnsmsg.TypeCAA, caaData(0, "issue", "letsencrypt.org"))}
 	case dnsmsg.TypeHTTPS:
-		return []dnsmsg.RR{rr(zone, dnsmsg.TypeHTTPS, svcbData(1, ".", [][2]interface{}{{uint16(1), []byte("h2")}}))}
+		return []dnsmsg.RR{rr(zone, dnsmsg.TypeHTTPS, svcbData(1, ".", [][2]interface{}{{uint16(1), []byte("\x02h2")}}))}
 	case dnsmsg.TypeANY:
 		return []dnsmsg.RR{rr(zone, dnsmsg.TypeHINFO, hinfoData("RFC8482", ""))}
 	}

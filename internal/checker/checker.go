@@ -67,6 +67,7 @@ func Run(cfg Config) *report.Report {
 	}
 
 	collectLatency(r, c, cfg.Names[0], cfg.Samples)
+	c.UDPRetries = 1 // one lost packet must not condemn a server
 	for _, g := range suite {
 		g.run(r, c, cfg)
 	}

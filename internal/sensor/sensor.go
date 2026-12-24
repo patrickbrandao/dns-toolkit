@@ -134,6 +134,14 @@ func (s *Sensor) normalize() error {
 	if s.Port < 0 || s.Port > 65535 {
 		return fmt.Errorf("invalid port %d", s.Port)
 	}
+	host, port, err := client.ParseServer(s.Server, s.Port)
+	if err != nil {
+		return err
+	}
+	if s.Port != 0 && port != s.Port {
+		return fmt.Errorf("server %q and port %d disagree", s.Server, s.Port)
+	}
+	s.Server, s.Port = host, port
 	switch s.Kind {
 	case Recursive:
 		if len(s.Names) == 0 {

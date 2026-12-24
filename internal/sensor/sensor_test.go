@@ -51,6 +51,8 @@ func TestNormalizeRejects(t *testing.T) {
 	}{
 		{"missing name", rec(func(s *Sensor) { s.Name = "" })},
 		{"missing server", rec(func(s *Sensor) { s.Server = "" })},
+		{"disagree", rec(func(s *Sensor) { s.Server = "192.0.2.1:53"; s.Port = 5353 })},
+		{"invalid port", rec(func(s *Sensor) { s.Server = "192.0.2.1:dns" })},
 		{"kind must be", rec(func(s *Sensor) { s.Kind = "other" })},
 		{"needs \"names\"", rec(func(s *Sensor) { s.Names = nil })},
 		{"needs \"domains\"", rec(func(s *Sensor) { s.Kind = Authoritative; s.Names = nil })},
@@ -75,5 +77,21 @@ func TestNormalizeRejects(t *testing.T) {
 	}
 	if err := (&Config{}).Normalize(); err == nil {
 		t.Error("empty config accepted")
+	}
+}
+
+// "server" takes the same forms as on the command line.
+func TestServerWithPort(t *testing.T) {
+	for server, want := range map[string]Sensor{
+		"192.0.2.1":        {Server: "192.0.2.1"},
+		"192.0.2.1:5353":   {Server: "192.0.2.1", Port: 5353},
+		"ns.example:53":    {Server: "ns.example", Port: 53},
+		"[2001:db8::1]:53": {Server: "2001:db8::1", Port: 53},
+		"2001:db8::1":      {Server: "2001:db8::1"},
+	} {
+		c := Config{Sensors: []Sensor{{Name: "s", Kind: Recursive, Server: server, Names: []string{"a.test"}}}}
+		if err := c.Normalize(); err != nil || c.Sensors[0].Server != want.Server || c.Sensors[0].Port != want.Port {
+			t.Errorf("%s: %q port %d, %v", server, c.Sensors[0].Server, c.Sensors[0].Port, err)
+		}
 	}
 }

@@ -45,9 +45,40 @@ func NetExchanger(port int, timeout time.Duration) Exchanger {
 	}
 }
 
-// HasIPv6 reports whether this host has a route to the IPv6 Internet. No
-// packet is sent: connecting a UDP socket only consults the routing table.
-func HasIPv6() bool {
+// UseIPv6 reports whether nameservers can be queried over IPv6 from here. A
+// route is not enough on the Internet: a container or a local network can have
+// one that leads nowhere, and every server would look broken. So one of three
+// root servers must answer. With roots of a lab, the route decides.
+func UseIPv6(roots string) bool {
+	if !hasIPv6Route() {
+		return false
+	}
+	if strings.TrimSpace(roots) != "" {
+		return true
+	}
+	return anyAnswers([]string{"2001:503:ba3e::2:30", "2001:500:2f::f", "2001:7fd::1"}, NetExchanger(53, 1500*time.Millisecond))
+}
+
+// anyAnswers asks every address for the root's SOA and returns at the first answer.
+func anyAnswers(addrs []string, ex Exchanger) bool {
+	answers := make(chan bool, len(addrs))
+	for _, a := range addrs {
+		go func(addr netip.Addr) {
+			_, _, err := ex(addr, "udp", client.QuerySpec{Name: ".", Type: dnsmsg.TypeSOA})
+			answers <- err == nil
+		}(netip.MustParseAddr(a))
+	}
+	for range addrs {
+		if <-answers {
+			return true
+		}
+	}
+	return false
+}
+
+// hasIPv6Route sends no packet: connecting a UDP socket only consults the
+// routing table.
+func hasIPv6Route() bool {
 	conn, err := net.Dial("udp6", "[2001:500:2f::f]:53")
 	if err != nil {
 		return false

@@ -94,3 +94,13 @@ func TestParseRoots(t *testing.T) {
 		t.Error("host name accepted as a root address")
 	}
 }
+
+func TestAnyAnswers(t *testing.T) {
+	ex := mockdns.LabExchange() // only LabRoot answers
+	if anyAnswers([]string{"2001:db8::1", "2001:db8::2"}, ex) {
+		t.Error("answer from servers that do not exist")
+	}
+	if !anyAnswers([]string{"2001:db8::1", mockdns.LabRoot}, ex) {
+		t.Error("the answer of one server is enough")
+	}
+}

@@ -32,6 +32,12 @@ type Client struct {
 	Insecure      bool   // skip TLS certificate verification
 	Timeout       time.Duration
 
+	// UDPRetries is how many times ExchangeUDP repeats a query that got no
+	// answer in time, because UDP may lose packets (RFC 1035 §4.2.1). Resent
+	// counts them. A Client with UDPRetries must not be used concurrently.
+	UDPRetries int
+	Resent     int
+
 	keepAlive *http.Client // set by KeepDoHAlive
 }
 
