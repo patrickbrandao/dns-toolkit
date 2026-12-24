@@ -7,9 +7,10 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 |---|---|
 | `dnscompliance` | Testa a conformidade de um servidor com as RFCs de DNS |
 | `dnsmonitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNSMONITOR.md)) |
+| `dnsmonitor-desktop` | Monitor com janela para Windows, macOS e Linux, com cadastro de sensores ([documentação](docs/DESKTOP.md)) |
 | `dnsmock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
 
-O que vem a seguir (desktop, mobile e novos comandos) está em
+O que vem a seguir (mobile e novos comandos) está em
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 O `dnscompliance` verifica UDP, TCP, DNS-over-TLS (DoT), DNS-over-HTTPS (DoH), EDNS0, tipos de
@@ -170,6 +171,7 @@ sudo apt install -y golang-go make git ca-certificates bind9-dnsutils openssl
 cmd/dnscompliance/   testador de conformidade
 cmd/dnsmonitor/      monitor de servidores
 cmd/dnsmock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
+apps/dnsmonitor-desktop/  monitor com janela (módulo separado, usa Fyne)
 internal/dnsmsg/     codec DNS (wire format) sem dependências
 internal/client/     trocas DNS por UDP, TCP, DoT e DoH
 internal/checker/    verificações e registro com IDs
@@ -177,6 +179,7 @@ internal/report/     modelo de resultados, estatísticas e JSON
 internal/sensor/     cadastro e validação de sensores
 internal/monitor/    sondagem e mudança de estado
 internal/notify/     stdout, JSON Lines, syslog e webhook
+internal/monitorconf/  arquivo de configuração do monitoramento
 internal/ui/         renderização ANSI
 internal/mockdns/    zona de teste + servidor mock
 docs/RFC-CHECKLIST.md  mapa verificação → RFC

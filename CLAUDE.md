@@ -11,7 +11,10 @@ first. Summary:
 - DNS wire codec: `internal/dnsmsg` (no I/O). Transports: `internal/client`.
   Checks: `internal/checker` (`Run(Config) *report.Report`, IDs in `registry.go`).
   Results: `internal/report`. UI: `internal/ui`. Mock: `internal/mockdns`.
-  Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`.
+  Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`,
+  `internal/monitorconf` (config file).
+- Desktop app: `apps/dnsmonitor-desktop`, a separate module (Fyne, CGO); verify
+  with `make desktop-check`.
 - Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and
   probes must not affect the default exit code.

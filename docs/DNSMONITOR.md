@@ -20,6 +20,7 @@ dnsmonitor -config monitor.json
 ```
 
 O arquivo de exemplo está em [examples/dnsmonitor.json](examples/dnsmonitor.json).
+O [aplicativo desktop](DESKTOP.md) lê e grava o mesmo formato.
 
 ## O que conta como falha
 

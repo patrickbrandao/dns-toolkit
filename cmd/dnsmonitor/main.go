@@ -16,6 +16,7 @@ import (
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/monitor"
+	"dnstoolkit/internal/monitorconf"
 	"dnstoolkit/internal/notify"
 	"dnstoolkit/internal/sensor"
 	"dnstoolkit/internal/version"
@@ -30,12 +31,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
-}
-
-// config is the -config file: sensors, their defaults and the destinations.
-type config struct {
-	sensor.Config
-	Notify notify.Config `json:"notify"`
 }
 
 type options struct {
@@ -176,8 +171,8 @@ Flags:
 
 // buildConfig reads the -config file or describes the command-line sensor,
 // and applies the destination flags on top.
-func buildConfig(o options, fs *flag.FlagSet) (config, error) {
-	var cfg config
+func buildConfig(o options, fs *flag.FlagSet) (monitorconf.Config, error) {
+	var cfg monitorconf.Config
 	if o.configPath != "" {
 		if fs.NArg() > 0 {
 			return cfg, fmt.Errorf("-config and a <server> argument cannot be combined")
@@ -191,15 +186,9 @@ func buildConfig(o options, fs *flag.FlagSet) (config, error) {
 		if conflict != "" {
 			return cfg, fmt.Errorf("-%s describes a command-line sensor; with -config, set it in the file", conflict)
 		}
-		f, err := os.Open(o.configPath)
-		if err != nil {
+		var err error
+		if cfg, err = monitorconf.Load(o.configPath); err != nil {
 			return cfg, err
-		}
-		defer f.Close()
-		dec := json.NewDecoder(f)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cfg); err != nil {
-			return cfg, fmt.Errorf("%s: %w", o.configPath, err)
 		}
 	} else {
 		if fs.NArg() < 2 {

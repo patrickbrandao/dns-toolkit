@@ -47,6 +47,7 @@ type Monitor struct {
 	OnEvent  func(Event)
 
 	probe func(sensor.Sensor, string) Result // replaced in tests
+	slots chan struct{}                      // shared by the monitors of a Manager
 }
 
 func (m *Monitor) prober() func(sensor.Sensor, string) Result {
@@ -59,7 +60,10 @@ func (m *Monitor) prober() func(sensor.Sensor, string) Result {
 // RunOnce probes every target once and returns the results in sensor order.
 // Targets not started when ctx ends are left out.
 func (m *Monitor) RunOnce(ctx context.Context) []Result {
-	slots := make(chan struct{}, maxParallel)
+	slots := m.slots
+	if slots == nil {
+		slots = make(chan struct{}, maxParallel)
+	}
 	perSensor := make([][]Result, len(m.Sensors))
 	var wg sync.WaitGroup
 	for i, s := range m.Sensors {
@@ -80,7 +84,10 @@ func (m *Monitor) RunOnce(ctx context.Context) []Result {
 // Run probes every sensor at its interval until ctx ends. It returns after the
 // probes in progress finish, so no callback runs afterwards.
 func (m *Monitor) Run(ctx context.Context) {
-	slots := make(chan struct{}, maxParallel)
+	slots := m.slots
+	if slots == nil {
+		slots = make(chan struct{}, maxParallel)
+	}
 	var callbacks sync.Mutex
 	var wg sync.WaitGroup
 	for _, s := range m.Sensors {

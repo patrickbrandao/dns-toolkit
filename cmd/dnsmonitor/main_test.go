@@ -58,22 +58,6 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
-func TestExampleConfigIsValid(t *testing.T) {
-	data, err := os.ReadFile("../../docs/examples/dnsmonitor.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg config
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Normalize(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestOnce(t *testing.T) {
 	srv := startMock(t, 0)
 	events := filepath.Join(t.TempDir(), "events.jsonl")
