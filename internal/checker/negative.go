@@ -10,12 +10,10 @@ import (
 	"dnscompliance/internal/report"
 )
 
-const groupNegative = "Negative Responses"
-
 // runNegative checks NXDOMAIN and NODATA responses, including the SOA record
 // required for negative caching (RFC 2308).
-func runNegative(r *report.Report, c *client.Client, names []string) {
-	for _, name := range names {
+func runNegative(r *report.Report, c *client.Client, cfg Config) {
+	for _, name := range cfg.Names {
 		checkNXDomain(r, c, name)
 		checkNoData(r, c, name)
 		checkCNAME(r, c, name)
@@ -28,28 +26,28 @@ func checkNXDomain(r *report.Report, c *client.Client, name string) {
 	probe := fmt.Sprintf("nx-%s.%s", hex.EncodeToString(b[:]), dnsmsg.Fqdn(name))
 	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: probe, Type: dnsmsg.TypeA, RD: true, EDNS: true})
 	if err != nil {
-		add(r, groupNegative, "NXDOMAIN for nonexistent name", name, report.StatusFail, false,
+		add(r, chkNXDomain, name, report.StatusFail,
 			client.DescribeErr(err), "RFC 2308 §2", lat)
 		return
 	}
 	switch rc := m.ExtRcode(); rc {
 	case dnsmsg.RcodeNXDomain:
-		add(r, groupNegative, "NXDOMAIN for nonexistent name", name, report.StatusPass, false,
+		add(r, chkNXDomain, name, report.StatusPass,
 			fmt.Sprintf("%s -> NXDOMAIN", probe), "RFC 2308 §2", lat)
 		if hasSOA(m.Authorities) || hasNSEC(m.Authorities) {
-			add(r, groupNegative, "NXDOMAIN carries SOA/NSEC", name, report.StatusPass, false,
+			add(r, chkNXDomainSOA, name, report.StatusPass,
 				"authority section allows negative caching", "RFC 2308 §3, RFC 4035 §3.1.3", 0)
 		} else {
-			add(r, groupNegative, "NXDOMAIN carries SOA/NSEC", name, report.StatusWarn, false,
+			add(r, chkNXDomainSOA, name, report.StatusWarn,
 				"NXDOMAIN without SOA (or NSEC/NSEC3) in authority: negative caching impossible",
 				"RFC 2308 §3", 0)
 		}
 	case dnsmsg.RcodeNoError:
 		detail := fmt.Sprintf("%s -> NOERROR with %d answer(s) (wildcard or catch-all)", probe, len(m.Answers))
-		add(r, groupNegative, "NXDOMAIN for nonexistent name", name, report.StatusFail, false,
+		add(r, chkNXDomain, name, report.StatusFail,
 			detail, "RFC 2308 §2", lat)
 	default:
-		add(r, groupNegative, "NXDOMAIN for nonexistent name", name, report.StatusWarn, false,
+		add(r, chkNXDomain, name, report.StatusWarn,
 			fmt.Sprintf("%s -> %s", probe, m.ExtendedRcodeName()), "RFC 2308 §2", lat)
 	}
 }
@@ -57,7 +55,7 @@ func checkNXDomain(r *report.Report, c *client.Client, name string) {
 func checkNoData(r *report.Report, c *client.Client, name string) {
 	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeNAPTR, RD: true, EDNS: true})
 	if err != nil {
-		add(r, groupNegative, "NODATA response (NAPTR)", name, report.StatusWarn, false,
+		add(r, chkNoData, name, report.StatusWarn,
 			client.DescribeErr(err), "RFC 2308 §2.2", lat)
 		return
 	}
@@ -68,18 +66,18 @@ func checkNoData(r *report.Report, c *client.Client, name string) {
 			if hasSOA(m.Authorities) || hasNSEC(m.Authorities) {
 				detail += ", SOA/NSEC present"
 			}
-			add(r, groupNegative, "NODATA response (NAPTR)", name, report.StatusPass, false,
+			add(r, chkNoData, name, report.StatusPass,
 				detail, "RFC 2308 §2.2", lat)
 			return
 		}
-		add(r, groupNegative, "NODATA response (NAPTR)", name, report.StatusInfo, false,
+		add(r, chkNoData, name, report.StatusInfo,
 			fmt.Sprintf("NAPTR has %d answer(s); NODATA not exercised", len(m.Answers)),
 			"RFC 2308 §2.2", lat)
 	case dnsmsg.RcodeNXDomain:
-		add(r, groupNegative, "NODATA response (NAPTR)", name, report.StatusInfo, false,
+		add(r, chkNoData, name, report.StatusInfo,
 			"NXDOMAIN instead of NODATA (name does not exist)", "RFC 2308 §2.2", lat)
 	default:
-		add(r, groupNegative, "NODATA response (NAPTR)", name, report.StatusWarn, false,
+		add(r, chkNoData, name, report.StatusWarn,
 			"NAPTR query answered with "+m.ExtendedRcodeName(), "RFC 2308 §2.2", lat)
 	}
 }
@@ -101,7 +99,7 @@ func checkCNAME(r *report.Report, c *client.Client, name string) {
 		}
 	}
 	if len(cnames) == 0 {
-		add(r, groupNegative, "CNAME chain handling", name, report.StatusInfo, false,
+		add(r, chkCNAME, name, report.StatusInfo,
 			"no CNAME in answer (not exercised)", "RFC 1034 §4.3.2", lat)
 		return
 	}
@@ -115,7 +113,7 @@ func checkCNAME(r *report.Report, c *client.Client, name string) {
 	if !hasAddr && m.RA() && m.ExtRcode() == dnsmsg.RcodeNoError {
 		status = report.StatusWarn
 	}
-	add(r, groupNegative, "CNAME chain handling", name, status, false,
+	add(r, chkCNAME, name, status,
 		detail, "RFC 1034 §4.3.2", lat)
 }
 

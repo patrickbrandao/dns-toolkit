@@ -1,0 +1,122 @@
+package checker
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"dnscompliance/internal/client"
+	"dnscompliance/internal/dnsmsg"
+	"dnscompliance/internal/report"
+)
+
+const (
+	groupTransports = "Transports"
+	groupProtocol   = "Protocol"
+	groupEDNS       = "EDNS0"
+	groupTypes      = "Record Types"
+	groupNegative   = "Negative Responses"
+	groupDNSSEC     = "DNSSEC"
+	groupSecurity   = "Security"
+)
+
+// suite lists the check groups in execution and report order.
+var suite = []struct {
+	group string
+	run   func(*report.Report, *client.Client, Config)
+}{
+	{groupTransports, runTransports},
+	{groupProtocol, runProtocol},
+	{groupEDNS, runEDNS},
+	{groupTypes, runRecordTypes},
+	{groupNegative, runNegative},
+	{groupDNSSEC, runDNSSEC},
+	{groupSecurity, runSecurity},
+}
+
+// check identifies one compliance check. ID is a stable public identifier
+// that appears in the JSON report: never rename or reuse one. Title is
+// display text and may change freely.
+type check struct {
+	ID       string
+	Group    string
+	Title    string
+	Required bool // contributes to the default exit code
+}
+
+// registry maps every check ID to its definition.
+var registry = map[string]check{}
+
+func define(id, group, title string, required bool) check {
+	if _, dup := registry[id]; dup {
+		panic(fmt.Sprintf("checker: duplicate check ID %q", id))
+	}
+	ck := check{ID: id, Group: group, Title: title, Required: required}
+	registry[id] = ck
+	return ck
+}
+
+var (
+	chkUDP          = define("transport.udp", groupTransports, "UDP query (A)", true)
+	chkHeader       = define("transport.header", groupTransports, "Response header (QR/opcode/question/RCODE)", true)
+	chkRcode        = define("transport.rcode", groupTransports, "Response code consistency", true)
+	chkTCP          = define("transport.tcp", groupTransports, "TCP query (A)", true)
+	chkTCPReuse     = define("transport.tcp-reuse", groupTransports, "TCP connection reuse (2 queries, 1 conn)", false)
+	chkDoT          = define("transport.dot", groupTransports, "DNS-over-TLS (853)", false)
+	chkDoTALPN      = define("transport.dot-alpn", groupTransports, "DoT ALPN \"dot\"", false)
+	chkDoTCert      = define("transport.dot-cert", groupTransports, "DoT certificate verification", false)
+	chkDoHPost      = define("transport.doh-post", groupTransports, "DoH POST (RFC 8484)", false)
+	chkDoHPostValid = define("transport.doh-post-response", groupTransports, "DoH POST response validation", false)
+	chkDoHGet       = define("transport.doh-get", groupTransports, "DoH GET (RFC 8484)", false)
+	chkDoHGetValid  = define("transport.doh-get-response", groupTransports, "DoH GET response validation", false)
+	chkRecursion    = define("transport.recursion", groupTransports, "Recursion behaviour (RD=0 vs RA)", false)
+
+	chkTruncation    = define("protocol.truncation", groupProtocol, "UDP truncation (TC at 512B)", false)
+	chkTruncationTCP = define("protocol.truncation-tcp", groupProtocol, "Truncated answer retried over TCP", false)
+	chkANY           = define("protocol.any", groupProtocol, "ANY query (RFC 8482)", false)
+	chkCaseEcho      = define("protocol.case-echo", groupProtocol, "0x20 case echo", false)
+
+	chkEDNS          = define("edns.support", groupEDNS, "EDNS0 support (OPT record)", false)
+	chkEDNSSize      = define("edns.udp-size", groupEDNS, "EDNS0 advertised UDP size", false)
+	chkBadVers       = define("edns.badvers", groupEDNS, "EDNS version negotiation (BADVERS)", false)
+	chkUnknownOption = define("edns.unknown-option", groupEDNS, "Unknown EDNS option ignored", false)
+	chkNSID          = define("edns.nsid", groupEDNS, "NSID (server identifier)", false)
+	chkCookies       = define("edns.cookies", groupEDNS, "DNS Cookies (RFC 7873)", false)
+
+	chkNXDomain    = define("negative.nxdomain", groupNegative, "NXDOMAIN for nonexistent name", false)
+	chkNXDomainSOA = define("negative.nxdomain-soa", groupNegative, "NXDOMAIN carries SOA/NSEC", false)
+	chkNoData      = define("negative.nodata", groupNegative, "NODATA response (NAPTR)", false)
+	chkCNAME       = define("negative.cname", groupNegative, "CNAME chain handling", false)
+
+	chkDNSKEYQuery = define("dnssec.dnskey-query", groupDNSSEC, "DNSKEY query with DO=1", false)
+	chkDOBit       = define("dnssec.do-bit", groupDNSSEC, "DO bit in response OPT", false)
+	chkDNSKEY      = define("dnssec.dnskey", groupDNSSEC, "DNSKEY + RRSIG", false)
+	chkADFlag      = define("dnssec.ad-flag", groupDNSSEC, "DNSSEC AD flag (validating resolver)", false)
+
+	chkAXFR        = define("security.axfr", groupSecurity, "Zone transfer refused (AXFR/TCP)", false)
+	chkVersionBind = define("security.version-bind", groupSecurity, "version.bind disclosure", false)
+)
+
+// typeCheck returns the check for one record type. Types come from the
+// command line, so these are derived ("types.aaaa") instead of registered.
+func typeCheck(t uint16) check {
+	name := dnsmsg.TypeName(t)
+	return check{ID: "types." + strings.ToLower(name), Group: groupTypes, Title: name}
+}
+
+// add records the outcome of ck with the severity from its definition.
+func add(r *report.Report, ck check, name string, status report.Status, detail, rfc string, lat time.Duration) {
+	r.Add(report.Result{
+		ID:        ck.ID,
+		Group:     ck.Group,
+		Check:     ck.Title,
+		Name:      name,
+		Status:    status,
+		Required:  ck.Required,
+		Detail:    detail,
+		RFC:       rfc,
+		Latency:   lat,
+		LatencyMS: report.Millis(lat),
+		HasTime:   lat > 0,
+	})
+}

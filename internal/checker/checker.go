@@ -68,15 +68,10 @@ func Run(cfg Config) *report.Report {
 		CapabilityDefs: capabilityDefs,
 	}
 
-	firstName := cfg.Names[0]
-	collectLatency(r, c, firstName, cfg.Samples)
-	runTransports(r, c, firstName, cfg.Samples)
-	runProtocol(r, c, firstName)
-	runEDNS(r, c, firstName)
-	runRecordTypes(r, c, cfg.Names, cfg.Types)
-	runNegative(r, c, cfg.Names)
-	runDNSSEC(r, c, cfg.Names)
-	runSecurity(r, c, firstName)
+	collectLatency(r, c, cfg.Names[0], cfg.Samples)
+	for _, g := range suite {
+		g.run(r, c, cfg)
+	}
 
 	r.Duration = time.Since(started)
 	r.Compute()
@@ -98,22 +93,6 @@ func DefaultTypes() []uint16 {
 		dnsmsg.TypeCAA, dnsmsg.TypeNAPTR, dnsmsg.TypeTLSA, dnsmsg.TypeDS,
 		dnsmsg.TypeDNSKEY, dnsmsg.TypeSVCB, dnsmsg.TypeHTTPS,
 	}
-}
-
-// add is a convenience wrapper around Report.Add.
-func add(r *report.Report, group, check, name string, status report.Status, required bool, detail, rfc string, lat time.Duration) {
-	r.Add(report.Result{
-		Group:     group,
-		Check:     check,
-		Name:      name,
-		Status:    status,
-		Required:  required,
-		Detail:    detail,
-		RFC:       rfc,
-		Latency:   lat,
-		LatencyMS: report.Millis(lat),
-		HasTime:   lat > 0,
-	})
 }
 
 // collectLatency performs repeated queries over each transport so the report

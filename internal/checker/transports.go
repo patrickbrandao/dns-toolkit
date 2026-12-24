@@ -11,8 +11,6 @@ import (
 	"dnscompliance/internal/report"
 )
 
-const groupTransports = "Transports"
-
 // validateResponse checks fields every DNS response must get right.
 func validateResponse(m *dnsmsg.Message, name string, qtype uint16) []string {
 	var issues []string
@@ -89,36 +87,35 @@ func answerSummary(m *dnsmsg.Message, max int) string {
 	return strings.Join(parts, "; ")
 }
 
-func runTransports(r *report.Report, c *client.Client, name string, samples int) {
+func runTransports(r *report.Report, c *client.Client, cfg Config) {
+	name := cfg.Names[0]
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
 
 	// --- UDP (mandatory) ---------------------------------------------------
 	m, raw, lat, err := c.ExchangeUDP(spec)
 	udpOK := err == nil
 	if err != nil {
-		add(r, groupTransports, "UDP query (A)", name, report.StatusFail, true,
+		add(r, chkUDP, name, report.StatusFail,
 			client.DescribeErr(err), "RFC 1035 §4.2.1", lat)
 	} else {
 		detail := responseDetail(m, raw)
 		if ans := answerSummary(m, 3); ans != "" {
 			detail += "; " + ans
 		}
-		add(r, groupTransports, "UDP query (A)", name, report.StatusPass, true,
+		add(r, chkUDP, name, report.StatusPass,
 			detail, "RFC 1035 §4.2.1", lat)
 	}
 
 	// Header sanity applies to the UDP response.
 	if udpOK {
 		if issues := validateResponse(m, name, dnsmsg.TypeA); len(issues) > 0 {
-			add(r, groupTransports, "Response header (QR/opcode/question/RCODE)", name,
-				report.StatusFail, true, strings.Join(issues, "; "), "RFC 1035 §4.1.1", 0)
+			add(r, chkHeader, name, report.StatusFail, strings.Join(issues, "; "), "RFC 1035 §4.1.1", 0)
 		} else {
 			flags := fmt.Sprintf("AA=%v TC=%v RD=%v RA=%v AD=%v CD=%v",
 				m.AA(), m.TC(), m.RD(), m.RA(), m.AD(), m.CD())
-			add(r, groupTransports, "Response header (QR/opcode/question/RCODE)", name,
-				report.StatusPass, true, "valid response header; "+flags, "RFC 1035 §4.1.1", 0)
+			add(r, chkHeader, name, report.StatusPass, "valid response header; "+flags, "RFC 1035 §4.1.1", 0)
 		}
-		add(r, groupTransports, "Response code consistency", name, report.StatusPass, true,
+		add(r, chkRcode, name, report.StatusPass,
 			"RCODE="+m.ExtendedRcodeName(), "RFC 1035 §4.1.1", 0)
 	}
 
@@ -126,14 +123,14 @@ func runTransports(r *report.Report, c *client.Client, name string, samples int)
 	tm, traw, tlat, terr := c.ExchangeTCP(spec)
 	tcpOK := terr == nil
 	if terr != nil {
-		add(r, groupTransports, "TCP query (A)", name, report.StatusFail, true,
+		add(r, chkTCP, name, report.StatusFail,
 			client.DescribeErr(terr), "RFC 1035 §4.2.2, RFC 7766", tlat)
 	} else {
 		detail := responseDetail(tm, traw)
 		if ans := answerSummary(tm, 3); ans != "" {
 			detail += "; " + ans
 		}
-		add(r, groupTransports, "TCP query (A)", name, report.StatusPass, true,
+		add(r, chkTCP, name, report.StatusPass,
 			detail, "RFC 1035 §4.2.2, RFC 7766", tlat)
 	}
 
@@ -158,7 +155,7 @@ func runTransports(r *report.Report, c *client.Client, name string, samples int)
 		if rm.RA() {
 			detail += "; server advertises recursion (RA=1)"
 		}
-		add(r, groupTransports, "Recursion behaviour (RD=0 vs RA)", name, status, false,
+		add(r, chkRecursion, name, status,
 			detail, "RFC 1035 §4.1.1", rlat)
 	}
 }
@@ -166,7 +163,7 @@ func runTransports(r *report.Report, c *client.Client, name string, samples int)
 func checkTCPReuse(r *report.Report, c *client.Client, name string) {
 	tc, _, err := c.DialTCP()
 	if err != nil {
-		add(r, groupTransports, "TCP connection reuse", name, report.StatusWarn, false,
+		add(r, chkTCPReuse, name, report.StatusWarn,
 			client.DescribeErr(err), "RFC 7766 §6.2.1", 0)
 		return
 	}
@@ -199,13 +196,11 @@ func checkTCPReuse(r *report.Report, c *client.Client, name string) {
 	}
 	lat := time.Since(start)
 	if ok == 2 {
-		add(r, groupTransports, "TCP connection reuse (2 queries, 1 conn)", name,
-			report.StatusPass, false, "two sequential queries answered on one connection",
+		add(r, chkTCPReuse, name, report.StatusPass, "two sequential queries answered on one connection",
 			"RFC 7766 §6.2.1", lat)
 		return
 	}
-	add(r, groupTransports, "TCP connection reuse (2 queries, 1 conn)", name,
-		report.StatusWarn, false, "connection reuse failed: "+strings.Join(idErrs, "; "),
+	add(r, chkTCPReuse, name, report.StatusWarn, "connection reuse failed: "+strings.Join(idErrs, "; "),
 		"RFC 7766 §6.2.1", lat)
 }
 
@@ -222,29 +217,29 @@ func checkDoT(r *report.Report, c *client.Client, name string) {
 			detail = fmt.Sprintf("DoT certificate verification failed for %q: %s",
 				serverName, client.DescribeErr(sess.VerifyErr))
 		}
-		add(r, groupTransports, "DNS-over-TLS (853)", name, report.StatusWarn, false,
+		add(r, chkDoT, name, report.StatusWarn,
 			detail, "RFC 7858", 0)
 		return
 	}
 	ver := tls.VersionName(sess.Version)
 	detail := fmt.Sprintf("TLS %s, cipher %s, ALPN=%q, %s",
 		ver, tls.CipherSuiteName(sess.CipherSuite), sess.NegotiatedALPN, responseDetail(m, sess.Response))
-	add(r, groupTransports, "DNS-over-TLS (853)", name, report.StatusPass, false,
+	add(r, chkDoT, name, report.StatusPass,
 		detail, "RFC 7858", sess.Latency)
 
 	if sess.NegotiatedALPN != "dot" {
-		add(r, groupTransports, "DoT ALPN \"dot\"", name, report.StatusWarn, false,
+		add(r, chkDoTALPN, name, report.StatusWarn,
 			fmt.Sprintf("server negotiated ALPN %q instead of \"dot\"", sess.NegotiatedALPN),
 			"RFC 7858 §3.1", 0)
 	} else {
-		add(r, groupTransports, "DoT ALPN \"dot\"", name, report.StatusPass, false,
+		add(r, chkDoTALPN, name, report.StatusPass,
 			"ALPN \"dot\" negotiated", "RFC 7858 §3.1", 0)
 	}
 	if c.Insecure {
-		add(r, groupTransports, "DoT certificate verification", name, report.StatusWarn, false,
+		add(r, chkDoTCert, name, report.StatusWarn,
 			"certificate verification disabled by --insecure", "RFC 7858 §4.1", 0)
 	} else if sess.Cert != nil {
-		add(r, groupTransports, "DoT certificate verification", name, report.StatusPass, false,
+		add(r, chkDoTCert, name, report.StatusPass,
 			fmt.Sprintf("certificate valid for %q until %s", serverName,
 				sess.Cert.NotAfter.UTC().Format("2006-01-02")), "RFC 7858 §4.1", 0)
 	}
@@ -252,14 +247,14 @@ func checkDoT(r *report.Report, c *client.Client, name string) {
 
 func checkDoH(r *report.Report, c *client.Client, name string, post bool) {
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
-	label := "DoH GET"
+	label, query, validation := "DoH GET", chkDoHGet, chkDoHGetValid
 	if post {
-		label = "DoH POST"
+		label, query, validation = "DoH POST", chkDoHPost, chkDoHPostValid
 	}
 	m, res, err := c.ExchangeDoH(spec, post)
 	if err != nil {
 		detail := fmt.Sprintf("%s at %s unavailable: %s", label, c.DoHURL, client.DescribeErr(err))
-		add(r, groupTransports, label+" (RFC 8484)", name, report.StatusWarn, false,
+		add(r, query, name, report.StatusWarn,
 			detail, "RFC 8484", 0)
 		return
 	}
@@ -270,10 +265,10 @@ func checkDoH(r *report.Report, c *client.Client, name string, post bool) {
 		status = report.StatusWarn
 		detail += "; media type must be application/dns-message"
 	}
-	add(r, groupTransports, label+" (RFC 8484)", name, status, false,
+	add(r, query, name, status,
 		detail, "RFC 8484 §4.2", res.Latency)
 	if issues := validateResponse(m, name, dnsmsg.TypeA); len(issues) > 0 {
-		add(r, groupTransports, label+" response validation", name, report.StatusWarn, false,
+		add(r, validation, name, report.StatusWarn,
 			strings.Join(issues, "; "), "RFC 8484 §4.1", 0)
 	}
 }

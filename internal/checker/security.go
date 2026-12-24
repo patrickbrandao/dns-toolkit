@@ -8,11 +8,10 @@ import (
 	"dnscompliance/internal/report"
 )
 
-const groupSecurity = "Security"
-
 // runSecurity covers behaviours with a security impact rather than a pure
 // interoperability requirement: zone-transfer exposure and version disclosure.
-func runSecurity(r *report.Report, c *client.Client, name string) {
+func runSecurity(r *report.Report, c *client.Client, cfg Config) {
+	name := cfg.Names[0]
 	checkAXFR(r, c, name)
 	checkVersionBind(r, c)
 }
@@ -24,25 +23,25 @@ func checkAXFR(r *report.Report, c *client.Client, name string) {
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeAXFR, RD: false}
 	m, raw, lat, err := c.ExchangeTCP(spec)
 	if err != nil {
-		add(r, groupSecurity, "Zone transfer refused (AXFR/TCP)", name, report.StatusWarn, false,
+		add(r, chkAXFR, name, report.StatusWarn,
 			client.DescribeErr(err), "RFC 5936", lat)
 		return
 	}
 	switch rc := m.ExtRcode(); rc {
 	case dnsmsg.RcodeNoError:
 		if len(m.Answers) > 0 {
-			add(r, groupSecurity, "Zone transfer refused (AXFR/TCP)", name, report.StatusFail, false,
+			add(r, chkAXFR, name, report.StatusFail,
 				fmt.Sprintf("AXFR accepted: %d record(s) returned in first message (%dB) — zone data exposed",
 					len(m.Answers), len(raw)), "RFC 5936", lat)
 			return
 		}
-		add(r, groupSecurity, "Zone transfer refused (AXFR/TCP)", name, report.StatusWarn, false,
+		add(r, chkAXFR, name, report.StatusWarn,
 			"AXFR answered NOERROR without records", "RFC 5936", lat)
 	case dnsmsg.RcodeRefused, dnsmsg.RcodeNotAuth, dnsmsg.RcodeNotImp, dnsmsg.RcodeFormErr:
-		add(r, groupSecurity, "Zone transfer refused (AXFR/TCP)", name, report.StatusPass, false,
+		add(r, chkAXFR, name, report.StatusPass,
 			"zone transfer refused with "+m.ExtendedRcodeName(), "RFC 5936", lat)
 	default:
-		add(r, groupSecurity, "Zone transfer refused (AXFR/TCP)", name, report.StatusWarn, false,
+		add(r, chkAXFR, name, report.StatusWarn,
 			"AXFR answered with "+m.ExtendedRcodeName(), "RFC 5936", lat)
 	}
 }
@@ -54,15 +53,15 @@ func checkVersionBind(r *report.Report, c *client.Client) {
 	spec := client.QuerySpec{Name: "version.bind", Type: dnsmsg.TypeTXT, Class: classCH, RD: false}
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
-		add(r, groupSecurity, "version.bind disclosure", "", report.StatusInfo, false,
+		add(r, chkVersionBind, "", report.StatusInfo,
 			client.DescribeErr(err), "RFC 1035 §3.2.3", lat)
 		return
 	}
 	if m.ExtRcode() == dnsmsg.RcodeNoError && len(m.Answers) > 0 {
-		add(r, groupSecurity, "version.bind disclosure", "", report.StatusInfo, false,
+		add(r, chkVersionBind, "", report.StatusInfo,
 			"server discloses version: "+answerSummary(m, 2), "RFC 1035 §3.2.3", lat)
 		return
 	}
-	add(r, groupSecurity, "version.bind disclosure", "", report.StatusInfo, false,
+	add(r, chkVersionBind, "", report.StatusInfo,
 		"no version.bind TXT disclosed ("+m.ExtendedRcodeName()+")", "RFC 1035 §3.2.3", lat)
 }

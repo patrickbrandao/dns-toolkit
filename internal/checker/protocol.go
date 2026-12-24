@@ -8,11 +8,10 @@ import (
 	"dnscompliance/internal/report"
 )
 
-const groupProtocol = "Protocol"
-
 // runProtocol checks behaviours that are RFC-mandatory independent of the
 // transport: truncation (TC), ANY handling and DNS 0x20 case echo.
-func runProtocol(r *report.Report, c *client.Client, name string) {
+func runProtocol(r *report.Report, c *client.Client, cfg Config) {
+	name := cfg.Names[0]
 	checkTruncation(r, c, name)
 	checkANY(r, c, name)
 	checkCaseEcho(r, c, name)
@@ -27,7 +26,7 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 		spec := client.QuerySpec{Name: name, Type: t, RD: true, EDNS: true, UDPSize: 512}
 		m, raw, lat, err := c.ExchangeUDP(spec)
 		if err != nil {
-			add(r, groupProtocol, "UDP truncation (TC at 512B)", name, report.StatusWarn, false,
+			add(r, chkTruncation, name, report.StatusWarn,
 				fmt.Sprintf("%s: %s", dnsmsg.TypeName(t), client.DescribeErr(err)),
 				"RFC 1035 §4.2.1", lat)
 			continue
@@ -36,34 +35,37 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 			exercised = true
 			tm, traw, tlat, terr := c.ExchangeTCP(client.QuerySpec{Name: name, Type: t, RD: true, EDNS: true})
 			if terr != nil {
-				add(r, groupProtocol, "Truncated answer retried over TCP", name, report.StatusFail, false,
+				add(r, chkTruncationTCP, name, report.StatusFail,
 					fmt.Sprintf("TC=1 for %s but TCP retry failed: %s", dnsmsg.TypeName(t), client.DescribeErr(terr)),
 					"RFC 1035 §4.2.1", tlat)
 				return
 			}
 			if tm.TC() {
-				add(r, groupProtocol, "Truncated answer retried over TCP", name, report.StatusFail, false,
+				add(r, chkTruncationTCP, name, report.StatusFail,
 					fmt.Sprintf("TC=1 for %s persists over TCP", dnsmsg.TypeName(t)),
 					"RFC 7766 §6", tlat)
 				return
 			}
-			add(r, groupProtocol, "UDP truncation (TC at 512B)", name, report.StatusPass, false,
+			add(r, chkTruncation, name, report.StatusPass,
 				fmt.Sprintf("TC=1 for %s (%dB); TCP delivered %d answer(s) (%dB)",
 					dnsmsg.TypeName(t), len(raw), len(tm.Answers), len(traw)),
 				"RFC 1035 §4.2.1, RFC 7766", lat)
-			add(r, groupProtocol, "Truncated answer retried over TCP", name, report.StatusPass, false,
+			add(r, chkTruncationTCP, name, report.StatusPass,
 				"full response obtained over TCP", "RFC 1035 §4.2.1", tlat)
 			return
 		}
 		if len(raw) > 512 {
-			add(r, groupProtocol, "UDP truncation (TC at 512B)", name, report.StatusFail, true,
+			// Only an observed violation is mandatory; see docs/RFC-CHECKLIST.md.
+			violated := chkTruncation
+			violated.Required = true
+			add(r, violated, name, report.StatusFail,
 				fmt.Sprintf("%s response is %dB with EDNS buffer 512 and TC=0: silent truncation",
 					dnsmsg.TypeName(t), len(raw)), "RFC 1035 §4.2.1", lat)
 			return
 		}
 	}
 	if !exercised {
-		add(r, groupProtocol, "UDP truncation (TC at 512B)", name, report.StatusInfo, false,
+		add(r, chkTruncation, name, report.StatusInfo,
 			"no answer exceeded 512 bytes; TC behaviour not exercised by this name",
 			"RFC 1035 §4.2.1", 0)
 	}
@@ -74,7 +76,7 @@ func checkANY(r *report.Report, c *client.Client, name string) {
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeANY, RD: true, EDNS: true}
 	m, raw, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
-		add(r, groupProtocol, "ANY query (RFC 8482)", name, report.StatusWarn, false,
+		add(r, chkANY, name, report.StatusWarn,
 			client.DescribeErr(err), "RFC 8482", lat)
 		return
 	}
@@ -85,20 +87,20 @@ func checkANY(r *report.Report, c *client.Client, name string) {
 			types[rr.Type] = true
 		}
 		if len(m.Answers) > 10 {
-			add(r, groupProtocol, "ANY query (RFC 8482)", name, report.StatusWarn, false,
+			add(r, chkANY, name, report.StatusWarn,
 				fmt.Sprintf("returned %d records (%d types) — amplification risk; RFC 8482 recommends minimal answers",
 					len(m.Answers), len(types)), "RFC 8482 §4.1", lat)
 			return
 		}
-		add(r, groupProtocol, "ANY query (RFC 8482)", name, report.StatusPass, false,
+		add(r, chkANY, name, report.StatusPass,
 			fmt.Sprintf("minimal ANY response: %d answer(s), %dB, rcode=NOERROR", len(m.Answers), len(raw)),
 			"RFC 8482", lat)
 	case dnsmsg.RcodeNotImp, dnsmsg.RcodeRefused:
-		add(r, groupProtocol, "ANY query (RFC 8482)", name, report.StatusInfo, false,
+		add(r, chkANY, name, report.StatusInfo,
 			fmt.Sprintf("ANY answered with %s (allowed for authoritative servers, RFC 8482 §4.3)", m.ExtendedRcodeName()),
 			"RFC 8482 §4.3", lat)
 	default:
-		add(r, groupProtocol, "ANY query (RFC 8482)", name, report.StatusWarn, false,
+		add(r, chkANY, name, report.StatusWarn,
 			"ANY answered with "+m.ExtendedRcodeName(), "RFC 8482", lat)
 	}
 }
@@ -110,17 +112,17 @@ func checkCaseEcho(r *report.Report, c *client.Client, name string) {
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true, CaseMix: true}
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
-		add(r, groupProtocol, "0x20 case echo", name, report.StatusInfo, false,
+		add(r, chkCaseEcho, name, report.StatusInfo,
 			client.DescribeErr(err), "draft-vixie-dnsext-dns0x20", lat)
 		return
 	}
 	expected := dnsmsg.ToggleCase(name)
 	if q, ok := m.FirstQuestion(); ok && q.Name == expected {
-		add(r, groupProtocol, "0x20 case echo", name, report.StatusInfo, false,
+		add(r, chkCaseEcho, name, report.StatusInfo,
 			"server preserves the exact QNAME case (0x20 compatible)",
 			"draft-vixie-dnsext-dns0x20", lat)
 	} else {
-		add(r, groupProtocol, "0x20 case echo", name, report.StatusInfo, false,
+		add(r, chkCaseEcho, name, report.StatusInfo,
 			"server normalises QNAME case (legal, 0x20 not supported)",
 			"RFC 1035 §2.3.3", lat)
 	}

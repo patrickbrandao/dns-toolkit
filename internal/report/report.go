@@ -21,6 +21,7 @@ const (
 
 // Result is one compliance check.
 type Result struct {
+	ID        string        `json:"id"` // stable check identifier, e.g. "edns.badvers"
 	Group     string        `json:"group"`
 	Check     string        `json:"check"`
 	Name      string        `json:"name,omitempty"`
@@ -188,9 +189,8 @@ type Capability struct {
 
 // CapabilityDef maps a capability name to the check that proves it.
 type CapabilityDef struct {
-	Name  string
-	Group string
-	Check string
+	Name    string
+	CheckID string
 }
 
 // Capabilities summarizes the server's feature matrix from CapabilityDefs.
@@ -198,7 +198,7 @@ func (r *Report) Capabilities() []Capability {
 	out := make([]Capability, 0, len(r.CapabilityDefs))
 	for _, def := range r.CapabilityDefs {
 		c := Capability{Name: def.Name, State: "unknown"}
-		if res := r.find(def.Group, def.Check); res != nil {
+		if res := r.Find(def.CheckID); res != nil {
 			c.Detail = res.Detail
 			switch res.Status {
 			case StatusPass:
@@ -212,10 +212,10 @@ func (r *Report) Capabilities() []Capability {
 	return out
 }
 
-// find returns the first result of a check, or nil.
-func (r *Report) find(group, check string) *Result {
+// Find returns the first result of the check with the given ID, or nil.
+func (r *Report) Find(id string) *Result {
 	for i := range r.Results {
-		if r.Results[i].Group == group && r.Results[i].Check == check {
+		if r.Results[i].ID == id {
 			return &r.Results[i]
 		}
 	}

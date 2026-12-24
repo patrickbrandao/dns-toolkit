@@ -11,32 +11,31 @@ import (
 	"dnscompliance/internal/report"
 )
 
-const groupEDNS = "EDNS0"
-
 // runEDNS checks EDNS0 (RFC 6891) behaviour: OPT echo, version negotiation,
 // unknown-option tolerance, NSID and COOKIE (RFC 5001, RFC 7873).
-func runEDNS(r *report.Report, c *client.Client, name string) {
+func runEDNS(r *report.Report, c *client.Client, cfg Config) {
+	name := cfg.Names[0]
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
-		add(r, groupEDNS, "EDNS0 support (OPT record)", name, report.StatusWarn, false,
+		add(r, chkEDNS, name, report.StatusWarn,
 			"could not evaluate EDNS0: "+client.DescribeErr(err), "RFC 6891", lat)
 	} else if info, ok := optInfo(m); ok {
 		detail := fmt.Sprintf("OPT present: udp-size=%d, version=%d, DO=%v", info.UDPSize, info.Version, info.DO)
 		if info.Version != 0 {
 			detail += fmt.Sprintf(" (unexpected version %d)", info.Version)
 		}
-		add(r, groupEDNS, "EDNS0 support (OPT record)", name, report.StatusPass, false,
+		add(r, chkEDNS, name, report.StatusPass,
 			detail, "RFC 6891 §6.1.1", lat)
 		if info.UDPSize < 512 {
-			add(r, groupEDNS, "EDNS0 advertised UDP size", name, report.StatusWarn, false,
+			add(r, chkEDNSSize, name, report.StatusWarn,
 				fmt.Sprintf("server advertises %d bytes (< 512)", info.UDPSize), "RFC 6891 §6.2.5", 0)
 		} else {
-			add(r, groupEDNS, "EDNS0 advertised UDP size", name, report.StatusPass, false,
+			add(r, chkEDNSSize, name, report.StatusPass,
 				fmt.Sprintf("%d bytes", info.UDPSize), "RFC 6891 §6.2.5", 0)
 		}
 	} else {
-		add(r, groupEDNS, "EDNS0 support (OPT record)", name, report.StatusWarn, false,
+		add(r, chkEDNS, name, report.StatusWarn,
 			"response has no OPT record; server ignores EDNS0", "RFC 6891 §6.1.1", lat)
 	}
 
@@ -44,20 +43,20 @@ func runEDNS(r *report.Report, c *client.Client, name string) {
 	v1 := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true, Version: 1}
 	m, _, lat, err = c.ExchangeUDP(v1)
 	if err != nil {
-		add(r, groupEDNS, "EDNS version negotiation (BADVERS)", name, report.StatusWarn, false,
+		add(r, chkBadVers, name, report.StatusWarn,
 			client.DescribeErr(err), "RFC 6891 §6.1.3", lat)
 	} else {
 		rc := m.ExtRcode()
 		got := dnsmsg.RcodeName(rc)
 		switch rc {
 		case dnsmsg.RcodeBadVers:
-			add(r, groupEDNS, "EDNS version negotiation (BADVERS)", name, report.StatusPass, false,
+			add(r, chkBadVers, name, report.StatusPass,
 				"EDNS version 1 rejected with BADVERS", "RFC 6891 §6.1.3", lat)
 		case dnsmsg.RcodeFormErr:
-			add(r, groupEDNS, "EDNS version negotiation (BADVERS)", name, report.StatusWarn, false,
+			add(r, chkBadVers, name, report.StatusWarn,
 				"EDNS version 1 answered with FORMERR instead of BADVERS", "RFC 6891 §6.1.3", lat)
 		default:
-			add(r, groupEDNS, "EDNS version negotiation (BADVERS)", name, report.StatusWarn, false,
+			add(r, chkBadVers, name, report.StatusWarn,
 				fmt.Sprintf("EDNS version 1 answered with %s instead of BADVERS", got),
 				"RFC 6891 §6.1.3", lat)
 		}
@@ -68,12 +67,12 @@ func runEDNS(r *report.Report, c *client.Client, name string) {
 		Options: []dnsmsg.EDNSOption{{Code: dnsmsg.EDNSOptionPrivate, Data: []byte{0xde, 0xad, 0xbe, 0xef}}}}
 	m, _, lat, err = c.ExchangeUDP(unknown)
 	if err != nil {
-		add(r, groupEDNS, "Unknown EDNS option ignored", name, report.StatusWarn, false,
+		add(r, chkUnknownOption, name, report.StatusWarn,
 			client.DescribeErr(err), "RFC 6891 §6.1.2", lat)
 	} else {
 		rc := m.ExtRcode()
 		if rc == dnsmsg.RcodeFormErr || rc == dnsmsg.RcodeNotImp {
-			add(r, groupEDNS, "Unknown EDNS option ignored", name, report.StatusFail, false,
+			add(r, chkUnknownOption, name, report.StatusFail,
 				"unknown option 65001 rejected with "+dnsmsg.RcodeName(rc), "RFC 6891 §6.1.2", lat)
 		} else {
 			detail := "option 65001 tolerated (rcode=" + dnsmsg.RcodeName(rc) + ")"
@@ -82,7 +81,7 @@ func runEDNS(r *report.Report, c *client.Client, name string) {
 					detail += "; option echoed"
 				}
 			}
-			add(r, groupEDNS, "Unknown EDNS option ignored", name, report.StatusPass, false,
+			add(r, chkUnknownOption, name, report.StatusPass,
 				detail, "RFC 6891 §6.1.2", lat)
 		}
 	}
@@ -96,23 +95,23 @@ func checkNSID(r *report.Report, c *client.Client, name string) {
 		Options: []dnsmsg.EDNSOption{{Code: dnsmsg.EDNSOptionNSID}}}
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
-		add(r, groupEDNS, "NSID (server identifier)", name, report.StatusInfo, false,
+		add(r, chkNSID, name, report.StatusInfo,
 			client.DescribeErr(err), "RFC 5001", lat)
 		return
 	}
 	info, ok := optInfo(m)
 	if !ok {
-		add(r, groupEDNS, "NSID (server identifier)", name, report.StatusInfo, false,
+		add(r, chkNSID, name, report.StatusInfo,
 			"no OPT record; NSID not available", "RFC 5001", lat)
 		return
 	}
 	data, found := info.Option(dnsmsg.EDNSOptionNSID)
 	if !found {
-		add(r, groupEDNS, "NSID (server identifier)", name, report.StatusInfo, false,
+		add(r, chkNSID, name, report.StatusInfo,
 			"server did not return NSID", "RFC 5001", lat)
 		return
 	}
-	add(r, groupEDNS, "NSID (server identifier)", name, report.StatusPass, false,
+	add(r, chkNSID, name, report.StatusPass,
 		"NSID="+printableOrHex(data), "RFC 5001", lat)
 }
 
@@ -125,24 +124,24 @@ func checkCookie(r *report.Report, c *client.Client, name string) {
 		Options: []dnsmsg.EDNSOption{{Code: dnsmsg.EDNSOptionCookie, Data: clientCookie[:]}}}
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
-		add(r, groupEDNS, "DNS Cookies (RFC 7873)", name, report.StatusInfo, false,
+		add(r, chkCookies, name, report.StatusInfo,
 			client.DescribeErr(err), "RFC 7873", lat)
 		return
 	}
 	info, ok := optInfo(m)
 	if !ok {
-		add(r, groupEDNS, "DNS Cookies (RFC 7873)", name, report.StatusInfo, false,
+		add(r, chkCookies, name, report.StatusInfo,
 			"no OPT record; cookies not supported", "RFC 7873", lat)
 		return
 	}
 	data, found := info.Option(dnsmsg.EDNSOptionCookie)
 	if !found {
-		add(r, groupEDNS, "DNS Cookies (RFC 7873)", name, report.StatusInfo, false,
+		add(r, chkCookies, name, report.StatusInfo,
 			"server did not return a cookie", "RFC 7873", lat)
 		return
 	}
 	if len(data) < 16 || len(data) > 40 {
-		add(r, groupEDNS, "DNS Cookies (RFC 7873)", name, report.StatusWarn, false,
+		add(r, chkCookies, name, report.StatusWarn,
 			fmt.Sprintf("cookie has %d bytes (expected 16-40)", len(data)), "RFC 7873 §4", lat)
 		return
 	}
@@ -153,7 +152,7 @@ func checkCookie(r *report.Report, c *client.Client, name string) {
 	if rc := m.ExtRcode(); rc == dnsmsg.RcodeBadCookie {
 		detail += "; response was BADCOOKIE (valid server cookie requested)"
 	}
-	add(r, groupEDNS, "DNS Cookies (RFC 7873)", name, report.StatusPass, false,
+	add(r, chkCookies, name, report.StatusPass,
 		detail, "RFC 7873 §4", lat)
 }
 
