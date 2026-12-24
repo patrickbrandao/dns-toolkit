@@ -60,7 +60,7 @@ despercebido.
 
 | Destino | Arquivo (`notify`) | Flag |
 |---|---|---|
-| stdout, em texto ou JSON Lines | — | padrão; `-json`, `-quiet` |
+| stdout, em texto, JSON Lines ou JSON | — | padrão; `-json` ou `-format jsonl`; `-format json`; `-quiet` |
 | Arquivo JSON Lines | `jsonl` | `-jsonl caminho` |
 | Syslog | `syslog` (`address`, `facility`, `tag`) | `-syslog endereço` |
 | Webhook | `webhook` (`url`, `headers`) | `-webhook url` |
@@ -72,6 +72,9 @@ despercebido.
   tentados até 3 vezes; depois disso o evento é descartado, com erro em stderr.
 - **JSON Lines:** o arquivo é reaberto a cada evento, então pode ser rotacionado
   sem sinal.
+
+Aqui `-json` quer dizer JSON Lines, e `-jsonl` é um arquivo. Com `-once -format json` sai um
+documento só. As cores seguem `-color` e `-no-color`; veja [Formatos de saída](SAIDA.md).
 
 Cada destino tem fila própria: um webhook lento não atrasa as verificações. O
 arquivo de configuração pode conter segredos em `headers`; restrinja a leitura.

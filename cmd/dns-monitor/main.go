@@ -14,10 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/monitor"
 	"dnstoolkit/internal/notify"
+	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/sensor"
+	"dnstoolkit/internal/ui"
 	"dnstoolkit/internal/version"
 )
 
@@ -41,7 +44,6 @@ type config struct {
 type options struct {
 	configPath string
 	once       bool
-	json       bool
 	quiet      bool
 	verbose    bool
 	version    bool
@@ -68,7 +70,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.StringVar(&o.configPath, "config", "", "JSON file with sensors and destinations")
 	fs.BoolVar(&o.once, "once", false, "probe everything once and exit (1 if anything failed)")
-	fs.BoolVar(&o.json, "json", false, "write JSON Lines instead of text to stdout")
+	// -json came before -format and has always meant JSON Lines here; -jsonl is a file.
+	out := &cli.Output{Out: stdout}
+	out.Flags(fs)
+	out.Shortcut(fs, "json", cli.JSONL, "write JSON Lines instead of text to stdout; the same as -format jsonl")
 	fs.BoolVar(&o.quiet, "quiet", false, "write nothing to stdout")
 	fs.BoolVar(&o.verbose, "verbose", false, "also write every probe result to stdout")
 	fs.StringVar(&o.kind, "kind", "recursive", "server kind: recursive or authoritative")
@@ -128,9 +133,20 @@ Flags:
 	if err != nil {
 		return fail(err)
 	}
+	p := out.UI()
 	// In a one-shot run stdout gets the full results, not the events.
 	if !o.once && !o.quiet {
-		notifiers = append(notifiers, &notify.Writer{W: stdout, JSON: o.json})
+		notifiers = append(notifiers, notify.Stdout(func(ev monitor.Event) error {
+			if out.JSON() {
+				return out.Object(ev)
+			}
+			status := report.StatusFail
+			if ev.Event == monitor.Recovery {
+				status = report.StatusPass
+			}
+			_, err := fmt.Fprintln(stdout, ev.Time.Format(time.RFC3339), p.Paint(status, notify.Text(ev)))
+			return err
+		}))
 	}
 	fanout := notify.NewFanout(notifiers, func(name string, err error) {
 		fmt.Fprintf(stderr, "error: %s: %v\n", name, err)
@@ -139,26 +155,35 @@ Flags:
 
 	mon := &monitor.Monitor{Sensors: cfg.Sensors}
 	printResult := func(r monitor.Result) {
-		if o.json {
-			b, _ := json.Marshal(r)
-			fmt.Fprintf(stdout, "%s\n", b)
+		if out.JSON() {
+			_ = out.Object(r)
 			return
 		}
-		fmt.Fprintln(stdout, resultLine(r))
+		fmt.Fprintln(stdout, resultLine(p, r))
 	}
 
 	if o.once {
-		code := 0
-		for _, r := range mon.RunOnce(ctx) {
-			if !o.quiet {
+		results, failed := mon.RunOnce(ctx), 0
+		for _, r := range results {
+			if !o.quiet && out.Format != cli.JSON {
 				printResult(r)
 			}
 			if !r.OK {
-				code = 1
+				failed++
 				fanout.Send(monitor.FailureEvent(r))
 			}
 		}
-		return code
+		if !o.quiet && out.Format == cli.JSON {
+			_ = out.WriteJSON(struct {
+				Tool    string           `json:"tool_version"`
+				Failed  int              `json:"failed"`
+				Results []monitor.Result `json:"results"`
+			}{version.Version, failed, results})
+		}
+		if failed > 0 {
+			return 1
+		}
+		return 0
 	}
 
 	targets := 0
@@ -234,14 +259,14 @@ func buildConfig(o options, fs *flag.FlagSet) (config, error) {
 	return cfg, cfg.Normalize()
 }
 
-func resultLine(r monitor.Result) string {
-	status, detail := "OK", r.Rcode
+func resultLine(p *ui.Printer, r monitor.Result) string {
+	status, mark, detail := "OK", report.StatusPass, r.Rcode
 	if r.Serial != 0 {
 		detail += fmt.Sprintf(" serial=%d", r.Serial)
 	}
 	if !r.OK {
-		status, detail = "FAIL", r.Reason
+		status, mark, detail = "FAIL", report.StatusFail, r.Reason
 	}
-	return fmt.Sprintf("%s %-4s %s %s/%s %s %s %.2f ms  %s", r.Time.Format(time.RFC3339),
-		status, r.Sensor, r.Server, r.Transport, r.Target, r.Record, r.LatencyMS, detail)
+	return fmt.Sprintf("%s %s %s %s/%s %s %s %.2f ms  %s", r.Time.Format(time.RFC3339),
+		p.Paint(mark, fmt.Sprintf("%-4s", status)), r.Sensor, r.Server, r.Transport, r.Target, r.Record, r.LatencyMS, detail)
 }

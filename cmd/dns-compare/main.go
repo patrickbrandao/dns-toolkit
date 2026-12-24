@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/compare"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/query"
@@ -43,6 +43,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(prog, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var opt compare.Options
+	o := cli.OutputFlags(fs, stdout)
 	var (
 		serverList = fs.String("servers", "", "comma-separated servers; the first one is the reference")
 		types      = fs.String("types", defaultTypes, "record types for names given without one")
@@ -55,9 +56,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		timeout    = fs.Duration("timeout", 3*time.Second, "timeout per DNS query")
 		insecure   = fs.Bool("insecure", false, "skip TLS certificate verification")
 		all        = fs.Bool("all", false, "list equal answers too")
-		asJSON     = fs.Bool("json", false, "emit JSON on stdout")
-		noColor    = fs.Bool("no-color", false, "disable ANSI colours")
-		color      = fs.Bool("color", false, "force ANSI colours even when stdout is not a TTY")
 		showVer    = fs.Bool("version", false, "print version and exit")
 	)
 	fs.BoolVar(&opt.TTL, "ttl", false, "TTLs must be equal too")
@@ -238,10 +236,8 @@ Flags:
 		}
 	}
 
-	if *asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(struct {
+	if o.JSON() {
+		_ = o.WriteJSON(struct {
 			Tool       string   `json:"tool_version"`
 			Reference  string   `json:"reference"`
 			Compared   int      `json:"compared"`
@@ -251,15 +247,16 @@ Flags:
 			CheckTTL   bool     `json:"check_ttl"`
 			CheckFlags bool     `json:"check_flags"`
 			Results    []result `json:"results"`
-		}{version.Version, reference, len(results), different, ignored, forAll, opt.TTL, opt.Flags, results})
+		}{version.Version, reference, len(results), different, ignored, forAll, opt.TTL, opt.Flags, results}, "results")
 	} else {
-		printText(ui.New(stdout, *color, *noColor), stdout, reference, results, different, *all)
+		p := o.UI()
+		printText(p, stdout, reference, results, different, *all)
 		if forAll > 0 {
-			fmt.Fprintln(stdout, ui.New(stdout, *color, *noColor).Mark(report.StatusInfo, fmt.Sprintf(
+			fmt.Fprintln(stdout, p.Mark(report.StatusInfo, fmt.Sprintf(
 				"%d answer(s) with scope /0: the server says that they are the same for every subnet", forAll)))
 		}
 		if ignored > 0 {
-			fmt.Fprintln(stdout, ui.New(stdout, *color, *noColor).Mark(report.StatusWarn, fmt.Sprintf(
+			fmt.Fprintln(stdout, p.Mark(report.StatusWarn, fmt.Sprintf(
 				"%d answer(s) without the client subnet option: the server does not use it for these names (RFC 7871)", ignored)))
 		}
 	}
@@ -270,7 +267,7 @@ Flags:
 }
 
 func printText(p *ui.Printer, w io.Writer, reference string, results []result, different int, all bool) {
-	fmt.Fprintf(w, "Reference: %s\n", reference)
+	fmt.Fprintf(w, "Reference: %s\n", p.Title(reference))
 	for _, r := range results {
 		if r.Subnet != "" {
 			r.Server = r.Subnet

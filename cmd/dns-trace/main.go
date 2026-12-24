@@ -75,11 +75,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Name: name, Type: typ, Roots: rootServers, First: *first, DO: *dnssec,
 		Exchange: iterate.NetExchanger(*port, *timeout), IPv6: !*noIPv6 && iterate.UseIPv6(*roots),
 	})
-	if a.JSON {
+	if a.JSON() {
 		a.WriteJSON(struct {
 			Tool string `json:"tool_version"`
 			*trace.Result
-		}{version.Version, res})
+		}{version.Version, res}, "steps")
 	} else {
 		printText(a.UI(), stdout, res)
 	}
@@ -91,7 +91,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 func printText(p *ui.Printer, w io.Writer, res *trace.Result) {
 	for _, s := range res.Steps {
-		fmt.Fprintln(w, dnsmsg.Dotted(s.Zone))
+		fmt.Fprintln(w, p.Title(dnsmsg.Dotted(s.Zone)))
 		for _, r := range s.Responses {
 			status, text := report.StatusPass, ""
 			switch r.Outcome {
@@ -114,7 +114,7 @@ func printText(p *ui.Printer, w io.Writer, res *trace.Result) {
 	}
 	fmt.Fprintln(w)
 	for _, r := range res.Records {
-		fmt.Fprintln(w, r)
+		fmt.Fprintln(w, p.Record(r))
 	}
 	for _, s := range res.Problems {
 		fmt.Fprintln(w, p.Mark(report.StatusWarn, s))

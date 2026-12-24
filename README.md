@@ -77,6 +77,20 @@ docker run --rm -p 5533:5533/udp -p 5533:5533/tcp -p 8853:8853 -p 8443:8443 \
   tmsoftbrasil/dns-mock
 ```
 
+### Shell de testes
+
+Todas as imagens têm um shell. Na `dns-toolkit` ele abre sozinho, com todos os programas. Nas
+de um programa só, peça `/bin/sh`, e o programa fica disponível pelo nome:
+
+```bash
+docker run --rm -it tmsoftbrasil/dns-toolkit            # todos os programas
+docker run --rm -it tmsoftbrasil/dns-query /bin/sh      # só o dns-query
+docker exec -it <contêiner> sh                          # em um contêiner que já roda
+```
+
+O caminho precisa ser `/bin/sh`: um `sh` sozinho vai para o programa, porque `.sh` também é uma
+zona. A pasta inicial, `/home/dns`, aceita gravação.
+
 As imagens rodam sem root. Para gerá-las localmente, use `make docker` ou, para uma só,
 `make docker-dns-compliance`. Para outro registro, passe o prefixo:
 `make docker IMAGE_PREFIX=registro.exemplo/projeto`.
@@ -111,6 +125,12 @@ make mock           # terminal 1
   -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test   # terminal 2
 ```
 
+### Formatos de saída
+
+Todos os programas escrevem em texto, em JSON (`-json`) ou em JSON Lines (`-jsonl`), com cores
+no terminal e sem elas em arquivos. `-color` e `-no-color` mudam isso nos três formatos. Os
+detalhes, e a exceção do `dns-monitor`, estão em [docs/SAIDA.md](docs/SAIDA.md).
+
 ### Flags do `dns-compliance`
 
 | Flag | Padrão | Descrição |
@@ -124,8 +144,9 @@ make mock           # terminal 1
 | `-timeout` | `2s` | Timeout por consulta; por UDP há uma segunda tentativa |
 | `-types` | todos | Lista separada por vírgula (A,AAAA,MX,DS,...) |
 | `-samples` | `5` | Amostras de latência por transporte |
-| `-json` | `false` | Relatório JSON em stdout |
-| `-no-color` / `-color` | auto | Desliga/força cores ANSI |
+| `-format` | `text` | `text`, `json` ou `jsonl` |
+| `-json` / `-jsonl` | — | Atalhos de `-format json` e `-format jsonl` |
+| `-no-color` / `-color` | auto | Desliga/força cores ANSI, em texto e em JSON |
 | `-strict` | `false` | Sai com código 1 também para avisos |
 | `-version` | — | Versão |
 
@@ -240,7 +261,9 @@ internal/monitor/    sondagem e mudança de estado
 internal/notify/     stdout, JSON Lines, syslog e webhook
 internal/ui/         renderização ANSI
 internal/mockdns/    zona de teste + servidor mock
+docker/               entrada e shell das imagens
 scripts/homologation/  casos de homologação
+docs/SAIDA.md          formatos de saída
 docs/RFC-CHECKLIST.md  mapa verificação → RFC
 docs/report.schema.json  esquema do JSON dos relatórios
 ```

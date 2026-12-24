@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -20,6 +19,7 @@ import (
 
 	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/bench"
+	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/tsig"
@@ -40,6 +40,7 @@ func main() {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(prog, flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	o := cli.OutputFlags(fs, stdout)
 	var (
 		qps       = fs.Int("qps", 100, fmt.Sprintf("queries per second, at most %d", bench.MaxQPS))
 		duration  = fs.Duration("duration", 10*time.Second, fmt.Sprintf("how long to send, at most %s", bench.MaxDuration))
@@ -57,9 +58,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		key       = fs.String("tsig", "", "sign with this key, [algorithm:]name:secret; other users of the computer can see it, so prefer -tsig-file")
 		keyFile   = fs.String("tsig-file", "", "file with the TSIG key, as written by tsig-keygen")
 		yes       = fs.Bool("yes", false, "confirm that you may load-test a server outside private networks")
-		asJSON    = fs.Bool("json", false, "emit JSON on stdout")
-		noColor   = fs.Bool("no-color", false, "disable ANSI colours")
-		color     = fs.Bool("color", false, "force ANSI colours even when stdout is not a TTY")
 		showVer   = fs.Bool("version", false, "print version and exit")
 	)
 	fs.Usage = func() {
@@ -168,7 +166,7 @@ Flags:
 	}
 
 	if *ramp > 0 {
-		return runRamp(ctx, cfg, *ramp, *maxLoss, fs.Arg(0), *asJSON, ui.New(stdout, *color, *noColor), stdout, stderr)
+		return runRamp(ctx, cfg, *ramp, *maxLoss, fs.Arg(0), o, stderr)
 	}
 	what := "queries"
 	if cfg.UpdateZone != "" {
@@ -180,15 +178,13 @@ Flags:
 		return fail("%v", err)
 	}
 	res.Server = fs.Arg(0)
-	if *asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(struct {
+	if o.JSON() {
+		_ = o.WriteJSON(struct {
 			Tool string `json:"tool_version"`
 			bench.Result
 		}{version.Version, res})
 	} else {
-		printText(ui.New(stdout, *color, *noColor), stdout, res, *maxLoss)
+		printText(o.UI(), stdout, res, *maxLoss)
 	}
 	if res.Answered == 0 || res.LossPercent > *maxLoss || res.Leftover != "" || cfg.UpdateZone != "" && res.Rcodes["NOERROR"] == 0 {
 		return 1
@@ -197,14 +193,23 @@ Flags:
 }
 
 // runRamp returns 0 when the server held at least the first step.
-func runRamp(ctx context.Context, cfg bench.Config, steps int, maxLoss float64, name string, asJSON bool, p *ui.Printer, stdout, stderr io.Writer) int {
+func runRamp(ctx context.Context, cfg bench.Config, steps int, maxLoss float64, name string, o *cli.Output, stderr io.Writer) int {
+	stdout, p := o.Out, o.UI()
 	fmt.Fprintf(stderr, "Rising to %d queries per second to %s in %d steps, for up to %s; Ctrl-C to stop\n", cfg.QPS, name, steps, cfg.Duration)
-	if !asJSON {
-		fmt.Fprintf(stdout, "%s\n%10s %10s %8s %9s %9s %9s  ms\n", name, "target/s", "answered/s", "lost", "avg", "p95", "max")
+	if !o.JSON() {
+		fmt.Fprintf(stdout, "%s\n%s\n", p.Title(name), p.Dim(fmt.Sprintf("%10s %10s %8s %9s %9s %9s  ms", "target/s", "answered/s", "lost", "avg", "p95", "max")))
 	}
 	res, err := bench.Ramp(ctx, cfg, steps, maxLoss, func(r bench.Result) {
-		if !asJSON {
-			fmt.Fprintf(stdout, "%10d %10.1f %7.2f%% %9.2f %9.2f %9.2f\n", r.TargetQPS, r.AnsweredQPS, r.LossPercent, r.Latency.Avg, r.Latency.P95, r.Latency.Max)
+		switch {
+		case o.Lines():
+			r.Server = name
+			_ = o.Line("steps", r)
+		case !o.JSON():
+			status := report.StatusPass
+			if r.LossPercent > maxLoss {
+				status = report.StatusFail
+			}
+			fmt.Fprintf(stdout, "%10d %10.1f %s %9.2f %9.2f %9.2f\n", r.TargetQPS, r.AnsweredQPS, p.Paint(status, fmt.Sprintf("%7.2f%%", r.LossPercent)), r.Latency.Avg, r.Latency.P95, r.Latency.Max)
 		}
 	})
 	if err != nil {
@@ -218,13 +223,14 @@ func runRamp(ctx context.Context, cfg bench.Config, steps int, maxLoss float64, 
 			leftover = l
 		}
 	}
-	if asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(struct {
+	if o.JSON() {
+		if o.Lines() {
+			res.Steps = nil // already written
+		}
+		_ = o.WriteJSON(struct {
 			Tool string `json:"tool_version"`
 			bench.RampResult
-		}{version.Version, res})
+		}{version.Version, res}, "steps")
 	} else {
 		fmt.Fprintln(stdout)
 		if res.HeldQPS > 0 {
@@ -289,7 +295,7 @@ func pin(ctx context.Context, srv *answer.Server, timeout time.Duration) (outsid
 
 func printText(p *ui.Printer, w io.Writer, r bench.Result, maxLoss float64) {
 	row := func(label, value string) { fmt.Fprintf(w, "  %s %s\n", p.Dim(fmt.Sprintf("%-10s", label)), value) }
-	fmt.Fprintf(w, "%s\n", r.Server)
+	fmt.Fprintf(w, "%s\n", p.Title(r.Server))
 	note := ""
 	if r.Interrupted {
 		note = ", interrupted"

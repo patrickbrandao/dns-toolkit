@@ -236,13 +236,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			failed++
 		}
 	}
-	if a.JSON {
+	if a.JSON() {
 		a.WriteJSON(struct {
 			Tool    string        `json:"tool_version"`
 			Failed  int           `json:"failed"`
 			Order   []int         `json:"pipeline_order,omitempty"`
 			Results []*query.View `json:"results"`
-		}{version.Version, failed, order, views})
+		}{version.Version, failed, order, views}, "results")
 	} else {
 		p := a.UI()
 		for i, v := range views {
@@ -252,7 +252,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				if i > 0 {
 					fmt.Fprintln(stdout)
 				}
-				v.Text(stdout, p.Dim)
+				v.Text(stdout, p)
 			}
 			if v.Error != "" {
 				fmt.Fprintf(stderr, "error: %s %s: %s\n", v.Name, v.Type, v.Error)
@@ -375,17 +375,19 @@ func ednsOptions(raw []string, subnet, cookie string, nsid, expire, keepalive bo
 func axfr(a *cli.App, srv answer.Server, q question, key *tsig.Key, short bool) int {
 	res, err := transfer.Run(srv, q.name, q.typ, q.serial, key)
 	if err != nil {
-		if a.JSON {
+		if a.JSON() {
 			a.WriteJSON(map[string]string{"tool_version": version.Version, "zone": q.name, "error": client.DescribeErr(err)})
 		}
 		fmt.Fprintf(a.Err, "error: transfer of %s: %s\n", q.name, client.DescribeErr(err))
 		return 1
 	}
+	flush := a.Buffer()
+	defer func() { _ = flush() }()
 	lines := make([]string, len(res.Records))
 	for i, rr := range res.Records {
 		lines[i] = zonefile.Format(rr)
 	}
-	if a.JSON {
+	if a.JSON() {
 		a.WriteJSON(struct {
 			Tool     string   `json:"tool_version"`
 			Zone     string   `json:"zone"`
@@ -397,11 +399,11 @@ func axfr(a *cli.App, srv answer.Server, q question, key *tsig.Key, short bool) 
 			MS       float64  `json:"duration_ms"`
 			TSIG     bool     `json:"tsig_verified"`
 			Records  []string `json:"records"`
-		}{version.Version, q.name, srv.String(), res.Kind, res.Serial, res.Messages, res.Bytes, report.Millis(res.Duration), key != nil, lines})
+		}{version.Version, q.name, srv.String(), res.Kind, res.Serial, res.Messages, res.Bytes, report.Millis(res.Duration), key != nil, lines}, "records")
 		return 0
 	}
 	for _, l := range lines {
-		fmt.Fprintln(a.Out, l)
+		fmt.Fprintln(a.Out, a.UI().Record(l))
 	}
 	if !short {
 		signed := ""

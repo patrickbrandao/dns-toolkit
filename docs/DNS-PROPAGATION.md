@@ -49,7 +49,8 @@ de uso.
 | `-timeout` | `3s` | Limite por consulta; por UDP há uma segunda tentativa |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-root`, `-port` | Internet | Outra raiz e porta dos servidores da zona (laboratório) |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
 
 Um resolvedor é `host[:porta]`, `tcp://host`, `dot://host` ou `https://host/dns-query`.
 

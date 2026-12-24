@@ -133,7 +133,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		o := outcome{Message: i + 1, Changes: len(m.Changes), Rcode: rcode, Error: client.DescribeErr(err), LatencyMS: report.Millis(lat)}
 		results = append(results, o)
 		ok := err == nil && rcode == "NOERROR"
-		if !a.JSON {
+		if a.Lines() {
+			_ = a.Line("results", o)
+		} else if !a.JSON() {
 			text := fmt.Sprintf("message %d, %d change(s): %s", o.Message, o.Changes, rcode)
 			if err != nil {
 				text += " " + o.Error
@@ -153,14 +155,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			break
 		}
 	}
-	if a.JSON {
+	if a.JSON() {
+		if a.Lines() {
+			results = nil // already written
+		}
 		a.WriteJSON(struct {
 			Tool     string    `json:"tool_version"`
 			Server   string    `json:"server"`
 			Zone     string    `json:"zone"`
 			Messages int       `json:"messages"`
 			Results  []outcome `json:"results"`
-		}{version.Version, srv.String(), zone, len(msgs), results})
+		}{version.Version, srv.String(), zone, len(msgs), results}, "results")
 	}
 	return code
 }

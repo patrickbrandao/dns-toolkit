@@ -1,0 +1,8 @@
+# Read by the interactive shell of the images, through ENV.
+case $- in *i*) ;; *) return ;; esac
+PS1='dns-toolkit:\w\$ '
+[ "$PWD" = / ] && [ -w "$HOME" ] && cd "$HOME"
+echo "Programs in this image (each one has -h):"
+for p in /usr/local/bin/dns-*; do echo "  ${p##*/}"; done
+unset p
+echo "Output: text by default, -json or -jsonl; colours: -color, -no-color."

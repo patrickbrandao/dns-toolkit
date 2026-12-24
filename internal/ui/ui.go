@@ -251,5 +251,27 @@ func (p *Printer) Mark(s report.Status, text string) string {
 	return p.paint(code, icon+" "+text)
 }
 
+// Paint returns text in the colour of s.
+func (p *Printer) Paint(s report.Status, text string) string {
+	code, _, _ := p.statusStyle(s)
+	return p.paint(code, text)
+}
+
 // Dim returns secondary text.
 func (p *Printer) Dim(text string) string { return p.dim(text) }
+
+// Title returns a heading.
+func (p *Printer) Title(text string) string { return p.bold(text) }
+
+// Name returns a DNS name or another identifier in its colour.
+func (p *Printer) Name(text string) string { return p.cyan(text) }
+
+// Record colours a record written as in a zone file: name, TTL, class, type and
+// data. Other text returns as it is.
+func (p *Printer) Record(text string) string {
+	f := strings.SplitN(text, " ", 5)
+	if !p.Color || len(f) < 5 {
+		return text
+	}
+	return p.cyan(f[0]) + " " + p.dim(f[1]+" "+f[2]) + " " + p.yellow(f[3]) + " " + f[4]
+}

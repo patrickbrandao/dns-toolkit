@@ -76,7 +76,7 @@ O conjunto testa e verifica; não administra servidores nem zonas.
   `unbound-checkconf`, `dtconfchk`, `rollchk`. Só fazem sentido com o servidor respectivo.
 - **Controlar servidores e ler seus arquivos internos:** `rndc`, `unbound-control`,
   `named-journalprint`, `named-nzd2nzf`.
-- **Gráficos:** `mapper`, `drawvalmap`, `resperf-report`. Os dados saem em `-json`.
+- **Gráficos:** `mapper`, `drawvalmap`, `resperf-report`. Os dados saem em `-json` e `-jsonl`.
 - **Protocolos e algoritmos fora da biblioteca padrão do Go:** DNS sobre QUIC, GSS-TSIG,
   SIG(0), e assinaturas DSA, GOST e Ed448.
 - **Ferramentas de rede do mesmo guia que não são de DNS**, como `mtr`, `fping` e `tcpdump`.

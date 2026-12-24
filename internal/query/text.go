@@ -12,6 +12,7 @@ import (
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/ui"
 	"dnstoolkit/internal/zonefile"
 )
 
@@ -195,11 +196,15 @@ func (v *View) Short(w io.Writer) {
 	}
 }
 
-// Text writes the whole reply. dim formats secondary text.
-func (v *View) Text(w io.Writer, dim func(string) string) {
-	note := func(format string, a ...any) { fmt.Fprintln(w, dim(";; "+fmt.Sprintf(format, a...))) }
+// Text writes the whole reply in the colours of p.
+func (v *View) Text(w io.Writer, p *ui.Printer) {
+	note := func(format string, a ...any) { fmt.Fprintln(w, p.Dim(";; "+fmt.Sprintf(format, a...))) }
 	if v.Rcode != "" {
-		note("%s, status %s, id %d, flags: %s", v.Opcode, v.Rcode, v.ID, strings.Join(v.Flags, " "))
+		status := report.StatusWarn
+		if v.Rcode == "NOERROR" {
+			status = report.StatusPass
+		}
+		fmt.Fprintln(w, p.Dim(";; "+v.Opcode+", status ")+p.Paint(status, v.Rcode)+p.Dim(fmt.Sprintf(", id %d, flags: %s", v.ID, strings.Join(v.Flags, " "))))
 	}
 	if v.EDNS != nil {
 		do := ""
@@ -221,7 +226,9 @@ func (v *View) Text(w io.Writer, dim func(string) string) {
 		note("%s", s.title)
 		for _, l := range s.lines {
 			if s.title == "question" {
-				l = dim(";" + l)
+				l = p.Dim(";" + l)
+			} else {
+				l = p.Record(l)
 			}
 			fmt.Fprintln(w, l)
 		}

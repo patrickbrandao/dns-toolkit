@@ -64,7 +64,8 @@ uma zona de teste.
 | `-max-loss` | `100` | Sai com 1 se a perda, em %, passar deste valor |
 | `-yes` | `false` | Confirma que você pode testar um servidor fora de redes privadas |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
 
 Códigos de saída: `0` = teste feito; `1` = nenhuma resposta válida, ou perda acima de
 `-max-loss`, ou rampa sem nenhum degrau sustentado, ou atualizações recusadas; `2` = erro de uso ou falta de `-yes`.

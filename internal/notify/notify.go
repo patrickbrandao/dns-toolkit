@@ -65,21 +65,13 @@ func Text(ev monitor.Event) string {
 	return s + fmt.Sprintf(" failures=%d reason=%q", ev.Failures, ev.Reason)
 }
 
-// Writer prints events to W, as text or JSON Lines.
-type Writer struct {
-	W    io.Writer
-	JSON bool
-}
+// Stdout is a function that prints events. The program gives it, because the
+// format and the colours are the user's choice.
+type Stdout func(monitor.Event) error
 
-func (w *Writer) Name() string { return "stdout" }
+func (Stdout) Name() string { return "stdout" }
 
-func (w *Writer) Notify(_ context.Context, ev monitor.Event) error {
-	if w.JSON {
-		return writeJSON(w.W, ev)
-	}
-	_, err := fmt.Fprintf(w.W, "%s %s\n", ev.Time.Format(time.RFC3339), Text(ev))
-	return err
-}
+func (f Stdout) Notify(_ context.Context, ev monitor.Event) error { return f(ev) }
 
 // JSONL appends events to a file, one JSON object per line. The file is opened
 // for every event, so external log rotation needs no signal.

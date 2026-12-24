@@ -67,7 +67,8 @@ escopo é `/0` (igual para todos) e quando o servidor ignora a sub-rede.
 | `-timeout` | `3s` | Limite por consulta; por UDP há uma segunda tentativa |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-all` | `false` | Lista também as respostas iguais |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
 
 `-save` não grava nada se alguma consulta ficar sem resposta.
 

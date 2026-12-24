@@ -22,7 +22,8 @@ ou sem endereço e respostas malformadas.
 | `-4`, `-6` | — | Só IPv4 ou só IPv6 |
 | `-to` | — | Pergunta só a este endereço, sem multicast |
 | `-strict` | `false` | Sai com 1 também em conflitos e defeitos |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
 
 - No Docker, o multicast só chega à rede local com `--network host`, em Linux.
 - No macOS, o terminal precisa de permissão em *Ajustes do Sistema, Privacidade e Segurança,

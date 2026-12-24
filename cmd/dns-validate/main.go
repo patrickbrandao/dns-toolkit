@@ -130,15 +130,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	r, outcomes := validate.Run(cfg)
-	if a.JSON {
+	if a.JSON() {
 		return a.ReportWith(r, map[string]any{"answers": outcomes})
 	}
 	code := a.Report(r)
 	for _, o := range outcomes {
-		fmt.Fprintf(stdout, "  %s %s: %s\n", o.Name, o.Type, o.Status)
+		p := a.UI()
+		fmt.Fprintf(stdout, "  %s %s: %s\n", p.Name(o.Name), o.Type, o.Status)
 		for _, h := range o.Hops {
 			for _, rr := range h.Records {
-				fmt.Fprintln(stdout, "    "+rr)
+				fmt.Fprintln(stdout, "    "+p.Record(rr))
 			}
 		}
 	}

@@ -42,7 +42,9 @@ Run against the built-in mock (offline):
   project owner. One independent program per directory: flag parsing, input
   validation, exit codes. Logic belongs in `internal/`; programs never import
   each other.
-- `Dockerfile` — one target per program plus `bundle`.
+- `Dockerfile` — one target per program plus `bundle`. Every image has a shell:
+  `docker/entrypoint` opens it for `/bin/sh` (not for `sh`, which is also a zone) and
+  `docker/shrc` greets interactive use.
 - `internal/version/` — the version shared by every program.
 - `internal/dnsmsg/` — DNS message pack/unpack, name compression, RDATA
   formatting, EDNS OPT helpers. No I/O.
@@ -72,8 +74,9 @@ Run against the built-in mock (offline):
   `dns-keys`. `internal/trace/` — `dns-trace`.
 - `internal/capture/` — pcap, pcapng, dnstap and live capture on Linux, for `dns-capture`.
   `tlds.txt` is IANA's list; refresh it now and then. `internal/mdns/` — `dns-mdns`.
-- `internal/cli/` — common flags and output of the programs added since 1.5.0. Use it for
-  new programs.
+- `internal/cli/` — common flags, and `Output` (`output.go`): text, JSON and JSON Lines for
+  every program, documented in `docs/SAIDA.md`. `programs_test.go` runs every program in
+  every format, with and without colours; add an invocation for a new program.
 - `docs/EQUIVALENCIAS.md` — which command does what other DNS tools do; keep it current.
 - `internal/bench/` — fixed-rate load for `dns-bench`. Its limits (`MaxQPS`,
   `MaxDuration`, `MaxInFlight`) and the `-yes` confirmation outside private
@@ -133,8 +136,10 @@ the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 5. **No panics on malformed packets.** `internal/dnsmsg` validates lengths,
    pointer loops (max 64 jumps) and section counts. Fuzz or table-test new
    parsing code.
-6. **Colors go through `internal/ui`.** Do not print ANSI codes elsewhere.
-7. **Human output on stdout, progress on stderr; `-json` is pure JSON stdout.**
+6. **Colors go through `internal/ui`,** also in JSON. Do not print ANSI codes elsewhere.
+7. **Human output on stdout, progress on stderr; `-json` and
+   `-jsonl` are pure JSON on stdout.** Write them with `cli.Output`, never with an encoder of
+   your own. In `dns-monitor`, `-json` is JSON Lines and `-jsonl` is a file, for compatibility.
 8. **Keep the report honest:** distinguish "unsupported" (WARN/FAIL) from
    "NODATA but valid" (PASS) from "not exercised" (INFO/SKIP).
 

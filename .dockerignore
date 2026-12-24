@@ -1,6 +1,7 @@
 *
 !go.mod
 !cmd
+!docker
 !internal
 !LICENSE
 !NOTICE

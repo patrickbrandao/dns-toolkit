@@ -39,7 +39,8 @@ O arquivo de nomes tem o formato do [`dns-compare`](DNS-COMPARE.md).
 | `-timeout` | `3s` | Limite por consulta |
 | `-tls-server-name`, `-ca`, `-pin`, `-insecure` | — | Nome, CA, chave pública (SHA-256 em base64) ou nenhuma validação do certificado |
 | `-source`, `-4`, `-6` | — | Endereço de origem e família |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
 
 A chave em `-tsig` aparece na lista de processos do computador; prefira `-tsig-file`, com o
 arquivo que o `tsig-keygen` gera.

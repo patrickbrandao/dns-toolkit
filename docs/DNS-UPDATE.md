@@ -31,5 +31,7 @@ resposta.
 Flags próprias: `-test`, `-add`, `-delete`, `-require`, `-file`, `-ttl` (padrão 300), `-tsig`,
 `-tsig-file` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
 
+Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
+
 Códigos de saída: `0` = aceito; `1` = recusado, sem resposta ou alguma verificação obrigatória
 falhou; `2` = erro de uso. GSS-TSIG (Active Directory) e SIG(0) não são suportados.

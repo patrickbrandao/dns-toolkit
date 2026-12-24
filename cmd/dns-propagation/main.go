@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/propagation"
 	"dnstoolkit/internal/report"
@@ -43,6 +43,7 @@ func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(prog, flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	o := cli.OutputFlags(fs, stdout)
 	var expect listFlag
 	fs.Var(&expect, "expect", "value the answer must have; repeat for several (default: ask the zone's own servers)")
 	var (
@@ -55,9 +56,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		insecure  = fs.Bool("insecure", false, "skip TLS certificate verification")
 		roots     = fs.String("root", "", "comma-separated root server addresses (default: the Internet root)")
 		port      = fs.Int("port", 53, "port of the zone's own servers, for labs")
-		asJSON    = fs.Bool("json", false, "emit JSON on stdout")
-		noColor   = fs.Bool("no-color", false, "disable ANSI colours")
-		color     = fs.Bool("color", false, "force ANSI colours even when stdout is not a TTY")
 		showVer   = fs.Bool("version", false, "print version and exit")
 	)
 	fs.Usage = func() {
@@ -89,9 +87,17 @@ Flags:
 		fmt.Fprintf(stdout, "%s %s\n", prog, version.Version)
 		return 0
 	}
+	if *list && o.JSON() {
+		_ = o.WriteJSON(struct {
+			Tool      string   `json:"tool_version"`
+			Resolvers []string `json:"resolvers"`
+		}{version.Version, propagation.PublicResolvers}, "resolvers")
+		return 0
+	}
 	if *list {
 		for _, r := range propagation.PublicResolvers {
-			fmt.Fprintln(stdout, r)
+			server, name, _ := strings.Cut(r, " ")
+			fmt.Fprintln(stdout, o.UI().Name(server), name)
 		}
 		return 0
 	}
@@ -163,10 +169,10 @@ Flags:
 				fmt.Fprintln(stderr, "error:", err)
 				return 1
 			}
-			if *asJSON {
-				printJSON(stdout, q, round)
+			if o.JSON() {
+				printJSON(o, q, round)
 			} else {
-				printText(ui.New(stdout, *color, *noColor), stdout, q, round)
+				printText(o.UI(), stdout, q, round)
 			}
 			if !round.Complete {
 				return 1
@@ -199,18 +205,16 @@ func summary(r propagation.Round) string {
 	return s
 }
 
-func printJSON(w io.Writer, q answer.Question, r propagation.Round) {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(struct {
+func printJSON(o *cli.Output, q answer.Question, r propagation.Round) {
+	_ = o.WriteJSON(struct {
 		Tool string `json:"tool_version"`
 		answer.Question
 		propagation.Round
-	}{version.Version, q, r})
+	}{version.Version, q, r}, "resolvers")
 }
 
 func printText(p *ui.Printer, w io.Writer, q answer.Question, r propagation.Round) {
-	fmt.Fprintf(w, "%s\n", q)
+	fmt.Fprintf(w, "%s\n", p.Title(q.String()))
 	if r.Expected.Values != nil {
 		fmt.Fprintf(w, "Expected: %s\n", strings.Join(r.Expected.Values, ", "))
 	}

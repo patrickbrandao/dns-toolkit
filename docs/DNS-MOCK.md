@@ -34,5 +34,8 @@ As consultas perdidas são distribuídas por igual: com `drop=20`, exatamente um
 `-fault` não se combina com `-lab`, que tem seus próprios defeitos, entre eles assinaturas
 vencidas (`expired.test`) e dados alterados depois de assinados (`forged.test`).
 
+Os endereços saem em texto, ou em JSON com `-json` ou `-jsonl`, para uso em scripts
+([Formatos de saída](SAIDA.md)).
+
 Códigos de saída: `0` = encerrado por sinal; `1` = não conseguiu abrir as portas; `2` = erro de
 uso.

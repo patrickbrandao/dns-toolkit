@@ -20,7 +20,8 @@ docker run --rm tmsoftbrasil/dns-delegation example.com
 | `-root` | raiz da Internet | Endereços de outra raiz, separados por vírgula |
 | `-port` | `53` | Porta de todos os servidores (laboratório) |
 | `-strict` | `false` | Sai com 1 também para avisos e falhas opcionais |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
 
 Códigos de saída: `0` = nenhuma falha obrigatória; `1` = alguma falha obrigatória, ou não
 foi possível consultar o pai; `2` = erro de uso.

@@ -151,18 +151,19 @@ func checkRecord(a *cli.App, text string) int {
 	}
 	rr, err := zonefile.ParseRecord(text, ".", 0)
 	if err != nil {
-		if a.JSON {
+		if a.JSON() {
 			a.WriteJSON(map[string]string{"tool_version": version.Version, "error": err.Error()})
 		}
 		fmt.Fprintln(a.Err, "error:", err)
 		return 1
 	}
 	generic := fmt.Sprintf(`\# %d %s`, len(rr.Data), strings.ToUpper(hex.EncodeToString(rr.Data)))
-	if a.JSON {
+	if a.JSON() {
 		a.WriteJSON(map[string]any{"tool_version": version.Version, "record": zonefile.Format(rr), "type": dnsmsg.TypeName(rr.Type), "code": rr.Type, "generic": generic})
 		return 0
 	}
-	fmt.Fprintln(a.Out, zonefile.Format(rr))
-	fmt.Fprintf(a.Out, "%s %d CLASS%d TYPE%d %s\n", dnsmsg.Dotted(rr.Name), rr.TTL, rr.Class, rr.Type, generic)
+	p := a.UI()
+	fmt.Fprintln(a.Out, p.Record(zonefile.Format(rr)))
+	fmt.Fprintln(a.Out, p.Record(fmt.Sprintf("%s %d CLASS%d TYPE%d %s", dnsmsg.Dotted(rr.Name), rr.TTL, rr.Class, rr.Type, generic)))
 	return 0
 }

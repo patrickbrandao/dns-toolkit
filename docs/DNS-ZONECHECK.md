@@ -38,5 +38,7 @@ aceita a zona.
 Flags próprias: `-axfr`, `-tsig`, `-tsig-file`, `-live`, `-root`, `-port`, `-print`, `-record`,
 `-expires`, `-no-include` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
 
+Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
+
 Códigos de saída: `0` = zona utilizável; `1` = falha obrigatória, transferência recusada, ou
 qualquer falha ou aviso com `-strict`; `2` = erro de uso.

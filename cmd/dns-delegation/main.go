@@ -9,10 +9,10 @@ import (
 	"os"
 	"time"
 
+	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/delegation"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
-	"dnstoolkit/internal/ui"
 	"dnstoolkit/internal/version"
 )
 
@@ -25,14 +25,12 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(prog, flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	o := cli.OutputFlags(fs, stdout)
 	var (
 		roots   = fs.String("root", "", "comma-separated root server addresses (default: the Internet root)")
 		port    = fs.Int("port", 53, "port of every nameserver, for labs")
 		noIPv6  = fs.Bool("4", false, "do not query nameservers over IPv6")
 		timeout = fs.Duration("timeout", 5*time.Second, "timeout per DNS query")
-		asJSON  = fs.Bool("json", false, "emit JSON report on stdout")
-		noColor = fs.Bool("no-color", false, "disable ANSI colours")
-		color   = fs.Bool("color", false, "force ANSI colours even when stdout is not a TTY")
 		strict  = fs.Bool("strict", false, "exit 1 on warnings and optional failures too")
 		showVer = fs.Bool("version", false, "print version and exit")
 	)
@@ -88,7 +86,7 @@ Flags:
 		return fail("%v", err)
 	}
 
-	if !*asJSON {
+	if !o.JSON() {
 		fmt.Fprintf(stderr, "Following the delegation of %s from the root...\n", dnsmsg.Fqdn(zone))
 	}
 	r := delegation.Run(delegation.Config{
@@ -96,15 +94,9 @@ Flags:
 		Exchange: iterate.NetExchanger(*port, *timeout),
 		IPv6:     !*noIPv6 && iterate.UseIPv6(*roots),
 	})
-	if *asJSON {
-		data, err := r.JSON()
-		if err != nil {
-			fmt.Fprintln(stderr, "error: encoding JSON:", err)
-			return 1
-		}
-		fmt.Fprintln(stdout, string(data))
-	} else {
-		ui.New(stdout, *color, *noColor).PrintReport(r)
+	if err := o.Report(r, nil); err != nil {
+		fmt.Fprintln(stderr, "error: writing the report:", err)
+		return 1
 	}
 	if r.Inconclusive != "" {
 		return 1

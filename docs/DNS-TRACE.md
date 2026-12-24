@@ -21,7 +21,8 @@ discordam ficam visíveis lado a lado.
 | `-root`, `-port` | internet, `53` | Raiz e porta de um laboratório |
 | `-timeout` | `3s` | Limite por consulta |
 | `-strict` | `false` | Sai com 1 se algum servidor teve problema |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
 
 Códigos de saída: `0` = chegou a uma resposta autoritativa, mesmo negativa; `1` = não
 chegou; `2` = erro de uso. Para julgar a delegação em si, use o

@@ -33,6 +33,9 @@ func cases() []testCase {
 	for _, p := range programs {
 		p := p
 		list = append(list, testCase{tool: p, name: "versão, ajuda e erros de uso", run: func(c *C) { usage(c, p) }})
+		if p != "dns-mdns" && p != "dns-capture" { // they need traffic; the unit tests cover them
+			list = append(list, testCase{tool: p, name: "texto, JSON e JSON Lines, com e sem cor", run: func(c *C) { formats(c, p) }})
+		}
 	}
 	for _, s := range [][2]string{{"1.1.1.1", "https://cloudflare-dns.com/dns-query"}, {"8.8.8.8", "https://dns.google/dns-query"}} {
 		s := s
@@ -74,6 +77,7 @@ func cases() []testCase {
 		testCase{tool: "dns-bench", name: "BIND nos quatro transportes", alone: true, run: benchBIND},
 		testCase{tool: "dns-bench", name: "limites, -yes e Ctrl-C", run: benchLimits},
 		testCase{tool: "bundle", name: "todos os programas na imagem", only: "docker", why: dockerOnly, run: bundle},
+		testCase{tool: "bundle", name: "shell em todas as imagens", only: "docker", why: dockerOnly, run: imageShell},
 	)
 }
 

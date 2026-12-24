@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"dnstoolkit/internal/checker"
+	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
-	"dnstoolkit/internal/ui"
 	"dnstoolkit/internal/version"
 )
 
@@ -29,9 +29,6 @@ type options struct {
 	timeout       time.Duration
 	types         string
 	samples       int
-	json          bool
-	noColor       bool
-	forceColor    bool
 	strict        bool
 	showVersion   bool
 	names         []string
@@ -54,9 +51,7 @@ func run(args []string) int {
 	fs.DurationVar(&o.timeout, "timeout", 2*time.Second, "timeout per DNS query")
 	fs.StringVar(&o.types, "types", "", "comma-separated record types (default: all supported)")
 	fs.IntVar(&o.samples, "samples", 5, "latency samples per transport")
-	fs.BoolVar(&o.json, "json", false, "emit JSON report on stdout")
-	fs.BoolVar(&o.noColor, "no-color", false, "disable ANSI colours")
-	fs.BoolVar(&o.forceColor, "color", false, "force ANSI colours even when stdout is not a TTY")
+	out := cli.OutputFlags(fs, os.Stdout)
 	fs.BoolVar(&o.strict, "strict", false, "exit 1 on warnings and optional failures too")
 	fs.BoolVar(&o.showVersion, "version", false, "print version and exit")
 	fs.Usage = func() {
@@ -118,7 +113,7 @@ Flags:
 		return 2
 	}
 
-	if !o.json {
+	if !out.JSON() {
 		fmt.Fprintf(os.Stderr, "Testing %s (%d name(s)) over UDP, TCP, DoT and DoH...\n",
 			net.JoinHostPort(o.server, strconv.Itoa(o.port)), len(o.names))
 	}
@@ -138,15 +133,9 @@ Flags:
 	}
 	report := checker.Run(cfg)
 
-	if o.json {
-		data, err := report.JSON()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "error: encoding JSON:", err)
-			return 1
-		}
-		fmt.Println(string(data))
-	} else {
-		ui.New(os.Stdout, o.forceColor, o.noColor).PrintReport(report)
+	if err := out.Report(report, nil); err != nil {
+		fmt.Fprintln(os.Stderr, "error: writing the report:", err)
+		return 1
 	}
 	return report.ExitCode(o.strict)
 }

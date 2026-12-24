@@ -147,7 +147,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	r, out := keys.Run(cfg)
-	if a.JSON {
+	if a.JSON() {
 		return a.ReportWith(r, map[string]any{"keys": out.Keys, "parent_ds": out.DS, "files": fileViews(cfg.Files)})
 	}
 	code := a.Report(r)
@@ -161,7 +161,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				marks = append(marks, m.text)
 			}
 		}
-		fmt.Fprintf(stdout, "  %s %5d  %s, %d bits  %s\n", k.Role, k.Tag, k.Algorithm, k.Bits, strings.Join(marks, ", "))
+		fmt.Fprintf(stdout, "  %s  %s, %d bits  %s\n", a.UI().Name(fmt.Sprintf("%s %5d", k.Role, k.Tag)), k.Algorithm, k.Bits, strings.Join(marks, ", "))
 		if k.Role == "KSK" && !k.Revoked && zone != "." {
 			for _, ds := range k.DS {
 				fmt.Fprintf(stdout, "       %s IN DS %s\n", dnsmsg.Dotted(zone), ds)
@@ -206,7 +206,7 @@ func fileViews(files []keys.File, digests ...uint8) []fileView {
 }
 
 func printFile(w io.Writer, p *ui.Printer, f fileView) {
-	fmt.Fprintf(w, "  %s %5d  %s, %d bits  %s  %s\n", f.Role, f.Tag, f.Algorithm, f.Bits, f.State, p.Dim(f.Path))
+	fmt.Fprintf(w, "  %s  %s, %d bits  %s  %s\n", p.Name(fmt.Sprintf("%s %5d", f.Role, f.Tag)), f.Algorithm, f.Bits, f.State, p.Dim(f.Path))
 	for _, name := range []string{"publish", "activate", "inactive", "revoke", "delete"} {
 		if d := f.Dates[name]; d != "" {
 			fmt.Fprintf(w, "       %-9s %s\n", name, d)
@@ -230,12 +230,12 @@ func describe(a *cli.App, paths []string, digests []uint8) int {
 		all = append(all, files...)
 	}
 	views := fileViews(all, digests...)
-	if a.JSON {
-		a.WriteJSON(map[string]any{"tool_version": version.Version, "files": views})
+	if a.JSON() {
+		a.WriteJSON(map[string]any{"tool_version": version.Version, "files": views}, "files")
 		return 0
 	}
 	for _, f := range views {
-		fmt.Fprintln(a.Out, f.Zone)
+		fmt.Fprintln(a.Out, a.UI().Title(f.Zone))
 		printFile(a.Out, a.UI(), f)
 	}
 	return 0
@@ -263,12 +263,12 @@ func hashes(a *cli.App, params string) int {
 		}
 		out = append(out, hash{dnsmsg.Dotted(dnsmsg.LowerName(name)), dnsmsg.Base32Hex(h)})
 	}
-	if a.JSON {
-		a.WriteJSON(map[string]any{"tool_version": version.Version, "salt": f[0], "iterations": n, "hashes": out})
+	if a.JSON() {
+		a.WriteJSON(map[string]any{"tool_version": version.Version, "salt": f[0], "iterations": n, "hashes": out}, "hashes")
 		return 0
 	}
 	for _, h := range out {
-		fmt.Fprintln(a.Out, h.Hash, h.Name)
+		fmt.Fprintln(a.Out, h.Hash, a.UI().Name(h.Name))
 	}
 	return 0
 }

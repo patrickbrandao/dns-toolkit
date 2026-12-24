@@ -10,7 +10,9 @@ autoritativos:
   é publicado (as seções citadas abaixo, como §4.1, são dele);
 - monitoramento em execução única ou contínua, com falhas em stdout, syslog,
   JSON Lines e webhook;
-- uma imagem Docker por ferramenta e uma imagem bundle com todas;
+- uma imagem Docker por ferramenta e uma imagem bundle com todas, com shell para testes;
+- saída em texto, JSON e JSON Lines, com e sem cores, em todos os comandos
+  ([SAIDA.md](SAIDA.md));
 - por último, software desktop e mobile ([condições abaixo](#desktop-e-mobile)).
 
 ## Estrutura
@@ -106,4 +108,6 @@ Recomendações do relatório ainda não atendidas, ou só em parte:
    achados principais (§7.1.4), falhas simuladas no `dns-mock` (§7.2.4) e esquema JSON
    versionado (§7.3.4). **Concluída:** versão 1.6.0 aprovada pelo responsável do projeto em
    24/12/2026.
-8. Desktop e mobile, só quando o responsável do projeto pedir.
+8. Texto, JSON e JSON Lines, com e sem cores, em todos os programas, e shell em todas as
+   imagens. **Implementada** na versão 1.7.0; falta a aprovação do responsável do projeto.
+9. Desktop e mobile, só quando o responsável do projeto pedir.

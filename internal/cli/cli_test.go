@@ -83,3 +83,62 @@ func TestServer(t *testing.T) {
 		}
 	}
 }
+
+func TestFormats(t *testing.T) {
+	doc := struct {
+		Tool  string           `json:"tool"`
+		Items []map[string]any `json:"items"`
+		Names []string         `json:"names"`
+		None  []int            `json:"none"`
+		N     int              `json:"n"`
+	}{"x", []map[string]any{{"a": "<b>"}, {"a": 2}}, []string{"y"}, nil, 3}
+	const lines = `{"line":"items","a":"<b>"}
+{"line":"items","a":2}
+{"line":"names","value":"y"}
+{"line":"summary","tool":"x","n":3}
+`
+	run := func(args ...string) string {
+		var out, errOut bytes.Buffer
+		a := New("prog", "", "", &out, &errOut)
+		if _, stop := a.Parse(args); stop {
+			return "stop: " + errOut.String()
+		}
+		if !a.JSON() {
+			return "text"
+		}
+		a.WriteJSON(doc, "items", "names", "none")
+		return out.String()
+	}
+	for _, args := range [][]string{{"-jsonl"}, {"-format", "jsonl"}, {"-json", "-jsonl"}, {"-format=jsonl", "-json=false"}} {
+		if got := run(args...); got != lines {
+			t.Errorf("%q:\n%s", args, got)
+		}
+	}
+	for _, args := range [][]string{{}, {"-format", "text"}, {"-json", "-json=false"}} {
+		if got := run(args...); got != "text" {
+			t.Errorf("%q: %s", args, got)
+		}
+	}
+	want, _ := json.MarshalIndent(doc, "", "  ")
+	if got := run("-json"); got != strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(string(want))+"\n" {
+		t.Errorf("-json:\n%s", got)
+	}
+	if got := run("-format", "xml"); !strings.Contains(got, "text, json or jsonl") {
+		t.Errorf("-format xml: %s", got)
+	}
+}
+
+// The colour decision is about stdout, not about the buffer before it.
+func TestBuffer(t *testing.T) {
+	var out bytes.Buffer
+	a := New("prog", "", "", &out, &bytes.Buffer{})
+	a.Parse([]string{"-color"})
+	flush := a.Buffer()
+	_ = a.Line("x", 1)
+	if out.Len() != 0 || !a.UI().Color {
+		t.Errorf("not buffered, or without colours: %q", out.String())
+	}
+	if err := flush(); err != nil || !strings.HasSuffix(out.String(), "}\n") {
+		t.Errorf("%v %q", err, out.String())
+	}
+}

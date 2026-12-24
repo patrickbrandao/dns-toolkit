@@ -160,20 +160,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 			faults++
 		}
 	}
-	if a.JSON {
-		a.WriteJSON(out)
+	if a.JSON() {
+		a.WriteJSON(out, "answers", "services", "conflicts", "malformed")
 	} else {
 		p := a.UI()
 		for _, l := range out.Answers {
-			fmt.Fprintln(stdout, l.Record+p.Dim("  from "+l.From))
+			fmt.Fprintln(stdout, p.Record(l.Record)+p.Dim("  from "+l.From))
 		}
 		last := ""
 		for _, sv := range out.Services {
 			if sv.Type != last {
 				last = sv.Type
-				fmt.Fprintln(stdout, strings.TrimSuffix(sv.Type, ".local"))
+				fmt.Fprintln(stdout, p.Title(strings.TrimSuffix(sv.Type, ".local")))
 			}
-			fmt.Fprintf(stdout, "  %s\n", sv.Instance)
+			fmt.Fprintf(stdout, "  %s\n", p.Name(sv.Instance))
 			if sv.Host != "" {
 				fmt.Fprintf(stdout, "    %s port %d  %s\n", sv.Host, sv.Port, strings.Join(sv.Addresses, " "))
 			}

@@ -31,5 +31,7 @@ repetir), `-digests` (padrão `2,4`), `-dir`, `-period` (padrão `90d`), `-offli
 `-nsec3hash`, `-root`, `-port` e `-strict`. As de conexão são as do
 [`dns-query`](DNS-QUERY.md).
 
+Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
+
 Códigos de saída: `0` = conferido, mesmo com achados; `1` = nada pôde ser conferido, ou há
 falha ou aviso com `-strict`; `2` = erro de uso.

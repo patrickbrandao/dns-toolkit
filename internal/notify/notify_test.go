@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -235,7 +236,7 @@ func (blocked) Notify(ctx context.Context, _ monitor.Event) error {
 func TestFanoutIsolatesSlowDestination(t *testing.T) {
 	var out bytes.Buffer
 	var errs atomic.Int32
-	f := NewFanout([]Notifier{blocked{}, &Writer{W: &out}}, func(string, error) { errs.Add(1) })
+	f := NewFanout([]Notifier{blocked{}, Stdout(func(ev monitor.Event) error { _, err := fmt.Fprintln(&out, Text(ev)); return err })}, func(string, error) { errs.Add(1) })
 	for i := 0; i < 3; i++ {
 		f.Send(event(monitor.Failure))
 	}

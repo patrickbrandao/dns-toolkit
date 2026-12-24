@@ -35,6 +35,8 @@ Flags próprias: `-server`, `-anchor` (DS, DNSKEY, `trust-anchors` do BIND ou XM
 `-root`, `-port`, `-expires`, `-dane` (pode repetir), `-starttls` (`smtp`, `none` ou `auto`) e
 `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
 
+Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
+
 Códigos de saída: como no resto do projeto, DNSSEC é informativo. `0` = houve conclusão,
 **mesmo que seja `bogus`**; `1` = nenhuma conclusão, ou algum `bogus` ou aviso com `-strict`;
 `2` = erro de uso. Em scripts, use `-strict`.

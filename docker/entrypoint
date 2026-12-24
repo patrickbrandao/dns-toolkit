@@ -1,0 +1,8 @@
+#!/bin/sh
+# entrypoint <program> [args...]: runs the program of the image, or the shell when
+# the first argument is /bin/sh. A plain "sh" goes to the program, because .sh is
+# a zone that people test.
+program="$1"
+shift
+[ "${1-}" = /bin/sh ] || set -- "$program" "$@"
+exec "$@"

@@ -28,14 +28,15 @@ resposta), perguntas sem resposta por servidor e as tabelas `types`, `rcodes`, `
 | `-i` | — | Interface; `any` é todas |
 | `-duration` | — | Para depois deste tempo |
 | `-ports` | `53` | Portas DNS |
-| `-list` | `false` | Uma linha por mensagem; com `-json`, um objeto por linha |
+| `-list` | `false` | Uma linha por mensagem; com `-json` ou `-jsonl`, um objeto por linha |
 | `-filter` | — | `unknown-tlds`, `a-for-a`, `rfc1918-ptr`, `qtype-any`, `refused`, `servfail` ou `nxdomain` |
 | `-name`, `-type`, `-host` | — | Só este nome e os abaixo dele, este tipo, este endereço ou prefixo |
 | `-levels` | `2` | Quantos rótulos do nome separar; `1` é o TLD, `0` o nome todo |
 | `-top`, `-tables` | `10`, todas | Linhas por tabela e quais tabelas |
 | `-timeout` | `5s` | Depois disto a consulta conta como sem resposta |
 | `-anonymize` | `false` | Mostra só o /24 ou /48 dos clientes |
-| `-json`, `-color`, `-no-color`, `-version` | — | Como no `dns-compliance` |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
 
 Capturas mostram o que as pessoas consultam. Capture só em redes suas, ou com autorização, e
 use `-anonymize` antes de compartilhar o resultado.

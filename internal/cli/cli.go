@@ -3,10 +3,8 @@
 package cli
 
 import (
-	"bytes"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,28 +17,24 @@ import (
 	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/tsig"
-	"dnstoolkit/internal/ui"
 	"dnstoolkit/internal/version"
 )
 
 // App is a command line. Create it with New, add flags and call Parse.
 type App struct {
 	*flag.FlagSet
-	Out, Err io.Writer
-	JSON     bool
+	Output
+	Err io.Writer
 
 	name            string
-	color, noColor  bool
 	showVer, strict bool
 }
 
 // New prepares the program name. In usage, %s stands for the name.
 func New(name, title, usage string, stdout, stderr io.Writer) *App {
-	a := &App{FlagSet: flag.NewFlagSet(name, flag.ContinueOnError), Out: stdout, Err: stderr, name: name}
+	a := &App{FlagSet: flag.NewFlagSet(name, flag.ContinueOnError), Output: Output{Out: stdout}, Err: stderr, name: name}
 	a.SetOutput(stderr)
-	a.BoolVar(&a.JSON, "json", false, "emit JSON on stdout")
-	a.BoolVar(&a.noColor, "no-color", false, "disable ANSI colours")
-	a.BoolVar(&a.color, "color", false, "force ANSI colours even when stdout is not a TTY")
+	a.Output.addTo(a.FlagSet)
 	a.BoolVar(&a.showVer, "version", false, "print version and exit")
 	a.Usage = func() {
 		fmt.Fprintf(stderr, "%s %s — %s\n\nUsage:\n%s\nFlags:\n", name, version.Version, title,
@@ -76,38 +70,22 @@ func (a *App) Fail(format string, args ...any) int {
 	return 2
 }
 
-// UI is the printer for stdout.
-func (a *App) UI() *ui.Printer { return ui.New(a.Out, a.color, a.noColor) }
-
-// WriteJSON writes v to stdout.
-func (a *App) WriteJSON(v any) {
-	enc := json.NewEncoder(a.Out)
-	enc.SetIndent("", "  ")
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v)
+// WriteJSON writes v to stdout; see Output.WriteJSON.
+func (a *App) WriteJSON(v any, lists ...string) {
+	if err := a.Output.WriteJSON(v, lists...); err != nil {
+		fmt.Fprintln(a.Err, "error: writing JSON:", err)
+	}
 }
 
 // Report prints r and returns the exit code. A run that could not judge
 // anything is a failure.
 func (a *App) Report(r *report.Report) int { return a.ReportWith(r, nil) }
 
-// ReportWith is Report with more members in the JSON object.
+// ReportWith is Report with more members, all lists, in the JSON object.
 func (a *App) ReportWith(r *report.Report, extra map[string]any) int {
-	if a.JSON {
-		data, err := r.JSON()
-		if err == nil && len(extra) > 0 {
-			var more []byte
-			if more, err = json.MarshalIndent(extra, "", "  "); err == nil {
-				data = append(append(bytes.TrimSuffix(bytes.TrimRight(data, "\n"), []byte("\n}")), ',', '\n'), bytes.TrimPrefix(more, []byte("{\n"))...)
-			}
-		}
-		if err != nil {
-			fmt.Fprintln(a.Err, "error: encoding JSON:", err)
-			return 1
-		}
-		fmt.Fprintln(a.Out, string(data))
-	} else {
-		a.UI().PrintReport(r)
+	if err := a.Output.Report(r, extra); err != nil {
+		fmt.Fprintln(a.Err, "error: writing the report:", err)
+		return 1
 	}
 	if r.Inconclusive != "" {
 		return 1

@@ -2,9 +2,7 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/netip"
@@ -20,6 +18,7 @@ import (
 	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/ui"
 	"dnstoolkit/internal/version"
 )
 
@@ -65,7 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		iface    = a.String("i", "", `interface to listen on ("any" = all); needs Linux and root or CAP_NET_RAW`)
 		duration = a.Duration("duration", 0, "stop after this long (default: at the end of the file, or on Ctrl-C)")
 		ports    = a.String("ports", "53", "comma-separated DNS ports")
-		list     = a.Bool("list", false, "print each message instead of the summary; with -json, one object per line")
+		list     = a.Bool("list", false, "print each message instead of the summary; with -json or -jsonl, one object per line")
 		filter   = a.String("filter", "", "count only: "+strings.Join(filters, ", "))
 		name     = a.String("name", "", "count only this name and those below it")
 		typ      = a.String("type", "", "count only questions of this type")
@@ -139,10 +138,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop = context.WithTimeout(ctx, o.duration)
 		defer stop()
 	}
-	out := bufio.NewWriter(stdout)
-	defer out.Flush()
-	lines := json.NewEncoder(out)
-	lines.SetEscapeHTML(false)
+	flush := a.Buffer()
+	defer func() { _ = flush() }()
+	if o.list && a.JSON() {
+		a.Format = cli.JSONL // a list has no end when the traffic is live
+	}
+	p := a.UI()
 	seen := 0
 	see := func(e capture.Event) {
 		if !o.sel.Match(e) {
@@ -153,13 +154,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			o.stats.Add(e)
 			return
 		}
-		if l := o.stats.Describe(e); a.JSON {
-			_ = lines.Encode(l)
+		if l := o.stats.Describe(e); a.JSON() {
+			_ = a.Object(l)
 		} else {
-			fmt.Fprintln(out, l)
+			fmt.Fprintln(a.Out, paint(p, l))
 		}
 		if *iface != "" || a.Arg(0) == "-" {
-			_ = out.Flush()
+			_ = flush()
 		}
 	}
 	var counters capture.Counters
@@ -208,7 +209,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if !o.list {
-		show(a, out, &o, counters)
+		show(a, &o, counters)
 	}
 	if seen == 0 {
 		fmt.Fprintf(stderr, "error: no DNS message in %d packets\n", counters.Packets)
@@ -220,7 +221,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func show(a *cli.App, w io.Writer, o *options, c capture.Counters) {
+// paint gives the line of a message the colour of what happened.
+func paint(p *ui.Printer, l capture.Line) string {
+	switch {
+	case l.Kind == "malformed":
+		return p.Paint(report.StatusFail, l.String())
+	case l.Rcode == "SERVFAIL" || l.Rcode == "REFUSED" || l.Rcode == "FORMERR":
+		return p.Paint(report.StatusWarn, l.String())
+	case l.Kind == "query":
+		return p.Paint(report.StatusInfo, l.String())
+	}
+	return l.String()
+}
+
+func show(a *cli.App, o *options, c capture.Counters) {
+	w := a.Out
 	v := o.stats.View(o.top)
 	if len(o.tables) > 0 {
 		keep := map[string][]capture.Count{}
@@ -229,15 +244,23 @@ func show(a *cli.App, w io.Writer, o *options, c capture.Counters) {
 		}
 		v.Tables = keep
 	}
-	if a.JSON {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		enc.SetEscapeHTML(false)
-		_ = enc.Encode(struct {
+	if a.JSON() {
+		if a.Lines() {
+			for _, t := range capture.Tables {
+				for _, r := range v.Tables[t.ID] {
+					_ = a.Line("tables", struct {
+						Table string `json:"table"`
+						capture.Count
+					}{t.ID, r})
+				}
+			}
+			v.Tables = nil // already written
+		}
+		a.WriteJSON(struct {
 			Tool     string           `json:"tool_version"`
 			Counters capture.Counters `json:"capture"`
 			capture.View
-		}{version.Version, c, v})
+		}{version.Version, c, v}, "latency", "server_performance", "tables")
 		return
 	}
 	p := a.UI()
@@ -256,13 +279,13 @@ func show(a *cli.App, w io.Writer, o *options, c capture.Counters) {
 		fmt.Fprintln(w, p.Mark(report.StatusInfo, fmt.Sprintf("%d queries were still waiting at the end", v.Undecided)))
 	}
 	if len(v.Latency) > 0 {
-		fmt.Fprintf(w, "\n%-12s %8s %9s %9s %9s %9s\n", "Latency ms", "answers", "min", "avg", "p95", "max")
+		fmt.Fprintf(w, "\n%s\n", p.Title(fmt.Sprintf("%-12s %8s %9s %9s %9s %9s", "Latency ms", "answers", "min", "avg", "p95", "max")))
 		for _, l := range v.Latency {
 			fmt.Fprintf(w, "%-12s %8d %9.2f %9.2f %9.2f %9.2f\n", l.Transport, l.Count, l.MinMS, l.AvgMS, l.P95MS, l.MaxMS)
 		}
 	}
 	if len(v.Slowest) > 0 && len(o.tables) == 0 {
-		fmt.Fprintf(w, "\n%-40s %8s %8s %6s %9s %9s\n", "Server", "queries", "answers", "lost", "avg ms", "max ms")
+		fmt.Fprintf(w, "\n%s\n", p.Title(fmt.Sprintf("%-40s %8s %8s %6s %9s %9s", "Server", "queries", "answers", "lost", "avg ms", "max ms")))
 		for _, s := range v.Slowest {
 			fmt.Fprintf(w, "%-40s %8d %8d %6d %9.2f %9.2f\n", s.Server, s.Queries, s.Answers, s.Lost, s.AvgMS, s.MaxMS)
 		}
@@ -276,9 +299,9 @@ func show(a *cli.App, w io.Writer, o *options, c capture.Counters) {
 		if strings.Contains(t.ID, "names") && o.stats.Levels > 0 {
 			title += fmt.Sprintf(" (last %d labels)", o.stats.Levels)
 		}
-		fmt.Fprintf(w, "\n%s\n", title)
+		fmt.Fprintf(w, "\n%s\n", p.Title(title))
 		for _, r := range rows {
-			fmt.Fprintf(w, "  %8d %5.1f%%  %s\n", r.Count, r.Percent, r.Key)
+			fmt.Fprintf(w, "  %8d %s  %s\n", r.Count, p.Dim(fmt.Sprintf("%5.1f%%", r.Percent)), p.Name(r.Key))
 		}
 	}
 }
