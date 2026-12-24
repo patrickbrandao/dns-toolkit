@@ -1,8 +1,8 @@
 # Homologação
 
 Execução de 24/12/2026, versão 1.3.1: **75 casos aprovados, nenhum reprovado**, em duas
-rodadas completas seguidas. Outros 7 não se aplicam ao ambiente. A aprovação final é do
-responsável do projeto.
+rodadas completas seguidas. Outros 7 não se aplicam ao ambiente. **Aprovada pelo
+responsável do projeto em 24/12/2026.**
 
 | Ambiente | Detalhes |
 |---|---|
