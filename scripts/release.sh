@@ -52,8 +52,19 @@ for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
 done
 (cd "$DIST" && shasum -a 256 -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
 
+# each runs a function for every image at the same time and stops on any failure.
+each() {
+  local p pid pids=""
+  for p in $PROGRAMS bundle; do
+    "$1" "$p" &
+    pids="$pids $!"
+  done
+  for pid in $pids; do wait "$pid" || die "$1 failed; fix the cause and run this again"; done
+}
+
 step "Images for $PLATFORMS"
-for p in $PROGRAMS bundle; do
+build_image() {
+  local p="$1" arch out
   docker buildx build -q --platform "$PLATFORMS" --target "$p" \
     --label "org.opencontainers.image.version=$VERSION" \
     --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
@@ -63,18 +74,18 @@ for p in $PROGRAMS bundle; do
     case "$out" in *" $VERSION"*) ;; *) die "$p on $arch says: $out" ;; esac
   done
   echo "ok $(image "$p"):$VERSION"
-done
+}
+each build_image
 
 step "GitHub: main and $TAG"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag -a "$TAG" -m "$TAG"
 git push origin main "$TAG"
 
 step "Docker Hub"
-for p in $PROGRAMS bundle; do
-  { docker push -q "$(image "$p"):$VERSION" && docker push -q "$(image "$p"):latest"; } &
-  PIDS="${PIDS:-} $!"
-done
-for pid in $PIDS; do wait "$pid" || die "an image was not pushed; run this again"; done
+push_image() {
+  docker push -q "$(image "$1"):$VERSION" && docker push -q "$(image "$1"):latest"
+}
+each push_image
 
 step "Release"
 if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
