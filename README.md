@@ -1,7 +1,17 @@
-# dnscompliance
+# dns-toolkit
 
-Testador de conformidade de servidores DNS escrito em Go, sem dependências externas.
-Verifica UDP, TCP, DNS-over-TLS (DoT), DNS-over-HTTPS (DoH), EDNS0, tipos de
+Conjunto de ferramentas para testar servidores DNS, escrito em Go, sem dependências
+externas. Um único binário com subcomandos:
+
+| Subcomando | Função |
+|---|---|
+| `dns-toolkit check` | Testa a conformidade de um servidor com as RFCs de DNS |
+| `dns-toolkit mock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
+
+`dnscompliance` e `dnsmock` continuam disponíveis como atalhos para `check` e
+`mock`, com as mesmas flags.
+
+O `check` verifica UDP, TCP, DNS-over-TLS (DoT), DNS-over-HTTPS (DoH), EDNS0, tipos de
 registro, respostas negativas, DNSSEC, transferência de zona e aspectos de
 segurança — sempre mostrando latência, recursos suportados e não suportados,
 erros e a RFC relacionada a cada verificação.
@@ -21,8 +31,8 @@ sudo apt install -y bind9-dnsutils ca-certificates
 ```
 
 ```bash
-git clone <repo> dnscompliance && cd dnscompliance
-make build          # gera bin/dnscompliance e bin/dnsmock
+git clone <repo> dns-toolkit && cd dns-toolkit
+make build          # gera bin/dns-toolkit e os atalhos dnscompliance e dnsmock
 make test           # testes unitários + integração com servidor mock
 make demo           # sobe o mock e roda um relatório completo
 ```
@@ -34,34 +44,34 @@ offline.
 ## Uso
 
 ```bash
-dnscompliance [flags] <servidor> <nome> [nome...]
+dns-toolkit check [flags] <servidor> <nome> [nome...]
 ```
 
 Exemplos:
 
 ```bash
 # Resolvedor público
-./bin/dnscompliance 1.1.1.1 example.com
+./bin/dns-toolkit check 1.1.1.1 example.com
 
 # Vários nomes e apenas alguns tipos de registro
-./bin/dnscompliance -types A,AAAA,MX,TXT -samples 10 8.8.8.8 example.com example.org
+./bin/dns-toolkit check -types A,AAAA,MX,TXT -samples 10 8.8.8.8 example.com example.org
 
 # DoH explícito (Google) e DoT na porta 853
-./bin/dnscompliance -doh-url https://dns.google/dns-query dns.google example.com
+./bin/dns-toolkit check -doh-url https://dns.google/dns-query dns.google example.com
 
 # Servidor com certificado privado / laboratório
-./bin/dnscompliance -insecure -tls-server-name dns.lab.test -doh-url https://dns.lab.test/dns-query 192.0.2.53 lab.test
+./bin/dns-toolkit check -insecure -tls-server-name dns.lab.test -doh-url https://dns.lab.test/dns-query 192.0.2.53 lab.test
 
 # Saída JSON (para CI)
-./bin/dnscompliance -json 1.1.1.1 example.com > report.json
+./bin/dns-toolkit check -json 1.1.1.1 example.com > report.json
 
 # Servidor mock local, sem internet
 make mock           # terminal 1
-./bin/dnscompliance -insecure -port 5533 -tls-port 8853 \
+./bin/dns-toolkit check -insecure -port 5533 -tls-port 8853 \
   -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test   # terminal 2
 ```
 
-### Flags
+### Flags do `check`
 
 | Flag | Padrão | Descrição |
 |---|---|---|
@@ -78,6 +88,10 @@ make mock           # terminal 1
 | `-no-color` / `-color` | auto | Desliga/força cores ANSI |
 | `-strict` | `false` | Sai com código 1 também para avisos |
 | `-version` | — | Versão |
+
+Cada resultado do JSON traz um `id` estável (por exemplo `transport.udp`,
+`edns.badvers` ou `types.aaaa`), que não muda quando o título muda. A lista está
+em [docs/RFC-CHECKLIST.md](docs/RFC-CHECKLIST.md).
 
 Códigos de saída: `0` = todos os testes obrigatórios passaram; `1` = alguma
 verificação obrigatória falhou (ou aviso, com `-strict`); `2` = erro de uso.
@@ -126,10 +140,14 @@ sudo apt install -y golang-go make git ca-certificates bind9-dnsutils openssl
 ## Estrutura
 
 ```
-cmd/dnscompliance/   CLI principal
-cmd/dnsmock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
+cmd/dns-toolkit/     binário principal
+cmd/dnscompliance/   atalho para "dns-toolkit check"
+cmd/dnsmock/         atalho para "dns-toolkit mock"
+internal/cli/        subcomandos, flags e códigos de saída
 internal/dnsmsg/     codec DNS (wire format) sem dependências
-internal/checker/    transportes, verificações e relatório
+internal/client/     trocas DNS por UDP, TCP, DoT e DoH
+internal/checker/    verificações e registro com IDs
+internal/report/     modelo de resultados, estatísticas e JSON
 internal/ui/         renderização ANSI
 internal/mockdns/    zona de teste + servidor mock
 docs/RFC-CHECKLIST.md  mapa verificação → RFC

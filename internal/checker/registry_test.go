@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"dnscompliance/internal/mockdns"
+	"dnstoolkit/internal/mockdns"
 )
 
 var reID = regexp.MustCompile(`^[a-z]+\.[a-z0-9-]+$`)

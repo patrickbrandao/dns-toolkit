@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"dnscompliance/internal/client"
-	"dnscompliance/internal/dnsmsg"
-	"dnscompliance/internal/report"
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/report"
 )
 
 // validateResponse checks fields every DNS response must get right.

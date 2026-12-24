@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"dnscompliance/internal/dnsmsg"
-	"dnscompliance/internal/mockdns"
-	"dnscompliance/internal/report"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/report"
 )
 
 func newQueryForTest(name string) (*dnsmsg.Message, error) {

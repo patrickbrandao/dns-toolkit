@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"dnscompliance/internal/mockdns"
+	"dnstoolkit/internal/mockdns"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite testdata/*.golden")

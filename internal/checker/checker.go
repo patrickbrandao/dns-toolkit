@@ -8,13 +8,11 @@ import (
 	"net"
 	"time"
 
-	"dnscompliance/internal/client"
-	"dnscompliance/internal/dnsmsg"
-	"dnscompliance/internal/report"
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/version"
 )
-
-// Version is stamped into reports.
-const Version = "1.0.0"
 
 // Config controls a compliance run.
 type Config struct {
@@ -63,7 +61,7 @@ func Run(cfg Config) *report.Report {
 		Names:       cfg.Names,
 		StartedAt:   started,
 		Mode:        "compliance",
-		ToolVersion: Version,
+		ToolVersion: version.Version,
 
 		CapabilityDefs: capabilityDefs,
 	}

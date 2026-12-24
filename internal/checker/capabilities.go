@@ -1,6 +1,6 @@
 package checker
 
-import "dnscompliance/internal/report"
+import "dnstoolkit/internal/report"
 
 // capabilityDefs is the feature matrix shown at the end of the report.
 var capabilityDefs = []report.CapabilityDef{

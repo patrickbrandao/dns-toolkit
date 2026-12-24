@@ -5,9 +5,9 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"dnscompliance/internal/client"
-	"dnscompliance/internal/dnsmsg"
-	"dnscompliance/internal/report"
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/report"
 )
 
 // runNegative checks NXDOMAIN and NODATA responses, including the SOA record

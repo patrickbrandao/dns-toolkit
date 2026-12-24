@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"dnscompliance/internal/dnsmsg"
+	"dnstoolkit/internal/dnsmsg"
 )
 
 // Client performs DNS queries over the four supported transports.

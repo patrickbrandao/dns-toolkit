@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"dnscompliance/internal/dnsmsg"
+	"dnstoolkit/internal/dnsmsg"
 )
 
 // QuerySpec describes one query to build.

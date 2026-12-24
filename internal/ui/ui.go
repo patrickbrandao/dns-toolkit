@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"dnscompliance/internal/report"
+	"dnstoolkit/internal/report"
 )
 
 // ANSI SGR codes.

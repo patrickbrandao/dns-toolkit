@@ -72,6 +72,47 @@ default exit code; optional findings are reported but do not fail a run unless
 | AXFR refused | RFC 5936 (policy) | no (FAIL if exposed) |
 | version.bind disclosure | RFC 1035 §3.2.3 (informational) | no |
 
+## Check IDs
+
+Stable identifiers used in the JSON report (`id`). Record types use
+`types.<type>`, for example `types.aaaa`.
+
+| ID | Check |
+|---|---|
+| `transport.udp` | UDP query (A) |
+| `transport.header` | Response header (QR/opcode/question/RCODE) |
+| `transport.rcode` | Response code consistency |
+| `transport.tcp` | TCP query (A) |
+| `transport.tcp-reuse` | TCP connection reuse (2 queries, 1 conn) |
+| `transport.dot` | DNS-over-TLS (853) |
+| `transport.dot-alpn` | DoT ALPN "dot" |
+| `transport.dot-cert` | DoT certificate verification |
+| `transport.doh-post` | DoH POST (RFC 8484) |
+| `transport.doh-post-response` | DoH POST response validation |
+| `transport.doh-get` | DoH GET (RFC 8484) |
+| `transport.doh-get-response` | DoH GET response validation |
+| `transport.recursion` | Recursion behaviour (RD=0 vs RA) |
+| `protocol.truncation` | UDP truncation (TC at 512B) |
+| `protocol.truncation-tcp` | Truncated answer retried over TCP |
+| `protocol.any` | ANY query (RFC 8482) |
+| `protocol.case-echo` | 0x20 case echo |
+| `edns.support` | EDNS0 support (OPT record) |
+| `edns.udp-size` | EDNS0 advertised UDP size |
+| `edns.badvers` | EDNS version negotiation (BADVERS) |
+| `edns.unknown-option` | Unknown EDNS option ignored |
+| `edns.nsid` | NSID (server identifier) |
+| `edns.cookies` | DNS Cookies (RFC 7873) |
+| `negative.nxdomain` | NXDOMAIN for nonexistent name |
+| `negative.nxdomain-soa` | NXDOMAIN carries SOA/NSEC |
+| `negative.nodata` | NODATA response (NAPTR) |
+| `negative.cname` | CNAME chain handling |
+| `dnssec.dnskey-query` | DNSKEY query with DO=1 |
+| `dnssec.do-bit` | DO bit in response OPT |
+| `dnssec.dnskey` | DNSKEY + RRSIG |
+| `dnssec.ad-flag` | DNSSEC AD flag (validating resolver) |
+| `security.axfr` | Zone transfer refused (AXFR/TCP) |
+| `security.version-bind` | version.bind disclosure |
+
 ## Known gaps
 
 - No QNAME minimisation, 0x20 enforcement, DNS64, EDNS Client Subnet,
