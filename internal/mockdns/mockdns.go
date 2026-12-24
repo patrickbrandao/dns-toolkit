@@ -84,6 +84,40 @@ type Server struct {
 	closed     chan struct{}
 }
 
+// listen opens the UDP and TCP sockets. When the system chooses the port, TCP
+// uses the one of UDP, as DNS servers usually do. It is only known to be free for
+// UDP, so if something else has it for TCP, another one is tried.
+func listen(opts Options, listenTCP func(network, addr string) (net.Listener, error)) (net.PacketConn, net.Listener, error) {
+	const attempts = 20
+	for i := 1; ; i++ {
+		var conn net.PacketConn
+		var err error
+		if opts.UDP {
+			if conn, err = net.ListenPacket("udp", net.JoinHostPort(opts.Host, strconv.Itoa(opts.UDPPort))); err != nil {
+				return nil, nil, fmt.Errorf("udp listen: %w", err)
+			}
+		}
+		if !opts.TCP {
+			return conn, nil, nil
+		}
+		port := opts.TCPPort
+		if port == 0 && conn != nil {
+			port = conn.LocalAddr().(*net.UDPAddr).Port
+		}
+		ln, err := listenTCP("tcp", net.JoinHostPort(opts.Host, strconv.Itoa(port)))
+		if err == nil {
+			return conn, ln, nil
+		}
+		if conn != nil {
+			// Closed only on return, so that the next attempt gets another port.
+			defer conn.Close()
+		}
+		if conn == nil || opts.UDPPort != 0 || opts.TCPPort != 0 || i == attempts {
+			return nil, nil, fmt.Errorf("tcp listen: %w", err)
+		}
+	}
+}
+
 // Start launches the requested transports on ephemeral ports.
 func Start(opts Options) (*Server, error) {
 	if opts.Host == "" {
@@ -117,32 +151,14 @@ func Start(opts Options) (*Server, error) {
 		}
 	}
 
-	if opts.UDP {
-		conn, err := net.ListenPacket("udp", net.JoinHostPort(opts.Host, fmt.Sprint(opts.UDPPort)))
-		if err != nil {
-			return nil, fmt.Errorf("udp listen: %w", err)
-		}
-		s.udpConn = conn
-		s.UDPAddr = conn.LocalAddr().String()
+	if s.udpConn, s.tcpLn, err = listen(opts, net.Listen); err != nil {
+		return nil, err
 	}
-	if opts.TCP {
-		tcpPort := opts.TCPPort
-		if tcpPort == 0 && s.UDPAddr != "" {
-			// Reuse the UDP port when it is ephemeral so the usual DNS
-			// convention (same port for UDP and TCP) holds.
-			if _, p, err := net.SplitHostPort(s.UDPAddr); err == nil {
-				if n, err := strconv.Atoi(p); err == nil {
-					tcpPort = n
-				}
-			}
-		}
-		ln, err := net.Listen("tcp", net.JoinHostPort(opts.Host, fmt.Sprint(tcpPort)))
-		if err != nil {
-			cleanup()
-			return nil, fmt.Errorf("tcp listen: %w", err)
-		}
-		s.tcpLn = ln
-		s.TCPAddr = ln.Addr().String()
+	if s.udpConn != nil {
+		s.UDPAddr = s.udpConn.LocalAddr().String()
+	}
+	if s.tcpLn != nil {
+		s.TCPAddr = s.tcpLn.Addr().String()
 	}
 	if opts.DoT {
 		ln, err := net.Listen("tcp", net.JoinHostPort(opts.Host, fmt.Sprint(opts.DoTPort)))
