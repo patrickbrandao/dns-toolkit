@@ -1,8 +1,8 @@
 # Homologação
 
 Execução de 24/12/2026, versão 1.6.0: **139 casos aprovados, nenhum reprovado**. Outros 11
-não se aplicam ao ambiente. A aprovação da 1.6.0 pelo responsável do projeto está pendente;
-a última versão aprovada por ele é a 1.3.1, em 24/12/2026.
+não se aplicam ao ambiente. **Aprovada pelo responsável do projeto em 24/12/2026.** A 1.6.1
+só registra a aprovação; os programas são os mesmos.
 
 | Ambiente | Detalhes |
 |---|---|

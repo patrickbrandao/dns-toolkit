@@ -100,10 +100,10 @@ Recomendações do relatório ainda não atendidas, ou só em parte:
    **Concluída:** versão 1.3.1 aprovada pelo responsável do projeto em 24/12/2026, com o
    resultado em [HOMOLOGACAO.md](HOMOLOGACAO.md).
 6. Comandos próprios para os testes das ferramentas do guia do Alpine, em
-   [EQUIVALENCIAS.md](EQUIVALENCIAS.md). **Implementada na 1.5.0**; falta a homologação
-   pelo responsável do projeto.
+   [EQUIVALENCIAS.md](EQUIVALENCIAS.md). **Concluída:** homologada com a versão 1.6.0,
+   aprovada pelo responsável do projeto em 24/12/2026.
 7. Pendências pequenas do relatório: os dois testes de EDNS que faltavam (§7.1.3), nota e
    achados principais (§7.1.4), falhas simuladas no `dns-mock` (§7.2.4) e esquema JSON
-   versionado (§7.3.4). **Implementada na 1.6.0**; falta a homologação pelo responsável do
-   projeto.
+   versionado (§7.3.4). **Concluída:** versão 1.6.0 aprovada pelo responsável do projeto em
+   24/12/2026.
 8. Desktop e mobile, só quando o responsável do projeto pedir.
