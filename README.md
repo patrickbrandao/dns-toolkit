@@ -1,17 +1,17 @@
 # dns-toolkit
 
-Conjunto de ferramentas para testar servidores DNS, escrito em Go, sem dependências
-externas. Um único binário com subcomandos:
+Conjunto de programas para testar servidores DNS, escritos em Go, sem dependências
+externas. Cada programa é independente e usa as mesmas bibliotecas:
 
-| Subcomando | Função |
+| Programa | Função |
 |---|---|
-| `dns-toolkit check` | Testa a conformidade de um servidor com as RFCs de DNS |
-| `dns-toolkit mock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
+| `dnscompliance` | Testa a conformidade de um servidor com as RFCs de DNS |
+| `dnsmock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH) |
 
-`dnscompliance` e `dnsmock` continuam disponíveis como atalhos para `check` e
-`mock`, com as mesmas flags.
+O que vem a seguir (monitoramento, desktop, mobile e novos comandos) está em
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
-O `check` verifica UDP, TCP, DNS-over-TLS (DoT), DNS-over-HTTPS (DoH), EDNS0, tipos de
+O `dnscompliance` verifica UDP, TCP, DNS-over-TLS (DoT), DNS-over-HTTPS (DoH), EDNS0, tipos de
 registro, respostas negativas, DNSSEC, transferência de zona e aspectos de
 segurança — sempre mostrando latência, recursos suportados e não suportados,
 erros e a RFC relacionada a cada verificação.
@@ -32,7 +32,8 @@ sudo apt install -y bind9-dnsutils ca-certificates
 
 ```bash
 git clone <repo> dns-toolkit && cd dns-toolkit
-make build          # gera bin/dns-toolkit e os atalhos dnscompliance e dnsmock
+make build          # gera todos os programas em bin/
+make dnscompliance  # gera só um programa
 make test           # testes unitários + integração com servidor mock
 make demo           # sobe o mock e roda um relatório completo
 ```
@@ -41,37 +42,57 @@ Em uma máquina Debian limpa, `sudo bash scripts/dev-setup.sh` instala o
 toolchain via apt, formata, roda vet/build/testes e executa a demonstração
 offline.
 
+## Docker
+
+Há uma imagem por programa e uma imagem `bundle` com todos:
+
+```bash
+make docker                 # todas as imagens
+make docker-dnscompliance   # só uma
+
+docker run --rm dns-toolkit/dnscompliance 1.1.1.1 example.com
+docker run --rm dns-toolkit/bundle dnscompliance 1.1.1.1 example.com
+docker run --rm -it dns-toolkit/bundle   # shell com todos os programas
+
+# servidor de laboratório
+docker run --rm -p 5533:5533/udp -p 5533:5533/tcp -p 8853:8853 -p 8443:8443 \
+  dns-toolkit/dnsmock
+```
+
+As imagens rodam sem root. Para usar outro registro, passe o prefixo:
+`make docker IMAGE_PREFIX=registro.exemplo/dns-toolkit`.
+
 ## Uso
 
 ```bash
-dns-toolkit check [flags] <servidor> <nome> [nome...]
+dnscompliance [flags] <servidor> <nome> [nome...]
 ```
 
 Exemplos:
 
 ```bash
 # Resolvedor público
-./bin/dns-toolkit check 1.1.1.1 example.com
+./bin/dnscompliance 1.1.1.1 example.com
 
 # Vários nomes e apenas alguns tipos de registro
-./bin/dns-toolkit check -types A,AAAA,MX,TXT -samples 10 8.8.8.8 example.com example.org
+./bin/dnscompliance -types A,AAAA,MX,TXT -samples 10 8.8.8.8 example.com example.org
 
 # DoH explícito (Google) e DoT na porta 853
-./bin/dns-toolkit check -doh-url https://dns.google/dns-query dns.google example.com
+./bin/dnscompliance -doh-url https://dns.google/dns-query dns.google example.com
 
 # Servidor com certificado privado / laboratório
-./bin/dns-toolkit check -insecure -tls-server-name dns.lab.test -doh-url https://dns.lab.test/dns-query 192.0.2.53 lab.test
+./bin/dnscompliance -insecure -tls-server-name dns.lab.test -doh-url https://dns.lab.test/dns-query 192.0.2.53 lab.test
 
 # Saída JSON (para CI)
-./bin/dns-toolkit check -json 1.1.1.1 example.com > report.json
+./bin/dnscompliance -json 1.1.1.1 example.com > report.json
 
 # Servidor mock local, sem internet
 make mock           # terminal 1
-./bin/dns-toolkit check -insecure -port 5533 -tls-port 8853 \
+./bin/dnscompliance -insecure -port 5533 -tls-port 8853 \
   -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test   # terminal 2
 ```
 
-### Flags do `check`
+### Flags do `dnscompliance`
 
 | Flag | Padrão | Descrição |
 |---|---|---|
@@ -140,10 +161,8 @@ sudo apt install -y golang-go make git ca-certificates bind9-dnsutils openssl
 ## Estrutura
 
 ```
-cmd/dns-toolkit/     binário principal
-cmd/dnscompliance/   atalho para "dns-toolkit check"
-cmd/dnsmock/         atalho para "dns-toolkit mock"
-internal/cli/        subcomandos, flags e códigos de saída
+cmd/dnscompliance/   testador de conformidade
+cmd/dnsmock/         servidor DNS de laboratório (UDP/TCP/DoT/DoH)
 internal/dnsmsg/     codec DNS (wire format) sem dependências
 internal/client/     trocas DNS por UDP, TCP, DoT e DoH
 internal/checker/    verificações e registro com IDs

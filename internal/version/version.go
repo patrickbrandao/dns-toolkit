@@ -1,4 +1,4 @@
-// Package version holds the toolkit version, shared by every subcommand.
+// Package version holds the toolkit version, shared by every program.
 package version
 
 // Version is stamped into reports and printed by -version.

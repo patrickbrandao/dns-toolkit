@@ -16,7 +16,7 @@ go build ./...
 go test -count=1 ./...
 make build
 
-./bin/dns-toolkit mock -port 5533 -tls-port 8853 -doh-port 8443 >/tmp/dnsmock.log 2>&1 &
+./bin/dnsmock -port 5533 -tls-port 8853 -doh-port 8443 >/tmp/dnsmock.log 2>&1 &
 MOCK_PID=$!
 trap 'kill "$MOCK_PID" 2>/dev/null || true' EXIT
 
@@ -25,5 +25,5 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 
-./bin/dns-toolkit check -insecure -no-color -port 5533 -tls-port 8853 \
+./bin/dnscompliance -insecure -no-color -port 5533 -tls-port 8853 \
   -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test

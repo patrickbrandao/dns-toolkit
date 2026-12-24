@@ -1,0 +1,36 @@
+# One target per program plus "bundle", which carries all of them:
+#
+#   docker build --target dnscompliance -t dns-toolkit/dnscompliance .
+#   docker build --target bundle -t dns-toolkit/bundle .
+#
+# "make docker" builds every target. A new program in cmd/ needs its own stage.
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+WORKDIR /src
+COPY . .
+ARG TARGETOS TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/...
+
+# Common base of the single-program images: CA certificates and nothing else.
+FROM scratch AS base
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+USER 65532:65532
+
+FROM base AS dnscompliance
+COPY --from=build /out/dnscompliance /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/dnscompliance"]
+
+FROM base AS dnsmock
+COPY --from=build /out/dnsmock /usr/local/bin/
+EXPOSE 5533/udp 5533/tcp 8853/tcp 8443/tcp
+ENTRYPOINT ["/usr/local/bin/dnsmock"]
+CMD ["-host", "0.0.0.0", "-port", "5533", "-tls-port", "8853", "-doh-port", "8443"]
+
+# All programs, with a shell to call them by name.
+FROM alpine:3 AS bundle
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /out/ /usr/local/bin/
+USER 65532:65532
+CMD ["/bin/sh"]

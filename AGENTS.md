@@ -4,9 +4,11 @@ Instructions for agentic contributors (Claude Code, Codex, Cursor, etc.).
 
 ## Project
 
-`dns-toolkit` is a Go CLI that groups DNS testing tools as subcommands. `check`
-tests a server for RFC compliance across UDP, TCP, DoT and DoH and prints a
-colored report with latency and findings; `mock` runs a local fixture server.
+`dns-toolkit` is a set of independent Go programs that share the libraries in
+`internal/`. `dnscompliance` tests a server for RFC compliance across UDP, TCP,
+DoT and DoH and prints a colored report with latency and findings; `dnsmock`
+runs a local fixture server. Goals, architecture rules and planned programs are
+in `docs/ROADMAP.md`.
 Everything is implemented with the Go standard library — **do not add external
 Go modules**. The DNS wire codec lives in `internal/dnsmsg`; do not replace it
 with miekg/dns.
@@ -14,7 +16,9 @@ with miekg/dns.
 ## Quick commands
 
 ```bash
-make build        # bin/dns-toolkit + aliases dnscompliance, dnsmock
+make build        # every program in cmd/, into bin/
+make dnsmock      # a single program (any directory name in cmd/)
+make docker       # one image per program + bundle (make docker-<program>)
 make test         # go test ./... (unit + mock integration, fully offline)
 make vet
 make fmt          # gofmt -w
@@ -27,18 +31,18 @@ Install toolchain (Debian/Ubuntu): `sudo apt install -y golang-go make`.
 Run against the built-in mock (offline):
 
 ```bash
-./bin/dns-toolkit mock -port 5533 -tls-port 8853 -doh-port 8443 &
-./bin/dns-toolkit check -insecure -port 5533 -tls-port 8853 \
+./bin/dnsmock -port 5533 -tls-port 8853 -doh-port 8443 &
+./bin/dnscompliance -insecure -port 5533 -tls-port 8853 \
   -doh-url https://127.0.0.1:8443/dns-query 127.0.0.1 example.test
 ```
 
 ## Layout
 
-- `cmd/dns-toolkit/` — the main binary. `cmd/dnscompliance/` and `cmd/dnsmock/`
-  are compatibility aliases for `check` and `mock`; keep them flag-compatible.
-- `internal/cli/` — subcommand dispatcher and one file per subcommand: flag
-  parsing, input validation, exit codes.
-- `internal/version/` — the toolkit version.
+- `cmd/<program>/` — one independent program per directory: flag parsing, input
+  validation, exit codes. Logic belongs in `internal/`; programs never import
+  each other.
+- `Dockerfile` — one target per program plus `bundle`.
+- `internal/version/` — the version shared by every program.
 - `internal/dnsmsg/` — DNS message pack/unpack, name compression, RDATA
   formatting, EDNS OPT helpers. No I/O.
 - `internal/client/` — DNS exchanges over UDP/TCP/DoT/DoH (`Client`,
@@ -83,11 +87,14 @@ Run against the built-in mock (offline):
    can assert PASS/FAIL offline.
 4. Update `docs/RFC-CHECKLIST.md` and `README.md` if user-visible.
 
-## Adding a subcommand
+## Adding a program
 
-Add `internal/cli/<name>.go` with `func Name(prog string, args []string) int`,
-list it in `commands` (`internal/cli/cli.go`), and put the logic in its own
-package on top of `internal/client`.
+1. Create `cmd/<name>/main.go` with `func run(args []string) int` returning the
+   exit code, and put the logic in its own `internal/` package on top of
+   `internal/client`. The Makefile finds the program by its directory.
+2. Add a stage named `<name>` to the `Dockerfile`; `make docker` (also run in
+   CI) fails without it. The bundle picks the program up by itself.
+3. Update the program tables in `README.md` and `docs/ROADMAP.md`.
 
 ## Testing notes
 

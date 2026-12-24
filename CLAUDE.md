@@ -3,14 +3,15 @@
 Project instructions for Claude Code live in **[AGENTS.md](AGENTS.md)** — read it
 first. Summary:
 
-- Go CLI `dns-toolkit` with subcommands `check` and `mock` (aliases
-  `dnscompliance`, `dnsmock`); **stdlib only, no new modules**.
+- Independent Go programs in `cmd/` (`dnscompliance`, `dnsmock`) over shared
+  libraries in `internal/`; **stdlib only, no new modules**. Roadmap:
+  `docs/ROADMAP.md`.
 - Verify with `make check` (offline); demo with `make demo` or the two-terminal
   commands in AGENTS.md.
 - DNS wire codec: `internal/dnsmsg` (no I/O). Transports: `internal/client`.
   Checks: `internal/checker` (`Run(Config) *report.Report`, IDs in `registry.go`).
-  Results: `internal/report`. CLI: `internal/cli`. UI: `internal/ui`. Mock:
-  `internal/mockdns`.
+  Results: `internal/report`. UI: `internal/ui`. Mock: `internal/mockdns`.
+- Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and
   probes must not affect the default exit code.
 - Every result carries a stable ID, group, status (PASS/FAIL/WARN/INFO/SKIP), `Required`,

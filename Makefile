@@ -1,17 +1,30 @@
-GO      ?= go
-BIN     ?= bin
-VERSION ?= $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/version/version.go)
+GO           ?= go
+BIN          ?= bin
+DOCKER       ?= docker
+IMAGE_PREFIX ?= dns-toolkit
+VERSION      ?= $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/version/version.go)
 
-.PHONY: all build test vet fmt check demo mock run clean
+# Every directory in cmd/ is one independent program.
+PROGRAMS := $(notdir $(wildcard cmd/*))
+IMAGES   := $(PROGRAMS) bundle
+
+.PHONY: all build $(PROGRAMS) test vet fmt check demo mock run clean docker $(IMAGES:%=docker-%)
 
 all: build
 
-build:
+build: $(PROGRAMS)
+
+# "make dnscompliance" builds only that program.
+$(PROGRAMS):
 	@mkdir -p $(BIN)
-	$(GO) build -trimpath -ldflags "-s -w" -o $(BIN)/dns-toolkit ./cmd/dns-toolkit
-	$(GO) build -trimpath -ldflags "-s -w" -o $(BIN)/dnscompliance ./cmd/dnscompliance
-	$(GO) build -trimpath -ldflags "-s -w" -o $(BIN)/dnsmock ./cmd/dnsmock
-	@echo "built $(BIN)/dns-toolkit $(VERSION) (aliases: dnscompliance, dnsmock)"
+	$(GO) build -trimpath -ldflags "-s -w" -o $(BIN)/$@ ./cmd/$@
+	@echo "built $(BIN)/$@ $(VERSION)"
+
+# One image per program plus the bundle; "make docker-dnsmock" builds just one.
+docker: $(IMAGES:%=docker-%)
+
+$(IMAGES:%=docker-%): docker-%:
+	$(DOCKER) build --target $* -t $(IMAGE_PREFIX)/$*:$(VERSION) -t $(IMAGE_PREFIX)/$*:latest .
 
 test:
 	$(GO) test -count=1 ./...
@@ -24,14 +37,14 @@ fmt:
 
 check: fmt vet test
 
-mock: build
-	./$(BIN)/dns-toolkit mock -port 5533 -tls-port 8853 -doh-port 8443
+mock: dnsmock
+	./$(BIN)/dnsmock -port 5533 -tls-port 8853 -doh-port 8443
 
-demo: build
+demo: dnscompliance dnsmock
 	bash scripts/demo.sh
 
-run: build
-	./$(BIN)/dns-toolkit $(ARGS)
+run: dnscompliance
+	./$(BIN)/dnscompliance $(ARGS)
 
 clean:
 	rm -rf $(BIN) coverage.out
