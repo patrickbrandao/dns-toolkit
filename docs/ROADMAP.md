@@ -75,4 +75,6 @@ O que já está definido:
 4. Demais comandos propostos: `dnsdelegation`, `dnscompare`, `dnspropagation` e
    `dnsbench`. **Concluída.**
 5. Homologação de todas as ferramentas no Linux (Docker) e no Mac (terminal).
+   **Executada**, com o resultado em [HOMOLOGACAO.md](HOMOLOGACAO.md); falta a aprovação
+   do responsável do projeto.
 6. Desktop e mobile, só quando o responsável do projeto pedir.

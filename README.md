@@ -40,6 +40,7 @@ make build          # gera todos os programas em bin/
 make dnscompliance  # gera só um programa
 make test           # testes unitários + integração com servidor mock
 make demo           # sobe o mock e roda um relatório completo
+make homologation   # testa binários e imagens contra BIND, dig e internet (docs/HOMOLOGACAO.md)
 ```
 
 Em uma máquina Debian limpa, `sudo bash scripts/dev-setup.sh` instala o
@@ -106,7 +107,7 @@ make mock           # terminal 1
 | `-tls-server-name` | servidor | SNI/nome do certificado para DoT |
 | `-doh-server-name` | host da URL | SNI para DoH |
 | `-insecure` | `false` | Não valida certificados TLS (laboratório) |
-| `-timeout` | `2s` | Timeout por consulta |
+| `-timeout` | `2s` | Timeout por consulta; por UDP há uma segunda tentativa |
 | `-types` | todos | Lista separada por vírgula (A,AAAA,MX,DS,...) |
 | `-samples` | `5` | Amostras de latência por transporte |
 | `-json` | `false` | Relatório JSON em stdout |
@@ -193,6 +194,7 @@ internal/monitor/    sondagem e mudança de estado
 internal/notify/     stdout, JSON Lines, syslog e webhook
 internal/ui/         renderização ANSI
 internal/mockdns/    zona de teste + servidor mock
+scripts/homologation/  casos de homologação
 docs/RFC-CHECKLIST.md  mapa verificação → RFC
 ```
 

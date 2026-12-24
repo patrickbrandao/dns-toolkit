@@ -8,7 +8,7 @@ VERSION      ?= $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/versi
 PROGRAMS := $(notdir $(wildcard cmd/*))
 IMAGES   := $(PROGRAMS) bundle
 
-.PHONY: all build $(PROGRAMS) test vet fmt check demo mock run clean docker $(IMAGES:%=docker-%)
+.PHONY: all build $(PROGRAMS) test vet fmt check homologation demo mock run clean docker $(IMAGES:%=docker-%)
 
 all: build
 
@@ -36,6 +36,10 @@ fmt:
 	gofmt -w $$(find . -name '*.go' -not -path './vendor/*')
 
 check: fmt vet test
+
+# Runs the programs and the images against BIND, dig and the Internet.
+homologation: build docker
+	$(GO) run ./scripts/homologation
 
 mock: dnsmock
 	./$(BIN)/dnsmock -port 5533 -tls-port 8853 -doh-port 8443

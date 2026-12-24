@@ -66,6 +66,9 @@ Run against the built-in mock (offline):
   `MaxDuration`, `MaxInFlight`) and the `-yes` confirmation outside private
   networks are requirements of the project owner: do not relax them. Tests must
   only load servers on 127.0.0.1.
+- `scripts/homologation/` — `make homologation`: the same cases on the binaries and
+  on the images, checked against BIND and dig. Needs Docker and the Internet, so it is
+  not part of `make check`. Add a case for every new feature.
 - `internal/ui/` — ANSI report renderer (respects `NO_COLOR`, TTY detection,
   `-color`/`-no-color`).
 - `internal/mockdns/` — mock zone `example.test` and UDP/TCP/DoT/DoH servers
