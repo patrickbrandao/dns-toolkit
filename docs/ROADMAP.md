@@ -112,7 +112,7 @@ Recomendações do relatório ainda não atendidas, ou só em parte:
 8. Texto, JSON e JSON Lines, com e sem cores, em todos os programas, e shell em todas as
    imagens. **Concluída:** versão 1.7.0 aprovada pelo responsável do projeto em 24/12/2026.
 9. Detecção de amplificação, a partir de `tmp/AMPSCAN-DNS.md`: `dns-amp-scan`, dois testes no
-   `dns-compliance` e a falha `open-resolver` no `dns-mock`. **Implementada na versão 1.8.0;**
-   falta a aprovação do responsável do projeto. O mDNS exposto ficou só no `dns-amp-scan`,
+   `dns-compliance` e a falha `open-resolver` no `dns-mock`. **Concluída:** versão 1.8.0
+   aprovada pelo responsável do projeto em 24/12/2026. O mDNS exposto ficou só no `dns-amp-scan`,
    porque não é conformidade de um servidor DNS.
 10. Desktop e mobile, só quando o responsável do projeto pedir.

@@ -1,8 +1,8 @@
 # Homologação
 
 Execução de 24/12/2026, versão 1.8.0: **174 casos aprovados, nenhum reprovado**. Outros 12
-não se aplicam ao ambiente. Falta a aprovação do responsável do projeto; a última versão
-aprovada foi a 1.7.0, na mesma data, com 166 casos.
+não se aplicam ao ambiente. **Aprovada pelo responsável do projeto em 24/12/2026.** A 1.8.1
+só registra a aprovação; os programas são os mesmos.
 
 O caso novo do `dns-amp-scan` no Mac falhou nas primeiras execuções: a resposta UDP de 1,8 kB do
 `dns-mock` do Mac não chegava ao `dig` do contêiner. O `dns-amp-scan` recebia a mesma
