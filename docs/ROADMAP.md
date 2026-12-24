@@ -79,17 +79,8 @@ vez de sondar sozinho.
 ## Fases
 
 1. Estrutura de programas independentes e imagens Docker. **Concluída.**
-2. Correção dos cinco problemas conhecidos do `dnscompliance` (abaixo).
+2. Correção dos cinco problemas conhecidos do `dnscompliance`. **Concluída.**
 3. `dnsmonitor` e as bibliotecas de sensores, monitoramento e notificação.
 4. Aplicativo desktop com cadastro de sensores.
 5. Aplicativo mobile.
 6. Demais comandos propostos, um de cada vez.
-
-## Problemas conhecidos
-
-- O relatório diz "all checks passed" mesmo quando o servidor recusa a zona.
-- A consulta DNSKEY não é refeita por TCP quando a resposta vem truncada.
-- O `jitter_ms` do JSON é calculado sobre amostras já ordenadas.
-- O texto de RRSIG inclui os bytes do nome do assinante na assinatura.
-- Uma violação de truncamento reprova o servidor, embora o `AGENTS.md` limite os
-  itens obrigatórios a UDP, TCP e cabeçalho.

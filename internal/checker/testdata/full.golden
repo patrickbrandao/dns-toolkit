@@ -2,7 +2,7 @@ Transports | UDP query (A) | example.test | PASS | required=true | RFC 1035 §4.
     rcode=NOERROR, answers=1, authority=0, additional=1, 69B, EDNS udp=1232 ver=0; A 192.0.2.10
 Transports | Response header (QR/opcode/question/RCODE) | example.test | PASS | required=true | RFC 1035 §4.1.1
     valid response header; AA=true TC=false RD=true RA=true AD=false CD=false
-Transports | Response code consistency | example.test | PASS | required=true | RFC 1035 §4.1.1
+Transports | Response code consistency | example.test | PASS | required=false | RFC 1035 §4.1.1
     RCODE=NOERROR
 Transports | TCP query (A) | example.test | PASS | required=true | RFC 1035 §4.2.2, RFC 7766
     rcode=NOERROR, answers=1, authority=0, additional=1, 69B, EDNS udp=1232 ver=0; A 192.0.2.10
@@ -104,4 +104,5 @@ capability TC + TCP fallback = supported
 capability AXFR blocked = supported
 
 summary {Pass:38 Fail:0 Warn:1 Info:6 Skip:0 RequiredFailure:0 OptionalFailure:0}
+verdict=compliant 
 exit=0 strict=1

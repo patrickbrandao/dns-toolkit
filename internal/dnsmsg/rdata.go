@@ -169,6 +169,10 @@ func (m *Message) RRText(rr RR) string {
 		}
 	case TypeRRSIG:
 		if len(rr.Data) >= 18 {
+			signer, sig, err := m.rdataName(rr, 18)
+			if err != nil || sig > len(rr.Data) {
+				return "<bad RRSIG>"
+			}
 			return fmt.Sprintf("%s %d %d %d %d %d %d %s %s",
 				TypeName(binary.BigEndian.Uint16(rr.Data[0:2])),
 				rr.Data[2], rr.Data[3],
@@ -176,8 +180,7 @@ func (m *Message) RRText(rr RR) string {
 				binary.BigEndian.Uint32(rr.Data[8:12]),
 				binary.BigEndian.Uint32(rr.Data[12:16]),
 				binary.BigEndian.Uint16(rr.Data[16:18]),
-				m.rdataNameOrRaw(rr, 18),
-				base64.StdEncoding.EncodeToString(rr.Data[18:]))
+				signer, base64.StdEncoding.EncodeToString(rr.Data[sig:]))
 		}
 	case TypeTLSA:
 		if len(rr.Data) >= 3 {

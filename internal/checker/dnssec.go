@@ -20,6 +20,16 @@ func runDNSSEC(r *report.Report, c *client.Client, cfg Config) {
 				client.DescribeErr(err), "RFC 4035 §4.1", lat)
 			continue
 		}
+		// DNSKEY sets of signed zones often exceed the UDP buffer.
+		if m.TC() {
+			tm, _, tlat, terr := c.ExchangeTCP(spec)
+			if terr != nil {
+				add(r, chkDNSKEYQuery, name, report.StatusWarn,
+					"TC=1 over UDP and TCP retry failed: "+client.DescribeErr(terr), "RFC 7766 §5", tlat)
+				continue
+			}
+			m, lat = tm, lat+tlat
+		}
 		if info, ok := optInfo(m); ok && info.DO {
 			add(r, chkDOBit, name, report.StatusPass,
 				"DO bit echoed", "RFC 3225, RFC 4035 §3.2.1", 0)

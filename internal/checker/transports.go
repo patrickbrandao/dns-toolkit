@@ -115,8 +115,7 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 				m.AA(), m.TC(), m.RD(), m.RA(), m.AD(), m.CD())
 			add(r, chkHeader, name, report.StatusPass, "valid response header; "+flags, "RFC 1035 §4.1.1", 0)
 		}
-		add(r, chkRcode, name, report.StatusPass,
-			"RCODE="+m.ExtendedRcodeName(), "RFC 1035 §4.1.1", 0)
+		checkRcode(r, m, name)
 	}
 
 	// --- TCP (mandatory, RFC 7766) ----------------------------------------
@@ -157,6 +156,23 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 		}
 		add(r, chkRecursion, name, status,
 			detail, "RFC 1035 §4.1.1", rlat)
+	}
+}
+
+// checkRcode verifies that the server answers for the test name. REFUSED,
+// SERVFAIL and the like are well-formed responses, so they do not fail the
+// transport checks, but nothing about the server's data was exercised: the
+// verdict becomes inconclusive instead of compliant.
+func checkRcode(r *report.Report, m *dnsmsg.Message, name string) {
+	rcode := m.ExtendedRcodeName()
+	switch m.ExtRcode() {
+	case dnsmsg.RcodeNoError, dnsmsg.RcodeNXDomain:
+		add(r, chkRcode, name, report.StatusPass, "RCODE="+rcode, "RFC 1035 §4.1.1", 0)
+	default:
+		r.Inconclusive = fmt.Sprintf("server answered %s for %s", rcode, name)
+		add(r, chkRcode, name, report.StatusWarn,
+			"RCODE="+rcode+": the server does not answer for this name, so most checks were not exercised",
+			"RFC 1035 §4.1.1", 0)
 	}
 }
 

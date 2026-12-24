@@ -64,6 +64,10 @@ type Report struct {
 	Mode        string        `json:"mode"`
 	ToolVersion string        `json:"tool_version"`
 
+	// Inconclusive explains why the run could not judge the server; empty
+	// when it could.
+	Inconclusive string `json:"inconclusive,omitempty"`
+
 	// CapabilityDefs selects the checks summarized by Capabilities.
 	CapabilityDefs []CapabilityDef `json:"-"`
 }
@@ -120,6 +124,29 @@ func (r *Report) ExitCode(strict bool) int {
 	return 0
 }
 
+// Verdict is the overall conclusion of a run.
+type Verdict string
+
+const (
+	VerdictCompliant    Verdict = "compliant"      // nothing failed; there may be warnings
+	VerdictCore         Verdict = "compliant-core" // only optional checks failed
+	VerdictInconclusive Verdict = "inconclusive"   // the server did not answer for the name
+	VerdictNonCompliant Verdict = "non-compliant"  // a required check failed
+)
+
+// Verdict derives the conclusion from the summary.
+func (r *Report) Verdict() Verdict {
+	switch {
+	case r.Summary.RequiredFailure > 0:
+		return VerdictNonCompliant
+	case r.Inconclusive != "":
+		return VerdictInconclusive
+	case r.Summary.Fail > 0:
+		return VerdictCore
+	}
+	return VerdictCompliant
+}
+
 // LatencyStats summarizes one transport's samples.
 type LatencyStats struct {
 	Transport string    `json:"transport"`
@@ -153,9 +180,11 @@ func (r *Report) Stats() []LatencyStats {
 		st.AvgMS = Millis(sum / time.Duration(len(ds)))
 		st.P50MS = Millis(ds[percentileIndex(len(ds), 50)])
 		st.P95MS = Millis(ds[percentileIndex(len(ds), 95)])
+		// Jitter is the mean difference between consecutive samples, so it
+		// needs the arrival order, not the sorted copy.
 		var jitter time.Duration
-		for i := 1; i < len(ds); i++ {
-			jitter += ds[i] - ds[i-1]
+		for i := 1; i < len(l.Samples); i++ {
+			jitter += (l.Samples[i] - l.Samples[i-1]).Abs()
 		}
 		if len(ds) > 1 {
 			st.JitterMS = Millis(jitter / time.Duration(len(ds)-1))
@@ -226,12 +255,14 @@ func (r *Report) Find(id string) *Result {
 func (r *Report) JSON() ([]byte, error) {
 	type jsonReport struct {
 		*Report
+		Verdict      Verdict        `json:"verdict"`
 		DurationMS   float64        `json:"duration_ms"`
 		Latency      []LatencyStats `json:"latency_stats"`
 		Capabilities []Capability   `json:"capabilities"`
 	}
 	return json.MarshalIndent(jsonReport{
 		Report:       r,
+		Verdict:      r.Verdict(),
 		DurationMS:   Millis(r.Duration),
 		Latency:      r.Stats(),
 		Capabilities: r.Capabilities(),

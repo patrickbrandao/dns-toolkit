@@ -200,13 +200,19 @@ func (p *Printer) printSummary(r *report.Report) {
 		p.gray(fmt.Sprintf("- %d skipped", s.Skip)),
 	}
 	fmt.Fprintln(p.Out, "  "+strings.Join(parts, "   "))
-	switch {
-	case s.RequiredFailure > 0:
+	switch r.Verdict() {
+	case report.VerdictNonCompliant:
 		fmt.Fprintln(p.Out, "  "+p.red(p.bold(fmt.Sprintf("RESULT: NON-COMPLIANT — %d mandatory check(s) failed", s.RequiredFailure))))
-	case s.Fail > 0:
+	case report.VerdictInconclusive:
+		fmt.Fprintln(p.Out, "  "+p.yellow(p.bold("RESULT: INCONCLUSIVE — "+r.Inconclusive)))
+	case report.VerdictCore:
 		fmt.Fprintln(p.Out, "  "+p.yellow(p.bold(fmt.Sprintf("RESULT: COMPLIANT (core) — %d optional check(s) unsupported", s.OptionalFailure))))
 	default:
-		fmt.Fprintln(p.Out, "  "+p.green(p.bold("RESULT: COMPLIANT — all checks passed")))
+		note := "all checks passed"
+		if s.Warn > 0 {
+			note = fmt.Sprintf("no failures, %d warning(s)", s.Warn)
+		}
+		fmt.Fprintln(p.Out, "  "+p.green(p.bold("RESULT: COMPLIANT — "+note)))
 	}
 	fmt.Fprintln(p.Out, p.cyan(strings.Repeat("━", 78)))
 	fmt.Fprintln(p.Out)

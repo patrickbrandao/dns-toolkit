@@ -59,7 +59,7 @@ func define(id, group, title string, required bool) check {
 var (
 	chkUDP          = define("transport.udp", groupTransports, "UDP query (A)", true)
 	chkHeader       = define("transport.header", groupTransports, "Response header (QR/opcode/question/RCODE)", true)
-	chkRcode        = define("transport.rcode", groupTransports, "Response code consistency", true)
+	chkRcode        = define("transport.rcode", groupTransports, "Response code consistency", false)
 	chkTCP          = define("transport.tcp", groupTransports, "TCP query (A)", true)
 	chkTCPReuse     = define("transport.tcp-reuse", groupTransports, "TCP connection reuse (2 queries, 1 conn)", false)
 	chkDoT          = define("transport.dot", groupTransports, "DNS-over-TLS (853)", false)

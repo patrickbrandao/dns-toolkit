@@ -11,6 +11,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | UDP query answered | RFC 1035 §4.2.1 | yes |
 | TCP query answered | RFC 1035 §4.2.2; RFC 7766 | yes |
 | Response header QR/opcode/question echo/RCODE | RFC 1035 §4.1.1 | yes |
+| Server answers for the test name (NOERROR/NXDOMAIN); otherwise the verdict is inconclusive | RFC 1035 §4.1.1 | no |
 | TCP connection reuse (2 queries, 1 connection) | RFC 7766 §6.2.1 | no |
 | DoT handshake + query | RFC 7858 | no |
 | DoT ALPN `dot` | RFC 7858 §3.1 | no |
@@ -24,7 +25,7 @@ default exit code; optional findings are reported but do not fail a run unless
 
 | Check | RFC | Req |
 |---|---|---|
-| TC=1 when answer exceeds 512-byte buffer | RFC 1035 §4.2.1, RFC 2181 §9 | yes (when observed) |
+| TC=1 when answer exceeds 512-byte buffer | RFC 1035 §4.2.1, RFC 2181 §9 | no (FAIL if violated) |
 | Full answer after TC over TCP | RFC 1035 §4.2.1, RFC 7766 | no |
 | ANY minimal answer / refusal | RFC 8482 | no |
 | 0x20 QNAME case echo | draft-vixie-dnsext-dns0x20 (informational) | no |
@@ -61,7 +62,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | Check | RFC | Req |
 |---|---|---|
 | DO bit echoed in OPT | RFC 3225, RFC 4035 §3.2.1 | no |
-| DNSKEY + RRSIG present | RFC 4034, RFC 4035 | no |
+| DNSKEY + RRSIG present (TCP retry when TC=1) | RFC 4034, RFC 4035 | no |
 | AD flag with DO=1 | RFC 4035 §3.2.2 | no |
 | SERVFAIL under DO=1 noted | RFC 4035 §3.2 | no |
 

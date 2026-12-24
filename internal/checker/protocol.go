@@ -18,7 +18,7 @@ func runProtocol(r *report.Report, c *client.Client, cfg Config) {
 }
 
 // checkTruncation requests answers likely larger than 512 bytes with a 512
-// byte EDNS buffer. The server must set TC instead of silently truncating,
+// byte EDNS buffer. The server must set TC instead of exceeding the buffer,
 // and must serve the full answer over TCP (RFC 1035 §4.2.1, RFC 2181 §9).
 func checkTruncation(r *report.Report, c *client.Client, name string) {
 	exercised := false
@@ -55,11 +55,8 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 			return
 		}
 		if len(raw) > 512 {
-			// Only an observed violation is mandatory; see docs/RFC-CHECKLIST.md.
-			violated := chkTruncation
-			violated.Required = true
-			add(r, violated, name, report.StatusFail,
-				fmt.Sprintf("%s response is %dB with EDNS buffer 512 and TC=0: silent truncation",
+			add(r, chkTruncation, name, report.StatusFail,
+				fmt.Sprintf("%s response is %dB with TC=0: exceeds the advertised 512-byte buffer",
 					dnsmsg.TypeName(t), len(raw)), "RFC 1035 §4.2.1", lat)
 			return
 		}

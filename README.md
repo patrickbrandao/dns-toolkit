@@ -114,6 +114,11 @@ Cada resultado do JSON traz um `id` estável (por exemplo `transport.udp`,
 `edns.badvers` ou `types.aaaa`), que não muda quando o título muda. A lista está
 em [docs/RFC-CHECKLIST.md](docs/RFC-CHECKLIST.md).
 
+O campo `verdict` resume a execução: `compliant`, `compliant-core` (só itens
+opcionais falharam), `inconclusive` (o servidor não responde pelo nome testado,
+por exemplo com REFUSED) ou `non-compliant`. Um resultado inconclusivo sai com
+código `0`, ou `1` com `-strict`.
+
 Códigos de saída: `0` = todos os testes obrigatórios passaram; `1` = alguma
 verificação obrigatória falhou (ou aviso, com `-strict`); `2` = erro de uso.
 

@@ -5,6 +5,7 @@
 package mockdns
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -42,6 +43,9 @@ type Options struct {
 	DoT   bool
 	DoH   bool
 	Quiet bool
+	// IgnoreUDPLimit is a fault mode: answers larger than the client's buffer
+	// are sent whole over UDP with TC=0.
+	IgnoreUDPLimit bool
 	// Ports default to 0 (ephemeral).
 	UDPPort int
 	TCPPort int
@@ -57,6 +61,8 @@ type Server struct {
 	TCPAddr string
 	DoTAddr string
 	DoHAddr string
+
+	ignoreUDPLimit bool
 
 	cert       tls.Certificate
 	CertPEM    []byte
@@ -82,7 +88,8 @@ func Start(opts Options) (*Server, error) {
 	if !opts.UDP && !opts.TCP && !opts.DoT && !opts.DoH {
 		opts.UDP, opts.TCP, opts.DoT, opts.DoH = true, true, true, true
 	}
-	s := &Server{Zone: dnsmsg.Fqdn(opts.Zone), closed: make(chan struct{})}
+	s := &Server{Zone: dnsmsg.Fqdn(opts.Zone), closed: make(chan struct{}),
+		ignoreUDPLimit: opts.IgnoreUDPLimit}
 	cert, certPEM, keyPEM, err := selfSignedCert()
 	if err != nil {
 		return nil, err
@@ -325,7 +332,7 @@ func (s *Server) process(raw []byte, udp bool) []byte {
 	if err != nil {
 		return nil
 	}
-	if !udp {
+	if !udp || s.ignoreUDPLimit {
 		return packed
 	}
 	max := 512
@@ -448,6 +455,8 @@ func (s *Server) Handle(req *dnsmsg.Message) *dnsmsg.Message {
 		if q.Type == dnsmsg.TypeA || q.Type == dnsmsg.TypeANY {
 			answers = append(answers, rr(name, dnsmsg.TypeA, s.aData("192.0.2.30")))
 		}
+	case "signed." + zone:
+		answers = signedAnswers(name, q.Type, reqOpt.DO)
 	default:
 		exists = false
 	}
@@ -495,6 +504,33 @@ func (s *Server) zoneAnswers(qtype uint16) []dnsmsg.RR {
 		return []dnsmsg.RR{rr(zone, dnsmsg.TypeHINFO, hinfoData("RFC8482", ""))}
 	}
 	return nil
+}
+
+// signedAnswers imitates a signed zone apex whose DNSKEY set does not fit in
+// a 1232-byte UDP answer. Keys and signatures are filler, not valid crypto.
+func signedAnswers(name string, qtype uint16, do bool) []dnsmsg.RR {
+	var out []dnsmsg.RR
+	switch qtype {
+	case dnsmsg.TypeA:
+		out = append(out, rr(name, dnsmsg.TypeA, []byte{192, 0, 2, 40}))
+	case dnsmsg.TypeDNSKEY:
+		for i := 0; i < 5; i++ {
+			key := append([]byte{1, 1, 3, 8}, bytes.Repeat([]byte{byte(i + 1)}, 256)...)
+			out = append(out, rr(name, dnsmsg.TypeDNSKEY, key))
+		}
+	}
+	if do && len(out) > 0 {
+		sig := make([]byte, 18)
+		binary.BigEndian.PutUint16(sig[0:2], qtype)
+		sig[2], sig[3] = 8, byte(strings.Count(name, ".")+1)
+		binary.BigEndian.PutUint32(sig[4:8], 300)
+		binary.BigEndian.PutUint32(sig[8:12], 1893456000)  // expiration: 2030-01-01
+		binary.BigEndian.PutUint32(sig[12:16], 1704067200) // inception: 2024-01-01
+		binary.BigEndian.PutUint16(sig[16:18], 12345)
+		sig = append(sig, nameData(name)...)
+		out = append(out, rr(name, dnsmsg.TypeRRSIG, append(sig, bytes.Repeat([]byte{0xAB}, 256)...)))
+	}
+	return out
 }
 
 func (s *Server) soaRR() dnsmsg.RR {

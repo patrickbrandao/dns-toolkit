@@ -191,3 +191,24 @@ func soaRData(t *testing.T, mname, rname string) []byte {
 	b = append(b, nums...)
 	return b
 }
+
+func TestRRTextRRSIGExcludesSignerFromSignature(t *testing.T) {
+	signer, err := EncodeName(nil, "example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := append([]byte{0, 1, 8, 2, 0, 0, 1, 44, 0, 0, 0, 2, 0, 0, 0, 1, 0, 7}, signer...)
+	data = append(data, 1, 2, 3)
+	raw, err := (&Message{Flags: FlagQR, Answers: []RR{{
+		Name: "example.test", Type: TypeRRSIG, Class: ClassIN, Data: data}}}).Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Unpack(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := m.RRText(m.Answers[0]), "A 8 2 300 2 1 7 example.test AQID"; got != want {
+		t.Errorf("RRText = %q, want %q", got, want)
+	}
+}
