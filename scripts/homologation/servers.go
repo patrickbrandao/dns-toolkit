@@ -54,10 +54,12 @@ func bindFiles() map[string]string {
 		"b/named.conf": options + "recursion no; };\n" + `zone "homolog.test" { type primary; file "homolog.test.zone.signed"; };` + "\n" +
 			zone("drift.test", "") + zone("bogus.test", "") + zone("change.test", "allow-update { 127.0.0.1; };") +
 			keyFile + zone("keyed.test", fmt.Sprintf("allow-update { key %q; }; allow-transfer { key %q; };", keyName, keyName)) +
+			zone("policy.test", fmt.Sprintf("update-policy { grant %s name only.policy.test. TXT; };", keyName)) +
 			`zone "still.test" { type primary; file "still.test.zone"; allow-transfer { key "` + keyName + `"; }; };` + "\n",
-		"a/nsec3.test.zone": soa + nameservers + "www A 192.0.2.80\n*.wild A 192.0.2.7\na.b.c TXT deep\n",
-		"b/still.test.zone": soa + nameservers + "www A 192.0.2.80\nwww TXT \"a b\" c\n@ MX 10 mail.example.\n",
-		"b/keyed.test.zone": soa + nameservers + "www A 192.0.2.80\nwww TXT \"a b\" c\n@ MX 10 mail.example.\n",
+		"a/nsec3.test.zone":  soa + nameservers + "www A 192.0.2.80\n*.wild A 192.0.2.7\na.b.c TXT deep\n",
+		"b/still.test.zone":  soa + nameservers + "www A 192.0.2.80\nwww TXT \"a b\" c\n@ MX 10 mail.example.\n",
+		"b/policy.test.zone": soa + nameservers,
+		"b/keyed.test.zone":  soa + nameservers + "www A 192.0.2.80\nwww TXT \"a b\" c\n@ MX 10 mail.example.\n",
 		"a/homolog.test.zone": soa + nameservers + `www A 192.0.2.80
 www AAAA 2001:db8::80
 alias CNAME www

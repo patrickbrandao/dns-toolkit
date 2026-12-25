@@ -1,5 +1,11 @@
 # Homologação
 
+Execução de 25/12/2026, versão 1.9.4, com o BIND 9.20.32: **181 casos aprovados e um reprovado, que
+passou ao ser repetido**. Outros 12 não se aplicam ao ambiente. O caso é o que consulta os 13
+servidores raiz da internet: o `a.root-servers.net` deixou de responder a algumas consultas, também
+às do `dig`. O caso do `dns-update` passou a conferir uma `update-policy` por nome. A aprovação do
+responsável do projeto para esta versão ainda não foi registrada.
+
 Execução de 25/12/2026, versão 1.9.3, com o BIND 9.20.32: **182 casos aprovados, nenhum
 reprovado**. Outros 12 não se aplicam ao ambiente. A aprovação do responsável do projeto para
 esta versão ainda não foi registrada.

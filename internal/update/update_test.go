@@ -130,3 +130,29 @@ func TestCheckIDsAreUnique(t *testing.T) {
 		seen[c.id] = true
 	}
 }
+
+// A server may let a key change only some names, which an update without
+// changes does not show.
+func TestPolicyByName(t *testing.T) {
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: "u.test", Records: "@ SOA ns.u.test h.u.test 1 2 1 9 1\n@ NS ns.u.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Update, a.Updatable = true, []string{"only.u.test"}
+	s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: a.Handle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	srv, err := answer.ParseServer(s.UDPAddr, 2*time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Test(srv, "u.test", nil, false)
+	if got := statuses(r); got != "accepted=WARN" || r.ExitCode(false) != 0 || r.ExitCode(true) != 1 {
+		t.Errorf("%s: %+v", got, r.Results)
+	}
+	if got := statuses(Test(srv, "u.test", nil, true)); got != "accepted=PASS add=FAIL" {
+		t.Error(got)
+	}
+}

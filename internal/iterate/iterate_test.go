@@ -206,3 +206,44 @@ func TestNXDomainWithoutAuthority(t *testing.T) {
 		t.Errorf("%+v, %v", cut, err)
 	}
 }
+
+// A dot inside a label does not separate zones.
+func TestEscapedDot(t *testing.T) {
+	a, err := mockdns.NewAuthority(
+		mockdns.Zone{Name: ".", Records: ". SOA a. h. 1 2 1 9 1\n. NS a.\na. A 192.0.2.1\ntest. NS ns.test.\nns.test. A 192.0.2.1"},
+		mockdns.Zone{Name: "test", Records: "@ SOA ns.test h.test 1 2 1 9 1\n@ NS ns.test\nns.test A 192.0.2.1\nb.test NS ns.b.test\nns.b.test A 192.0.2.2\na\\.b.test NS ns.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	w := &Walker{Roots: []Server{{"root", netip.MustParseAddr("192.0.2.1")}}, Exchange: func(_ netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		asked = append(asked, spec.Name)
+		return a.Exchange(spec)
+	}}
+	cut, err := w.Find(`a\.b.test`)
+	if err != nil || cut.Parent.Zone != "test" || !reflect.DeepEqual(asked, []string{"test", `a\.b.test`}) {
+		t.Errorf("%+v, %v, asked %q", cut, err, asked)
+	}
+}
+
+// The parent may send only part of the glue without TC (RFC 9471 section 3.1
+// asks for TC only for what does not fit): the rest is looked up.
+func TestPartialGlue(t *testing.T) {
+	a, err := mockdns.NewAuthority(
+		mockdns.Zone{Name: "test", Records: "@ SOA ns.test h.test 1 2 1 9 1\n@ NS ns.test\nb.test NS ns1.b.test\nb.test NS ns2.b.test\nns1.b.test A 192.0.2.2"},
+		mockdns.Zone{Name: "b.test", Records: "@ SOA ns1.b.test h.test 1 2 1 9 1\n@ NS ns1.b.test\n@ NS ns2.b.test\nns1.b.test A 192.0.2.2\nns2.b.test A 192.0.2.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Walker{Exchange: func(_ netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		return a.Exchange(spec)
+	}}
+	cut := &Cut{Zone: "b.test", Parent: &Cut{Zone: "test"}, Referral: Referral{NS: []string{"ns1.b.test", "ns2.b.test"},
+		Glue: map[string][]netip.Addr{"ns1.b.test": {netip.MustParseAddr("192.0.2.2")}}}}
+	w.init()
+	w.cuts["test"], w.cuts["b.test"] = cut.Parent, cut
+	servers, err := w.Servers(cut, 0)
+	if err != nil || len(servers) != 2 || servers[1].String() != "ns2.b.test/192.0.2.3" {
+		t.Errorf("%v, %v", servers, err)
+	}
+}

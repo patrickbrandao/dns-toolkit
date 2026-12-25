@@ -30,6 +30,9 @@ ou sem endereço e respostas malformadas.
   Rede Local*.
 - As perguntas saem de outra porta que não a 5353, e os aparelhos respondem direto a ela.
   Assim o programa convive com o respondedor do sistema, mas não vê anúncios espontâneos.
+- Respostas que não saem da porta perguntada (5353) são ignoradas, como manda a RFC 6762 §6.
+- Um nome com endereços diferentes em dois aparelhos aparece como conflito, mas também pode ser um
+  aparelho só, ligado à mesma rede por cabo e por Wi-Fi. As respostas não permitem distinguir.
 - São no máximo 1000 perguntas por execução. Se sobrarem nomes, o programa avisa, informa a
   quantidade em `questions_skipped` no JSON e, com `-strict`, sai com 1.
 - Alguns aparelhos não listam seus tipos; nesse caso use `-service`.

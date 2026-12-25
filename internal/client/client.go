@@ -34,6 +34,7 @@ type Client struct {
 	DoHServerName string         // SNI for DoH when the URL host is an IP
 	DoHAddr       string         // address to connect to for DoH, instead of the ones of the URL host
 	Insecure      bool           // skip TLS certificate verification
+	MinTLS        uint16         // lowest version of TLS; default 1.2
 	RootCAs       *x509.CertPool // default: the system's
 	// Pin is the SHA-256 of the public key the server must present (RFC 7858
 	// section 4.2). It is checked in addition to the certificate, or instead of
@@ -90,6 +91,9 @@ func (c *Client) tlsConfig(serverName string, alpn ...string) *tls.Config {
 		NextProtos:         alpn,
 		MinVersion:         tls.VersionTLS12,
 		RootCAs:            c.RootCAs,
+	}
+	if c.MinTLS != 0 {
+		cfg.MinVersion = c.MinTLS
 	}
 	if c.Pin != nil {
 		cfg.VerifyConnection = func(state tls.ConnectionState) error {

@@ -26,7 +26,7 @@ make check        # fmt + vet + test
 make demo         # build, start mock, run a full report against it
 ```
 
-Install toolchain (Debian/Ubuntu): `sudo apt install -y golang-go make`.
+Install toolchain (Debian 13, Ubuntu 24.04 or newer: Go 1.22 is needed): `sudo apt install -y golang-go make`.
 
 Run against the built-in mock (offline):
 
@@ -121,7 +121,8 @@ For each finished change:
 `scripts/release.sh` needs `gh` and `docker` signed in on this computer; no secret is kept
 in GitHub. Everything published is public: never commit credentials, personal data or a
 file the owner left out of git. `tmp/` (reports) and `tasks/` are local only: read them
-when useful, never add them to git.
+when useful, never add them to git. `tasks/` has only what is still to do; move the files
+to `tmp/old-tasks/` when all of it is solved.
 
 ## Out of scope for now
 

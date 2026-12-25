@@ -2,6 +2,7 @@ package mdns
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -101,7 +102,7 @@ func TestConflicts(t *testing.T) {
 		}
 		return s.Conflicts()
 	}
-	if c := ask(lan{"192.0.2.1": "nas A 192.0.2.1", "192.0.2.2": "nas A 192.0.2.2"}); len(c) != 1 || !strings.Contains(c[0], "nas.local A") {
+	if c := ask(lan{"192.0.2.1": "nas A 192.0.2.1", "192.0.2.2": "nas A 192.0.2.2"}); len(c) != 1 || !strings.Contains(c[0], "nas.local A") || !strings.Contains(c[0], "several interfaces") {
 		t.Errorf("two devices: %v", c)
 	}
 	// The same device, on two networks.
@@ -127,5 +128,45 @@ func TestDiscoverIsBounded(t *testing.T) {
 	found, err := s.Discover([]string{"_x._tcp.local"})
 	if err != nil || len(found) != 700 || s.asked != maxQuestions || s.Skipped != 1401-maxQuestions {
 		t.Errorf("%d services, %d asked, %d skipped, %v", len(found), s.asked, s.Skipped, err)
+	}
+}
+
+// Answers from another port than the one that was asked are ignored.
+func TestAnswersFromAnotherPort(t *testing.T) {
+	loopback := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}
+	right, err := net.ListenUDP("udp4", loopback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer right.Close()
+	wrong, err := net.ListenUDP("udp4", loopback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wrong.Close()
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			_, from, err := right.ReadFromUDPAddrPort(buf)
+			if err != nil {
+				return
+			}
+			_, _ = wrong.WriteToUDPAddrPort([]byte("wrong"), from)
+			_, _ = right.WriteToUDPAddrPort([]byte("right"), from)
+		}
+	}()
+	n, err := Unicast(right.LocalAddr().(*net.UDPAddr).AddrPort())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	got, err := n.Ask([][]byte{[]byte("q")}, 200*time.Millisecond)
+	if err != nil || len(got) == 0 {
+		t.Fatalf("%v, %v", got, err)
+	}
+	for _, p := range got {
+		if string(p.Data) != "right" {
+			t.Errorf("%s: %q", p.From, p.Data)
+		}
 	}
 }

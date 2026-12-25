@@ -259,7 +259,7 @@ var (
 )
 
 // Test checks whether srv accepts updates of zone. Without write it only sends
-// an update that changes nothing; with it, a TXT record with a random name is
+// updates that change nothing; with it, a TXT record with a random name is
 // added, looked up and removed.
 func Test(srv answer.Server, zone string, key *tsig.Key, write bool) *report.Report {
 	start := time.Now()
@@ -285,8 +285,15 @@ func Test(srv answer.Server, zone string, key *tsig.Key, write bool) *report.Rep
 	}
 	defer func() { r.Duration = time.Since(start); r.Compute() }()
 
+	var random [6]byte
+	_, _ = rand.Read(random[:])
+	name := "_dns-update-test-" + hex.EncodeToString(random[:]) + "." + zone
+	rr := dnsmsg.RR{Name: name, Type: dnsmsg.TypeTXT, Class: dnsmsg.ClassIN, TTL: 1, Data: append([]byte{4}, "test"...)}
+	// Removing a record that does not exist changes nothing either, but it has
+	// what a server needs to check who may change which names.
+	harmless := &Message{Zone: zone, Changes: []dnsmsg.RR{{Name: name, Type: rr.Type, Class: dnsmsg.ClassNONE, Data: rr.Data}}}
 	if key != nil {
-		rcode, lat, err := Send(srv, &Message{Zone: zone}, nil)
+		rcode, lat, err := Send(srv, harmless, nil)
 		switch {
 		case err != nil:
 			add(chkUnsigned, report.StatusSkip, client.DescribeErr(err), lat)
@@ -296,13 +303,24 @@ func Test(srv answer.Server, zone string, key *tsig.Key, write bool) *report.Rep
 			add(chkUnsigned, report.StatusPass, rcode, lat)
 		}
 	}
-	if !result(chkAccepted, &Message{Zone: zone}, key, "NOERROR") || !write {
+	if !write {
+		rcode, lat, err := Send(srv, harmless, key)
+		if err != nil || rcode != "REFUSED" && rcode != "NOTAUTH" {
+			result(chkAccepted, harmless, key, "NOERROR")
+			return r
+		}
+		// With BIND's update-policy, a key may change only some names.
+		if empty, _, eerr := Send(srv, &Message{Zone: zone}, key); eerr == nil && empty == "NOERROR" {
+			add(chkAccepted, report.StatusWarn, "only an update without changes: removing a TXT record at the random name "+name+
+				" was answered with "+rcode+", so there may be a policy by name or type", lat)
+		} else {
+			add(chkAccepted, report.StatusFail, "the server answered "+rcode, lat)
+		}
 		return r
 	}
-	var random [6]byte
-	_, _ = rand.Read(random[:])
-	name := "_dns-update-test-" + hex.EncodeToString(random[:]) + "." + zone
-	rr := dnsmsg.RR{Name: name, Type: dnsmsg.TypeTXT, Class: dnsmsg.ClassIN, TTL: 1, Data: append([]byte{4}, "test"...)}
+	if !result(chkAccepted, &Message{Zone: zone}, key, "NOERROR") {
+		return r
+	}
 	lookup := func() (found bool, err error) {
 		res, err := query.Do(srv, query.Query{Name: name, Type: dnsmsg.TypeTXT, Key: key}, query.Options{})
 		if err != nil {

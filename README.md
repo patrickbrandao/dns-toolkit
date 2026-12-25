@@ -42,7 +42,8 @@ Binários para Linux e macOS (amd64 e arm64) estão na
 [última release](https://github.com/patrickbrandao/dns-toolkit/releases/latest). As imagens
 Docker estão no [Docker Hub](https://hub.docker.com/u/tmsoftbrasil); veja [Docker](#docker).
 
-Para compilar no Debian ou no Ubuntu:
+Para compilar no Debian 13, no Ubuntu 24.04 ou mais novos (é preciso Go 1.22; no Debian 12, instale o
+`golang-go` de `bookworm-backports`):
 
 ```bash
 sudo apt update
@@ -60,7 +61,7 @@ make demo           # sobe o mock e roda um relatório completo
 make homologation   # testa binários e imagens contra BIND, dig e internet (docs/HOMOLOGACAO.md)
 ```
 
-Em uma máquina Debian limpa, `sudo bash scripts/dev-setup.sh` instala o
+Em uma máquina Debian 13 limpa, `sudo bash scripts/dev-setup.sh` instala o
 toolchain via apt, formata, roda vet/build/testes e executa a demonstração
 offline.
 

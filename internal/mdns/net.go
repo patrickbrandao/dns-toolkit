@@ -191,6 +191,11 @@ func (x socket) ask(queries [][]byte, wait time.Duration) ([]Packet, error) {
 			_ = x.send(queries)
 			continue
 		}
+		// Answers come from the port that was asked, and others must be ignored
+		// (RFC 6762 section 6).
+		if int(from.Port()) != x.to.Port {
+			continue
+		}
 		out = append(out, Packet{from.Addr().Unmap(), append([]byte(nil), buf[:n]...)})
 	}
 	return out, nil

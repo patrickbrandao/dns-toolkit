@@ -7,6 +7,12 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y golang-go make ca-certificates bind9-dnsutils openssl git jq
 
+# Debian 12 and Ubuntu 22.04 have an older Go, which fails with a confusing error.
+if ! go version | grep -qE 'go(1\.(2[2-9]|[3-9][0-9])|[2-9])'; then
+  echo "Go 1.22 or newer is needed, and this system has: $(go version). On Debian 12, install golang-go from bookworm-backports." >&2
+  exit 1
+fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 

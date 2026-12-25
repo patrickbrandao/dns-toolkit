@@ -4,11 +4,15 @@ on:
   push:
   pull_request:
 
+# Nothing here writes to the repository.
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
       matrix:
-        go: ["1.22.x", "1.23.x"]
+        go: ["1.22.x", "1.23.x", "1.27.x"] # the oldest supported and the one of the images
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

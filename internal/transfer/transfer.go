@@ -3,9 +3,11 @@ package transfer
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"dnstoolkit/internal/answer"
@@ -59,7 +61,11 @@ func Run(srv answer.Server, zone string, typ uint16, serial uint32, key *tsig.Ke
 	var conn *client.TCPConn
 	switch srv.Transport {
 	case "dot":
-		conn, err = srv.Client.DialTLS()
+		c := srv.Client
+		c.MinTLS = tls.VersionTLS13 // RFC 9103 section 7.2
+		if conn, err = c.DialTLS(); err != nil && strings.Contains(err.Error(), "protocol version") {
+			err = fmt.Errorf("the server does not offer TLS 1.3, which zone transfers need (RFC 9103 section 7.2): %w", err)
+		}
 	case "doh":
 		return nil, errors.New("zone transfers do not work over DoH")
 	default:

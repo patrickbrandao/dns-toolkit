@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,6 +34,9 @@ type Authority struct {
 	RA bool
 	// Transfer and Update accept AXFR and dynamic updates.
 	Transfer, Update bool
+	// Updatable are the only names that updates may change, checked before the
+	// prerequisites, as BIND does with update-policy. Empty for all.
+	Updatable []string
 
 	mu    sync.Mutex
 	zones map[string]map[string][]dnsmsg.RR // zone -> owner -> records
@@ -190,8 +194,9 @@ func (a *Authority) Handle(req *dnsmsg.Message) *dnsmsg.Message {
 		// The wildcard below the closest encloser (RFC 4592).
 		encloser := name
 		for !exists(owners, encloser) {
-			_, encloser, _ = strings.Cut(encloser, ".")
-			if encloser == "" {
+			if labels := dnsmsg.Labels(encloser); len(labels) > 1 {
+				encloser = strings.Join(labels[1:], ".")
+			} else {
 				encloser = "."
 			}
 		}
@@ -266,6 +271,12 @@ func (a *Authority) update(req, resp *dnsmsg.Message, apex string, owners map[st
 	if dnsmsg.LowerName(req.Questions[0].Name) != apex {
 		resp.SetRcode(dnsmsg.RcodeNotAuth)
 		return
+	}
+	for _, rr := range req.Authorities {
+		if len(a.Updatable) > 0 && !slices.Contains(a.Updatable, dnsmsg.LowerName(rr.Name)) {
+			resp.SetRcode(dnsmsg.RcodeRefused)
+			return
+		}
 	}
 	for _, rr := range req.Answers {
 		name := dnsmsg.LowerName(rr.Name)
@@ -346,7 +357,7 @@ func (a *Authority) find(name string, qtype uint16) (string, map[string][]dnsmsg
 
 // findCut returns the delegation point between apex and name, or "".
 func findCut(owners map[string][]dnsmsg.RR, apex, name string, qtype uint16) string {
-	labels := strings.Split(name, ".")
+	labels := dnsmsg.Labels(name)
 	for i := len(labels) - 1; i >= 0; i-- {
 		at := strings.Join(labels[i:], ".")
 		if at == apex || !dnsmsg.SubdomainOf(at, apex) || at == name && qtype == dnsmsg.TypeDS {

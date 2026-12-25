@@ -10,7 +10,10 @@ dns-update -add "www.example.com 300 A 192.0.2.80" -require "!www.example.com A"
 dns-update -file mudancas.txt 192.0.2.53 example.com           # prereq, update e send do nsupdate
 ```
 
-- **Sem opções**, envia uma atualização que não altera nada e informa se seria aceita.
+- **Sem opções**, envia uma atualização que não altera nada, a remoção de um TXT que não existe, e
+  informa se seria aceita. Se só uma atualização vazia for aceita, o resultado é aviso: a chave deve
+  ter uma política por nome ou tipo, como a `update-policy` do BIND. Para testar um nome específico,
+  use `-delete` com um registro que não existe.
 - **`-test`** grava um TXT com nome aleatório, confere se ele é servido, confere se um
   pré-requisito não atendido impede a mudança, apaga o registro e confere que sumiu. Com
   chave, confere também se a mesma atualização **sem** a chave é recusada.

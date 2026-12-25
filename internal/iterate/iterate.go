@@ -243,7 +243,7 @@ func (w *Walker) walk(name string) (cut *Cut, nx bool, err error) {
 	if name == "." {
 		return cur, false, nil
 	}
-	labels := strings.Split(name, ".")
+	labels := dnsmsg.Labels(name) // a dot may be part of a label
 	for i := len(labels) - 1; i >= 0; i-- {
 		at := strings.Join(labels[i:], ".")
 		next, known := w.cuts[at]

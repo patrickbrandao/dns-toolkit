@@ -223,7 +223,16 @@ func updateTest(c *C) {
 	}
 	c.exit(c.run("dns-update", c.t.b.udp(), "keyed.test"), 1)
 	c.exit(c.runWith(o, "dns-update", "-tsig", keyName+":"+base64.StdEncoding.EncodeToString([]byte("another secret")), c.t.b.udp(), "keyed.test"), 1)
-	c.note("sem a chave e com a chave errada, recusado")
+	// The key may change only one name of this zone.
+	res = c.runWith(o, "dns-update", "-json", "-tsig-file", key, c.t.b.udp(), "policy.test")
+	r = report{}
+	c.exit(res, 0)
+	if c.decode(res, &r) {
+		c.want(r, "WARN", "", "update.accepted")
+	}
+	c.exit(c.runWith(o, "dns-update", "-tsig-file", key, "-delete", "only.policy.test TXT none", c.t.b.udp(), "policy.test"), 0)
+	c.exit(c.runWith(o, "dns-update", "-tsig-file", key, "-delete", "other.policy.test TXT none", c.t.b.udp(), "policy.test"), 1)
+	c.note("sem a chave e com a chave errada, recusado; update-policy por nome percebida")
 }
 
 func updateNsupdate(c *C) {

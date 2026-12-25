@@ -261,7 +261,10 @@ func clean(b []byte) string {
 }
 
 // Conflicts finds names that two devices claim with different data. Devices
-// must settle this between them (RFC 6762 section 9), so it is a fault.
+// must settle this between them (RFC 6762 section 9), so it is a fault. For
+// addresses it may be a single device connected twice to the network, by cable
+// and wireless, that gives in each interface only the address of that one (RFC
+// 6762 section 14): nothing in the answers tells the two cases apart.
 func (s *Session) Conflicts() []string {
 	// A device with several addresses answers from each of them, so those that
 	// appear together in a record set are the same device.
@@ -324,7 +327,11 @@ func (s *Session) Conflicts() []string {
 		}
 		if len(different) > 1 {
 			sort.Strings(said)
-			out = append(out, fmt.Sprintf("%s %s: %s", k.name, dnsmsg.TypeName(k.typ), strings.Join(said, "; ")))
+			text := fmt.Sprintf("%s %s: %s", k.name, dnsmsg.TypeName(k.typ), strings.Join(said, "; "))
+			if k.typ != dnsmsg.TypeSRV {
+				text += " (or it is one device with several interfaces in this network)"
+			}
+			out = append(out, text)
 		}
 	}
 	sort.Strings(out)

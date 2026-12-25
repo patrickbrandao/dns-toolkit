@@ -102,7 +102,7 @@ A imagem lê `/etc/dns-monitor.json` por padrão e roda com o usuário 65532, qu
 precisa poder ler esse arquivo:
 
 ```bash
-docker run -d --name dns-monitor --restart unless-stopped \
+docker run -d --name dns-monitor --restart unless-stopped --stop-timeout 15 \
   -v "$PWD/monitor.json:/etc/dns-monitor.json:ro" \
   -v dns-monitor:/home/dns -w /home/dns tmsoftbrasil/dns-monitor
 
@@ -112,5 +112,8 @@ docker run --rm tmsoftbrasil/dns-monitor -once 1.1.1.1 example.com
 O volume em `/home/dns` guarda o arquivo de `jsonl`: é o único diretório da imagem em que esse
 usuário pode gravar, e com `-w` os caminhos relativos, como o do exemplo, ficam nele. Se em vez
 do volume usar um diretório seu, ele precisa aceitar gravação do usuário 65532.
+
+Ao encerrar, o programa espera até 8 segundos pelos avisos ainda não entregues e informa em stderr
+os que ficaram para trás. `--stop-timeout` impede que o Docker o mate antes disso.
 
 Dentro de um contêiner não há soquete de syslog local; use um endereço remoto.

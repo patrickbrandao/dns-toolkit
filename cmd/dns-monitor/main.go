@@ -26,8 +26,9 @@ import (
 
 const prog = "dns-monitor"
 
-// closeGrace is how long pending notifications may take at exit.
-const closeGrace = 15 * time.Second
+// closeGrace is how long pending notifications may take at exit. Docker kills a
+// container 10 seconds after asking it to stop, unless told otherwise.
+const closeGrace = 8 * time.Second
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

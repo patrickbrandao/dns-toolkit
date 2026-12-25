@@ -49,4 +49,5 @@ Códigos de saída: `0` = todas as perguntas tiveram resposta, mesmo NXDOMAIN; `
 ficou sem resposta, a transferência falhou, a TSIG não confere ou o RCODE não é o esperado;
 `2` = erro de uso.
 
-Uma transferência de zona para com erro depois de 1 GiB ou de 1 hora.
+Uma transferência de zona para com erro depois de 1 GiB ou de 1 hora. Por TLS (`dot://`), só é feita
+com TLS 1.3 (RFC 9103 §7.2).
