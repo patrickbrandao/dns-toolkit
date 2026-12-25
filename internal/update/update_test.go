@@ -42,7 +42,7 @@ func TestZoneWithWildcard(t *testing.T) {
 		"keeps the record":  {"delete", "accepted=PASS add=PASS visible=PASS prerequisite=PASS delete=PASS gone=FAIL"},
 		"only the wildcard": {"add", "accepted=PASS add=PASS visible=FAIL prerequisite=FAIL delete=PASS gone=PASS"},
 	} {
-		a, err := mockdns.NewAuthority(mockdns.Zone{Name: "u.test", Records: "@ SOA ns.u.test h.u.test 1 2 1 9 1\n@ NS ns.u.test\n* TXT other"})
+		a, err := mockdns.NewAuthority(mockdns.Zone{Name: "u.test", Records: "@ SOA ns.u.test h.u.test 1 2 1 9 1\n@ NS ns.u.test\n*.u.test TXT other"})
 		if err != nil {
 			t.Fatal(err)
 		}
