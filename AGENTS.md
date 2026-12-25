@@ -68,7 +68,9 @@ Run against the built-in mock (offline):
   `internal/replay/` — queries of a capture sent again (`dns-compare -replay`): only opcode QUERY,
   never to an address of the capture, and with its own limits, which must be kept.
 - `internal/propagation/` — the current answer of a name and the state of each
-  resolver, for `dns-propagation`. `internal/pool/` — bounded concurrency.
+  resolver, for `dns-propagation`. `internal/atlas/` — probes of RIPE Atlas (`-atlas`): never
+  without `-yes`, one measurement a run, at most 50 probes, and the key is never an argument nor
+  shown. Its tests use a local HTTP server. `internal/pool/` — bounded concurrency.
 - `internal/profile/` — the `-profile` rules: which checks run and what each problem is worth.
   They are inspired by other suites and never claim to be them; the table in
   `docs/PERFIS.md` is compared with the rules by a test.

@@ -405,6 +405,7 @@ internal/delegation/ verificações de delegação
 internal/answer/     respostas em forma comparável
 internal/compare/    diferenças e arquivos de referência
 internal/propagation/  resposta atual e estado de cada resolvedor
+internal/atlas/       sondas do RIPE Atlas
 internal/pool/       concorrência limitada
 internal/profile/    perfis: escolha de verificações e severidade
 internal/exposure/   recursão aberta, fator de amplificação e mDNS exposto

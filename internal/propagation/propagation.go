@@ -219,6 +219,29 @@ func Check(q answer.Question, exp Expected, resolvers []Resolver) Round {
 		st.Resolver, st.Name = resolvers[i].Server.String(), resolvers[i].Name
 		r.Statuses[i] = st
 	})
+	r.count()
+	return r
+}
+
+// Reply is an answer that something else already got from a resolver.
+type Reply struct {
+	Resolver, Name string
+	Answer         answer.Answer
+}
+
+// Judge is Check for answers that were already obtained.
+func Judge(q answer.Question, exp Expected, replies []Reply) Round {
+	r := Round{Time: time.Now().UTC(), Expected: exp, Statuses: make([]Status, len(replies))}
+	for i, reply := range replies {
+		st := judge(q, exp, reply.Answer)
+		st.Resolver, st.Name = reply.Resolver, reply.Name
+		r.Statuses[i] = st
+	}
+	r.count()
+	return r
+}
+
+func (r *Round) count() {
 	for _, st := range r.Statuses {
 		switch st.State {
 		case Current:
@@ -231,8 +254,7 @@ func Check(q answer.Question, exp Expected, resolvers []Resolver) Round {
 			r.Counts.Unavailable++
 		}
 	}
-	r.Complete = r.Counts.Current > 0 && r.Counts.Outdated == 0 && r.Counts.Failing == 0 && len(exp.Sets) < 2
-	return r
+	r.Complete = r.Counts.Current > 0 && r.Counts.Outdated == 0 && r.Counts.Failing == 0 && len(r.Expected.Sets) < 2
 }
 
 func judge(q answer.Question, exp Expected, a answer.Answer) Status {

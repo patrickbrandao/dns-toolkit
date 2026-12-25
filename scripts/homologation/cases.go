@@ -75,6 +75,7 @@ func cases() []testCase {
 		testCase{tool: "dns-propagation", name: "-wait até a mudança chegar", run: propagationWait},
 		testCase{tool: "dns-propagation", name: "resposta atual a partir da raiz", only: "docker", why: noContainer, run: propagationRoot},
 		testCase{tool: "dns-propagation", name: "resolvedores públicos", internet: true, slow: true, run: propagationPublic},
+		testCase{tool: "dns-propagation", name: "medição pública do RIPE Atlas e recusa sem -yes", internet: true, run: propagationAtlas},
 		testCase{tool: "dns-bench", name: "consultas contadas no servidor", alone: true, run: benchCount},
 		testCase{tool: "dns-bench", name: "perda conhecida de 10%", alone: true, run: benchLoss},
 		testCase{tool: "dns-bench", name: "BIND nos quatro transportes", alone: true, run: benchBIND},
@@ -908,6 +909,28 @@ func propagationPublic(c *C) {
 		c.note("%d de 17 com a resposta atual, %d sem resposta", r.Counts.Current, r.Counts.Unavailable)
 	}
 	c.exit(c.run("dns-propagation", "-expect", "192.0.2.1", "iana.org"), 1)
+}
+
+// propagationAtlas reads a public measurement of the real service. It never creates one,
+// which would spend credits.
+func propagationAtlas(c *C) {
+	o := c.run("dns-propagation", "-atlas", "5", "-expect", "192.0.43.8", "iana.org")
+	c.exit(o, 2)
+	c.check(strings.Contains(o.String(), "about 100 credits") && strings.Contains(o.String(), "nothing was sent"), "without -yes: %s", o)
+	o = c.run("dns-propagation", "-json", "-atlas-id", "247889935", "-expect", "192.0.43.8", "iana.org")
+	var r struct {
+		round
+		Atlas struct {
+			Replied int `json:"probes_replied"`
+			Public  bool
+			Created bool
+		}
+	}
+	c.exit(o, 0)
+	if c.decode(o, &r) {
+		c.check(r.Complete && r.Atlas.Replied >= 5 && r.Atlas.Public && !r.Atlas.Created, "%+v", r)
+		c.note("%d sondas de uma medição já pública; criar uma, que gasta créditos, não foi exercitado", r.Atlas.Replied)
+	}
 }
 
 type benchResult struct {

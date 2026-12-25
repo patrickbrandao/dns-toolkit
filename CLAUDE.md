@@ -21,7 +21,7 @@ first. Summary:
   Results: `internal/report`. UI: `internal/ui`. Mock: `internal/mockdns`.
   Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`.
   Delegation: `internal/iterate`, `internal/delegation`. Profiles: `internal/profile`. Comparable answers: `internal/answer`,
-  `internal/compare`, `internal/propagation`.
+  `internal/compare`, `internal/propagation`, `internal/atlas` (spends credits: keep its limits).
   DNSSEC: `internal/dnssec`, `internal/validate`, `internal/keys`. Zones: `internal/zonefile`,
   `internal/zonecheck`. Captures: `internal/capture`; sent again: `internal/replay` (keep its limits). Tools of others: `internal/external`. Common flags: `internal/cli`.
   Load: `internal/bench` (keep its limits). Amplification: `internal/exposure` (keep its limits).

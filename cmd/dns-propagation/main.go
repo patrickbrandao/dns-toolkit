@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/atlas"
 	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
@@ -57,6 +58,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		insecure  = fs.Bool("insecure", false, "skip TLS certificate verification")
 		roots     = fs.String("root", "", "comma-separated root server addresses (default: the Internet root)")
 		port      = fs.Int("port", 53, "port of the zone's own servers, for labs")
+		probes    = fs.Int("atlas", 0, fmt.Sprintf("ask this many probes of RIPE Atlas, at most %d, instead of the resolvers: it sends the name to them, spends credits and needs -yes and an API key", atlas.MaxProbes))
+		from      = fs.String("atlas-from", "", "comma-separated country codes or regions of RIPE Atlas for the probes, such as BR,US or europe (default: every continent)")
+		atlasID   = fs.Int("atlas-id", 0, "read this measurement of RIPE Atlas instead of creating one; if it is public, no key is needed")
+		private   = fs.Bool("atlas-private", false, "do not make the measurement public; the key must also allow reading private results")
+		keyFile   = fs.String("atlas-key-file", "", "file with the API key of RIPE Atlas (default: the variable "+atlas.KeyVariable+")")
+		atlasWait = fs.Duration("atlas-wait", 3*time.Minute, fmt.Sprintf("how long to wait for the results of the probes, at most %s", atlas.MaxWait))
+		yes       = fs.Bool("yes", false, "with -atlas, confirm the cost and that the name goes to third parties")
 		showVer   = fs.Bool("version", false, "print version and exit")
 	)
 	fs.Usage = func() {
@@ -72,6 +80,7 @@ Examples:
   %[1]s www.example.com
   %[1]s -expect 192.0.2.10 www.example.com A
   %[1]s -wait 30m example.com MX
+  %[1]s -atlas 20 -atlas-from BR,US,europe -yes www.example.com
   %[1]s -resolvers 192.0.2.1,192.0.2.2 example.com NS
 
 Flags:
@@ -140,6 +149,24 @@ Flags:
 		}
 	}
 
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	useAtlas := set["atlas"] || set["atlas-id"]
+	for _, name := range []string{"atlas-from", "atlas-private", "yes"} {
+		if set[name] && !set["atlas"] {
+			return fail("-%s only works with -atlas", name)
+		}
+	}
+	for _, name := range []string{"atlas-key-file", "atlas-wait"} {
+		if set[name] && !useAtlas {
+			return fail("-%s only works with -atlas or -atlas-id", name)
+		}
+	}
+	for _, name := range []string{"resolvers", "resolvers-file", "wait", "interval", "insecure"} {
+		if set[name] && useAtlas {
+			return fail("-%s does not go with RIPE Atlas: the probes ask their own resolvers, once", name)
+		}
+	}
 	lines := propagation.PublicResolvers
 	if *resolvers != "" {
 		lines = strings.Split(*resolvers, ",")
@@ -162,17 +189,45 @@ Flags:
 		return fail("%v", err)
 	}
 
-	check := func() (propagation.Round, error) {
+	expected := func() (propagation.Expected, error) {
 		exp := propagation.Expected{Values: expect}
 		if len(expect) == 0 {
 			// A new walk each time: the delegation itself may be changing.
 			w := &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, *timeout), IPv6: iterate.UseIPv6(*roots)}
 			var err error
 			if exp, err = propagation.Authoritative(w, q); err != nil {
-				return propagation.Round{}, fmt.Errorf("cannot tell the current answer: %w (use -expect to give it)", err)
+				return exp, fmt.Errorf("cannot tell the current answer: %w (use -expect to give it)", err)
 			}
 		}
+		return exp, nil
+	}
+	check := func() (propagation.Round, error) {
+		exp, err := expected()
+		if err != nil {
+			return propagation.Round{}, err
+		}
 		return propagation.Check(q, exp, targets), nil
+	}
+
+	if useAtlas {
+		a := atlasRun{q: q, id: *atlasID, public: !*private, wait: *atlasWait, yes: *yes, base: atlasBase}
+		if set["atlas"] {
+			if set["atlas-id"] {
+				return fail("-atlas creates a measurement and -atlas-id reads one: use only one of them")
+			}
+			if a.from, err = atlas.ParseSources(*from, *probes); err != nil {
+				return fail("%v", err)
+			}
+		} else if *atlasID < 1 {
+			return fail("invalid measurement %d", *atlasID)
+		}
+		if *atlasWait <= 0 || *atlasWait > atlas.MaxWait {
+			return fail("-atlas-wait must be positive and at most %s", atlas.MaxWait)
+		}
+		if a.key, err = atlas.LoadKey(*keyFile); err != nil {
+			return fail("%v", err)
+		}
+		return a.run(ctx, o, expected, stderr)
 	}
 
 	deadline := time.Now().Add(*wait)
@@ -185,7 +240,7 @@ Flags:
 				return 1
 			}
 			if o.JSON() {
-				if err := printJSON(o, q, round); err != nil {
+				if err := printJSON(o, q, round, nil); err != nil {
 					fmt.Fprintln(stderr, "error: writing JSON:", err)
 					return 1
 				}
@@ -223,12 +278,13 @@ func summary(r propagation.Round) string {
 	return s
 }
 
-func printJSON(o *cli.Output, q answer.Question, r propagation.Round) error {
+func printJSON(o *cli.Output, q answer.Question, r propagation.Round, a *atlasInfo) error {
 	return o.WriteJSON(struct {
 		Tool string `json:"tool_version"`
 		answer.Question
 		propagation.Round
-	}{version.Version, q, r}, "resolvers")
+		Atlas *atlasInfo `json:"atlas,omitempty"`
+	}{version.Version, q, r, a}, "resolvers")
 }
 
 func printText(p *ui.Printer, w io.Writer, q answer.Question, r propagation.Round) {
