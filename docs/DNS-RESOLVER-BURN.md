@@ -129,7 +129,7 @@ Requer `-qps > 0`. Ajuda a avaliar como defesas dinâmicas (RRL, `ratelimit` do 
 | `-interval` | `0` | Telemetria periódica (`stderr` em texto, `line=interval` em `-jsonl`) |
 | `-canary`, `-canary-name` | `0`, 1º nome | Sonda canário independente para medir saúde real sob carga extrema |
 | `-max-loss` | `100` | Sai com 1 se a perda (%), sem arredondar, passar deste valor |
-| `-stop-on-loss`, `-stop-on-servfail`, `-stop-on-latency` | `0` | Disjuntores de parada automática, avaliados a cada 250 ms ou menos. Com `-no-recv`, só `-stop-on-latency`, e ele exige `-canary` |
+| `-stop-on-loss`, `-stop-on-servfail`, `-stop-on-latency` | `0` | Disjuntores de parada automática, avaliados a cada 250 ms ou menos. A perda e o SERVFAIL são medidos no teste inteiro e nos últimos 10 s: basta um passar do limite. Com `-no-recv`, só `-stop-on-latency`, e ele exige `-canary` |
 | `-timeout`, `-insecure`, `-tls-server-name`, `-ca`, `-pin`, `-source`, `-4`, `-6` | — | Opções de conexão comuns |
 | `-tsig`, `-tsig-file` | — | Assinatura TSIG |
 | `-yes` | `false` | Confirma estresse fora de redes privadas |

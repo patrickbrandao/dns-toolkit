@@ -586,6 +586,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 			ticker := time.NewTicker(monitorPeriod)
 			defer ticker.Stop()
 			win := &window{since: start}
+			past := recent{{at: start}}
 			for tick := 1; ; tick++ {
 				select {
 				case <-runCtx.Done():
@@ -599,17 +600,29 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 						*win = window{since: now, sent: snap.Sent, answered: snap.Answered, tx: win.lastTX, rx: win.lastRX}
 					}
 					// Evaluate circuit-breakers after at least a small sample.
-					if cfg.StopOnLoss > 0 && !cfg.NoRecv && snap.Sent >= 20 && (snap.Answered+snap.Timeouts+snap.NetErrors+snap.Invalid) >= 20 {
+					// Both the whole run and its last seconds count: after hours
+					// without a fault, the former hardly changes.
+					done := snap.Answered + snap.Timeouts + snap.NetErrors + snap.Invalid
+					bad := snap.Rcodes["SERVFAIL"] + snap.Rcodes["REFUSED"]
+					last := past.add(totals{at: now, done: done, answered: snap.Answered, bad: bad})
+					if cfg.StopOnLoss > 0 && !cfg.NoRecv && snap.Sent >= 20 && done >= 20 {
 						if snap.loss > cfg.StopOnLoss {
 							triggerStop(fmt.Sprintf("loss %.2f%% exceeded -stop-on-loss %.2f%%", snap.LossPercent, cfg.StopOnLoss))
 							return
 						}
+						if pct := percent(last.done-last.answered, last.done); pct > cfg.StopOnLoss {
+							triggerStop(fmt.Sprintf("recent loss %.2f%% exceeded -stop-on-loss %.2f%%", pct, cfg.StopOnLoss))
+							return
+						}
 					}
 					if cfg.StopOnServfail > 0 && !cfg.NoRecv && snap.Answered >= 20 {
-						bad := snap.Rcodes["SERVFAIL"] + snap.Rcodes["REFUSED"]
 						pct := float64(bad) * 100 / float64(snap.Answered)
 						if pct > cfg.StopOnServfail {
 							triggerStop(fmt.Sprintf("SERVFAIL+REFUSED %.2f%% exceeded -stop-on-servfail %.2f%%", pct, cfg.StopOnServfail))
+							return
+						}
+						if pct := percent(last.bad, last.answered); pct > cfg.StopOnServfail {
+							triggerStop(fmt.Sprintf("recent SERVFAIL+REFUSED %.2f%% exceeded -stop-on-servfail %.2f%%", pct, cfg.StopOnServfail))
 							return
 						}
 					}
@@ -1299,6 +1312,41 @@ func (cr *canaryRunner) stop() *CanarySummary {
 
 // breakerPeriod is how often the breakers are looked at.
 const breakerPeriod = 250 * time.Millisecond
+
+// breakerSample is how many queries are enough to judge.
+const breakerSample = 20
+
+// breakerWindow is how far back the breakers look, besides the whole run. It
+// grows until it has breakerSample queries. Only tests change it.
+var breakerWindow = 10 * time.Second
+
+// totals are the counters that the breakers compare.
+type totals struct {
+	at                  time.Time
+	done, answered, bad uint64
+}
+
+// recent has the totals of the last breakerWindow.
+type recent []totals
+
+// add appends t and returns what was counted since the oldest totals kept.
+func (r *recent) add(t totals) totals {
+	list := append(*r, t)
+	for len(list) > 1 && t.at.Sub(list[1].at) >= breakerWindow && t.done-list[1].done >= breakerSample {
+		list = list[1:]
+	}
+	*r = list
+	first := list[0]
+	return totals{at: first.at, done: t.done - first.done, answered: t.answered - first.answered, bad: t.bad - first.bad}
+}
+
+// percent is 0 when whole is too small to judge.
+func percent(part, whole uint64) float64 {
+	if whole < breakerSample {
+		return 0
+	}
+	return float64(part) * 100 / float64(whole)
+}
 
 // window is what was counted up to the last report, and what came since then.
 type window struct {

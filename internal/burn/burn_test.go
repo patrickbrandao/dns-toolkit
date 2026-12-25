@@ -872,3 +872,82 @@ func TestLossIsNotRounded(t *testing.T) {
 		t.Errorf("%v", r.Loss())
 	}
 }
+
+// After a long time without a fault, the whole run hardly shows one, but its last
+// seconds do.
+func TestRecentTotals(t *testing.T) {
+	start := time.Unix(0, 0)
+	past := recent{{at: start}}
+	at, now := start, totals{}
+	step := func(done, answered, bad uint64) totals {
+		at = at.Add(breakerPeriod)
+		now = totals{at: at, done: now.done + done, answered: now.answered + answered, bad: now.bad + bad}
+		return past.add(now)
+	}
+	for at.Sub(start) < time.Hour {
+		if last := step(25, 25, 0); percent(last.done-last.answered, last.done) != 0 || percent(last.bad, last.answered) != 0 {
+			t.Fatalf("a fault in a healthy run: %+v", last)
+		}
+	}
+	if len(past) > int(breakerWindow/breakerPeriod)+2 {
+		t.Errorf("%d totals kept", len(past))
+	}
+	down, loss := at, 0.0
+	for loss <= 50 && at.Sub(down) < time.Minute {
+		last := step(25, 0, 0)
+		loss = percent(last.done-last.answered, last.done)
+	}
+	if d := at.Sub(down); d > breakerWindow {
+		t.Errorf("loss of 50%% seen only after %s", d)
+	}
+	refusing, bad := at, 0.0
+	for bad <= 50 && at.Sub(refusing) < time.Minute {
+		last := step(25, 25, 25)
+		bad = percent(last.bad, last.answered)
+	}
+	if d := at.Sub(refusing); d > breakerWindow {
+		t.Errorf("SERVFAIL seen only after %s", d)
+	}
+
+	// With few queries, the window grows until there are enough to judge.
+	past, at, now = recent{{at: start}}, start, totals{}
+	var last totals
+	for i := 0; i < 240; i++ { // one minute
+		var done uint64
+		if i%8 == 7 { // one query every 2 s
+			done = 1
+		}
+		last = step(done, 0, 0)
+	}
+	if last.done < breakerSample || last.done > breakerSample+1 {
+		t.Errorf("%d queries in the window, want %d", last.done, breakerSample)
+	}
+	if percent(breakerSample-1, breakerSample-1) != 0 {
+		t.Error("too few queries were judged")
+	}
+}
+
+// A server that fails after a healthy time stops the run, although most of the
+// answers of the whole run are good.
+func TestBreakersSeeTheLastSeconds(t *testing.T) {
+	defer func(d time.Duration) { breakerWindow = d }(breakerWindow)
+	breakerWindow = 500 * time.Millisecond
+	var asked atomic.Int64
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+		m := &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR, Questions: req.Questions}
+		if asked.Add(1) > 1600 {
+			m.SetRcode(dnsmsg.RcodeServFail)
+		}
+		return m
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	target, _ := answer.ParseServer(srv.UDPAddr, time.Second, false)
+	res, err := Run(context.Background(), Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 800,
+		Duration: 10 * time.Second, Workers: 1, StopOnServfail: 30})
+	if err != nil || !strings.HasPrefix(res.StopReason, "recent SERVFAIL") {
+		t.Errorf("stopped by %q after %.1f s, %v", res.StopReason, res.Seconds, err)
+	}
+}
