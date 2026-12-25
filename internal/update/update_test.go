@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/report/reporttest"
@@ -31,6 +32,42 @@ func start(t *testing.T, accept bool, key *tsig.Key) answer.Server {
 		t.Fatal(err)
 	}
 	return srv
+}
+
+// A wildcard answers for the random name of the test too, before and after it is
+// removed, and that is not the record that was added.
+func TestZoneWithWildcard(t *testing.T) {
+	for name, tc := range map[string]struct{ ignore, want string }{
+		"works":             {"", "accepted=PASS add=PASS visible=PASS prerequisite=PASS delete=PASS gone=PASS"},
+		"keeps the record":  {"delete", "accepted=PASS add=PASS visible=PASS prerequisite=PASS delete=PASS gone=FAIL"},
+		"only the wildcard": {"add", "accepted=PASS add=PASS visible=FAIL prerequisite=FAIL delete=PASS gone=PASS"},
+	} {
+		a, err := mockdns.NewAuthority(mockdns.Zone{Name: "u.test", Records: "@ SOA ns.u.test h.u.test 1 2 1 9 1\n@ NS ns.u.test\n* TXT other"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Update = true
+		s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+			if req.Opcode() == dnsmsg.OpcodeUpdate && len(req.Authorities) > 0 {
+				adds := req.Authorities[0].Class == dnsmsg.ClassIN
+				if tc.ignore == "add" && adds || tc.ignore == "delete" && !adds && len(req.Answers) == 0 {
+					return &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | dnsmsg.OpcodeUpdate<<11, Questions: req.Questions}
+				}
+			}
+			return a.Handle(req)
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv, err := answer.ParseServer(s.UDPAddr, 2*time.Second, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := statuses(t, Test(srv, "u.test", nil, true)); got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+		s.Stop()
+	}
 }
 
 func statuses(t *testing.T, r *report.Report) string {

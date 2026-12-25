@@ -3,6 +3,7 @@
 package update
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -328,8 +329,10 @@ func Test(srv answer.Server, zone string, key *tsig.Key, write bool) *report.Rep
 
 	var random [6]byte
 	_, _ = rand.Read(random[:])
-	name := "_dns-update-test-" + hex.EncodeToString(random[:]) + "." + zone
-	rr := dnsmsg.RR{Name: name, Type: dnsmsg.TypeTXT, Class: dnsmsg.ClassIN, TTL: 1, Data: append([]byte{4}, "test"...)}
+	// The data is random too, to tell the record from what a wildcard answers.
+	id := hex.EncodeToString(random[:])
+	name := "_dns-update-test-" + id + "." + zone
+	rr := dnsmsg.RR{Name: name, Type: dnsmsg.TypeTXT, Class: dnsmsg.ClassIN, TTL: 1, Data: append([]byte{byte(len(id))}, id...)}
 	// Removing a record that does not exist changes nothing either, but it has
 	// what a server needs to check who may change which names.
 	harmless := &Message{Zone: zone, Changes: []dnsmsg.RR{{Name: name, Type: rr.Type, Class: dnsmsg.ClassNONE, Data: rr.Data}}}
@@ -370,7 +373,13 @@ func Test(srv answer.Server, zone string, key *tsig.Key, write bool) *report.Rep
 		if rc := res.Msg.Rcode(); rc != dnsmsg.RcodeNoError && rc != dnsmsg.RcodeNXDomain {
 			return false, errors.New("the server answered " + res.Msg.ExtendedRcodeName() + " to the query")
 		}
-		return len(res.Msg.Answers) > 0, nil
+		// A wildcard of the zone answers for this name too, with other data.
+		for _, a := range res.Msg.Answers {
+			if a.Type == rr.Type && bytes.Equal(a.Data, rr.Data) {
+				return true, nil
+			}
+		}
+		return false, nil
 	}
 	served := func(c check, want bool) {
 		found, err := lookup()
