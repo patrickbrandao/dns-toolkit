@@ -43,7 +43,7 @@ func cases() []testCase {
 	}
 	for _, z := range []string{"example.com", "iana.org", "nic.br", "com.br"} {
 		z := z
-		list = append(list, testCase{tool: "dns-delegation", name: z + " conferida com o dig", internet: true, slow: true, run: func(c *C) { delegationReal(c, z) }})
+		list = append(list, testCase{tool: "dns-delegation", name: z + " conferida com o dig", internet: true, slow: true, limit: 4 * time.Minute, run: func(c *C) { delegationReal(c, z) }})
 	}
 	list = append(list, toolCases()...)
 	return append(list,
@@ -66,7 +66,7 @@ func cases() []testCase {
 		testCase{tool: "dns-monitor", name: "syslog local", only: "mac", why: "não há soquete de syslog no contêiner", run: monitorLocalSyslog},
 		testCase{tool: "dns-delegation", name: "zona correta e zona divergente no BIND, por IPv4 e IPv6", only: "docker", why: noContainer, run: delegationBIND},
 		testCase{tool: "dns-delegation", name: "16 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
-		testCase{tool: "dns-delegation", name: "zona real com DNSSEC quebrado e zona inexistente", internet: true, slow: true, run: delegationBroken},
+		testCase{tool: "dns-delegation", name: "zona real com DNSSEC quebrado e zona inexistente", internet: true, slow: true, limit: 4 * time.Minute, run: delegationBroken},
 		testCase{tool: "dns-compare", name: "valores iguais aos do dig em 14 tipos", run: compareDig},
 		testCase{tool: "dns-compare", name: "diferenças entre servidores", run: compareServers},
 		testCase{tool: "dns-compare", name: "antes e depois de uma mudança real", run: compareSnapshot},

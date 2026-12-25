@@ -41,7 +41,7 @@ func toolCases() []testCase {
 		{tool: "dns-validate", name: "a partir da raiz do laboratório", only: "docker", why: noContainer, run: validateRoot},
 		{tool: "dns-validate", name: "zonas certas e falsas do dns-mock -lab", only: "docker", why: noLab, run: validateLab},
 		{tool: "dns-validate", name: "prova NSEC de outro nome recusada, como faz o delv", only: "docker", why: noLab, run: validateBadNSEC},
-		{tool: "dns-validate", name: "veredito igual ao do delv em zonas reais", internet: true, slow: true, run: validateReal},
+		{tool: "dns-validate", name: "veredito igual ao do delv em zonas reais", internet: true, slow: true, limit: 4 * time.Minute, run: validateReal},
 		{tool: "dns-keys", name: "DS iguais aos do dnssec-dsfromkey", run: keysDS},
 		{tool: "dns-keys", name: "hashes iguais aos do nsec3hash", run: keysNSEC3},
 		{tool: "dns-keys", name: "âncora e chaves da raiz", internet: true, slow: true, run: keysRoot},
@@ -452,12 +452,44 @@ func keysNSEC3(c *C) {
 	c.note("%d hashes", n)
 }
 
+// onlySilent reports whether all that is wrong with the keys is that a server did not
+// answer. Servers with different keys are a FAIL, which is never asked again.
+func onlySilent(r report) bool {
+	for _, x := range r.Results {
+		if x.Status == "FAIL" {
+			return false
+		}
+	}
+	return r.Inconclusive != "" || r.status("keys.consistent", "") == "WARN"
+}
+
 func keysRoot(c *C) {
-	o := c.run("dns-keys", "-4", "-json", ".")
-	var r report
-	c.exit(o, 0)
-	if c.decode(o, &r) {
+	// The root servers lose some queries, of dig too.
+	const attempts = 3
+	for i := 1; ; i++ {
+		o := c.run("dns-keys", "-4", "-json", ".")
+		var r report
+		if !c.decode(o, &r) {
+			return
+		}
+		if i < attempts && onlySilent(r) {
+			why := r.Inconclusive
+			for _, x := range r.Results {
+				if x.ID == "keys.consistent" && x.Status == "WARN" {
+					why = x.Detail
+				}
+			}
+			c.note("repetida por falta de resposta (%s)", clip(why))
+			select {
+			case <-c.ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+			continue
+		}
+		c.exit(o, 0)
 		c.want(r, "PASS", "", "anchor.match", "keys.present", "keys.consistent", "keys.signed")
+		break
 	}
 	out, err := dig(c.ctx, "@8.8.8.8", "+short", "+tcp", "DNSKEY", ".")
 	c.check(err == nil, "%v", err)
