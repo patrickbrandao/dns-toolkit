@@ -331,7 +331,10 @@ func Test(srv answer.Server, zone string, key *tsig.Key, write bool) *report.Rep
 	_, _ = rand.Read(random[:])
 	// The data is random too, to tell the record from what a wildcard answers.
 	id := hex.EncodeToString(random[:])
-	name := "_dns-update-test-" + id + "." + zone
+	name := "_dns-update-test-" + id
+	if zone != "." {
+		name += "." + zone
+	}
 	rr := dnsmsg.RR{Name: name, Type: dnsmsg.TypeTXT, Class: dnsmsg.ClassIN, TTL: 1, Data: append([]byte{byte(len(id))}, id...)}
 	// Removing a record that does not exist changes nothing either, but it has
 	// what a server needs to check who may change which names.

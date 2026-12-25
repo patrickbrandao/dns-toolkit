@@ -39,6 +39,16 @@ func TestNameValidation(t *testing.T) {
 	if _, err := EncodeName(nil, "a..b"); err == nil {
 		t.Fatal("expected empty-label error")
 	}
+	for _, name := range []string{"a..", "..", "...", ".a", `a\...`} {
+		if _, err := EncodeName(nil, name); !errors.Is(err, ErrEmptyLabel) {
+			t.Errorf("EncodeName(%q): %v", name, err)
+		}
+	}
+	for name, want := range map[string]string{"": "\x00", ".": "\x00", "a": "\x01a\x00", "a.": "\x01a\x00", `a\.`: "\x02a.\x00", `a\..`: "\x02a.\x00"} {
+		if wire, err := EncodeName(nil, name); err != nil || string(wire) != want {
+			t.Errorf("EncodeName(%q) = %q, %v", name, wire, err)
+		}
+	}
 }
 
 // RFC 1035 section 3.1: 255 octets, with the lengths and the root.

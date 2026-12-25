@@ -170,7 +170,7 @@ func TestGenerateWithHugeStep(t *testing.T) {
 // malformed was written by hand. Each text has at least one error.
 var malformed = []string{
 	"a A", "a A 1.2.3", "a A 1.2.3.4 5", "a IN IN A 1.2.3.4", "a 1 2 A 1.2.3.4", "a TYPE1 \\# 3 010203", "a TYPE9 \\# 9 01",
-	"a TYPE9 \\# 1 0", "a TYPE99999 \\# 0", "a..b A 1.2.3.4", strings.Repeat("a", 64) + " A 1.2.3.4", strings.Repeat("a.", 130) + " A 1.2.3.4",
+	"a TYPE9 \\# 1 0", "a TYPE99999 \\# 0", "a..b A 1.2.3.4", "a.. A 1.2.3.4", "a.example.test.. A 1.2.3.4", "a MX 1 b.example.test..", "$ORIGIN a.test..", strings.Repeat("a", 64) + " A 1.2.3.4", strings.Repeat("a.", 130) + " A 1.2.3.4",
 	"a TXT \"open", "a TXT \\", "a TXT \\999", "a TXT " + strings.Repeat("x", 300), "a ( A 1.2.3.4", "a A ) 1.2.3.4",
 	"  A 1.2.3.4", "a 99999999999 A 1.2.3.4", "$TTL", "$TTL x", "$ORIGIN", "$ORIGIN a..b", "$NOPE 1", "$INCLUDE /nonexistent",
 	"$GENERATE", "$GENERATE 1 a A 1.2.3.4", "$GENERATE 9-1 a$ A 1.2.3.$", "$GENERATE 1-2/0 a$ A 1.2.3.$", "$GENERATE 1-2 a${ A 1.2.3.4",

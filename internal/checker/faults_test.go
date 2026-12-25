@@ -98,6 +98,21 @@ func TestServerThatDropsEDNS(t *testing.T) {
 	}
 }
 
+// The random name is right under the root when that is the name asked.
+func TestNXDomainAtTheRoot(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, Zone: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	host, port := splitHostPort(t, srv.UDPAddr)
+	rep := &report.Report{}
+	checkNXDomain(rep, &client.Client{Server: host, Port: port, Timeout: time.Second}, ".", true)
+	if res := rep.Find("negative.nxdomain"); res == nil || res.Status == report.StatusFail {
+		t.Errorf("%+v", res)
+	}
+}
+
 // A truncated answer says nothing about what it lacks: the checks ask again over
 // TCP, and without it they do not judge.
 func TestNegativeWithTruncatedAnswers(t *testing.T) {

@@ -24,6 +24,7 @@ func TestExitCodes(t *testing.T) {
 		{"samples", []string{"-samples", "0", "127.0.0.1", "example.test"}, 2},
 		{"DoH without TLS", []string{"-doh-url", "http://127.0.0.1/dns-query", "127.0.0.1", "example.test"}, 2},
 		{"bad address", []string{"[2001:db8::zz]", "example.test"}, 2},
+		{"empty label", []string{"127.0.0.1", "example.test.."}, 2},
 		{"help", []string{"-h"}, 0},
 		{"version", []string{"-version"}, 0},
 	}

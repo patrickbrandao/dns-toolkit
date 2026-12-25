@@ -25,7 +25,10 @@ func runNegative(r *report.Report, c *client.Client, cfg Config) {
 func checkNXDomain(r *report.Report, c *client.Client, name string, edns bool) {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
-	probe := fmt.Sprintf("nx-%s.%s", hex.EncodeToString(b[:]), dnsmsg.Fqdn(name))
+	probe := "nx-" + hex.EncodeToString(b[:])
+	if parent := dnsmsg.Fqdn(name); parent != "." {
+		probe += "." + parent
+	}
 	m, lat, err := whole(c, client.QuerySpec{Name: probe, Type: dnsmsg.TypeA, RD: true, EDNS: edns})
 	if err != nil {
 		add(r, chkNXDomain, name, report.StatusFail,

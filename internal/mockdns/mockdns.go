@@ -653,7 +653,7 @@ func rr(name string, typ uint16, data []byte) dnsmsg.RR {
 }
 
 func nameData(name string) []byte {
-	b, _ := dnsmsg.PackName(name)
+	b, _ := dnsmsg.PackName(strings.TrimSuffix(name, "..")) // the zone may be the root
 	return b
 }
 

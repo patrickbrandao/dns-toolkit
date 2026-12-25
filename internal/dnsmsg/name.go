@@ -44,6 +44,11 @@ func Labels(name string) []string {
 	if name == "." {
 		return nil
 	}
+	return splitLabels(name)
+}
+
+// splitLabels splits at each dot that is not escaped, also at the end.
+func splitLabels(name string) []string {
 	if !strings.Contains(name, "\\") {
 		return strings.Split(name, ".")
 	}
@@ -89,12 +94,11 @@ func Unescape(s string) ([]byte, error) {
 // EncodeName appends the uncompressed wire encoding of name to dst.
 // A trailing dot is optional. The root name is "." or "".
 func EncodeName(dst []byte, name string) ([]byte, error) {
-	name = Fqdn(name)
-	if name == "." {
+	if name == "" || name == "." {
 		return append(dst, 0), nil
 	}
 	start := len(dst)
-	for _, label := range Labels(name) {
+	for _, label := range splitLabels(Fqdn(name)) {
 		if strings.Contains(label, "\\") {
 			raw, err := Unescape(label)
 			if err != nil {

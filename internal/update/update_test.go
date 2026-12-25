@@ -70,6 +70,27 @@ func TestZoneWithWildcard(t *testing.T) {
 	}
 }
 
+func TestRootZone(t *testing.T) {
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: ".", Records: "@ SOA ns.test h.test 1 2 1 9 1\n@ NS ns.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Update = true
+	s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: a.Handle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	srv, err := answer.ParseServer(s.UDPAddr, 2*time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "accepted=PASS add=PASS visible=PASS prerequisite=PASS delete=PASS gone=PASS"
+	if got := statuses(t, Test(srv, ".", nil, true)); got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}
+
 func statuses(t *testing.T, r *report.Report) string {
 	t.Helper()
 	reporttest.Results(t, r.Results)
