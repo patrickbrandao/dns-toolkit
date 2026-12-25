@@ -2,18 +2,19 @@
 
 Map from each check to its normative source. "Req" = contributes to the
 default exit code; optional findings are reported but do not fail a run unless
-`--strict` is used.
+`--strict` is used. How strongly the RFC states each one is in
+[Level of each requirement](#level-of-each-requirement), for every program with a report.
 
 ## Transport
 
 | Check | RFC | Req |
 |---|---|---|
-| UDP query answered | RFC 1035 §4.2.1 | yes |
-| TCP query answered | RFC 1035 §4.2.2; RFC 7766 | yes |
+| UDP query answered | RFC 1035 §4.2.1, RFC 7766 §5 | yes |
+| TCP query answered | RFC 1035 §4.2.2, RFC 7766 §5 | yes |
 | Response header QR/opcode/question echo/RCODE | RFC 1035 §4.1.1 | yes |
 | Server answers for the test name (NOERROR/NXDOMAIN, and not only a referral to other servers); otherwise the verdict is inconclusive | RFC 1035 §4.1.1 | no |
 | TCP connection reuse (2 queries, 1 connection) | RFC 7766 §6.2.1 | no |
-| DoT handshake + query | RFC 7858 | no |
+| DoT handshake + query | RFC 7858 §3.1 | no |
 | DoT ALPN `dot` | RFC 7858 (IANA ALPN registry) | no |
 | DoT certificate verification | RFC 8310 §8.1 | no |
 | DoH POST + query | RFC 8484 §4.1 | no |
@@ -26,7 +27,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | Check | RFC | Req |
 |---|---|---|
 | TC=1 when answer exceeds 512-byte buffer | RFC 1035 §4.2.1, RFC 2181 §9 | no (FAIL if violated) |
-| Full answer after TC over TCP | RFC 1035 §4.2.1, RFC 7766 | no |
+| Full answer after TC over TCP | RFC 1035 §4.2.1, RFC 7766 §5 | no |
 | ANY minimal answer; INFO when refused | RFC 8482 §3, §4 | no |
 | 0x20 QNAME case echo | draft-vixie-dnsext-dns0x20 (informational) | no |
 
@@ -41,7 +42,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | Unknown flag ignored, and not copied to the answer | RFC 6891 §6.1.4 | no |
 | Query without EDNS answered without an OPT record | RFC 6891 §7 | no |
 | NSID | RFC 5001 | no |
-| DNS Cookies | RFC 7873 | no |
+| DNS Cookies | RFC 7873 §4, §5.2.3, §5.3 | no |
 
 ## Record types
 
@@ -63,8 +64,8 @@ default exit code; optional findings are reported but do not fail a run unless
 
 | Check | RFC | Req |
 |---|---|---|
-| DO bit echoed in OPT | RFC 3225, RFC 4035 §3.2.1 | no |
-| DNSKEY + RRSIG present (TCP retry when TC=1) | RFC 4034, RFC 4035 | no |
+| DO bit echoed in OPT | RFC 3225 §3 | no |
+| DNSKEY + RRSIG present (TCP retry when TC=1) | RFC 4035 §2.2 | no |
 | AD flag with DO=1 | RFC 4035 §3.2.3 | no |
 | SERVFAIL under DO=1 noted | RFC 4035 §3.2 | no |
 
@@ -72,7 +73,7 @@ default exit code; optional findings are reported but do not fail a run unless
 
 | Check | RFC | Req |
 |---|---|---|
-| AXFR of the zone that holds the name refused | RFC 5936 (policy) | no (FAIL if exposed) |
+| AXFR of the zone that holds the name refused | RFC 5936 §5 (policy) | no (FAIL if exposed) |
 | version.bind disclosure | RFC 4892 §2 (informational) | no |
 | Resolves names that are not its own (WARN on a public address, INFO on a private one) | RFC 5358 | no |
 | Measured size of the UDP answers against the question | RFC 5358 | no |
@@ -122,6 +123,181 @@ Stable identifiers used in the JSON report (`id`). Record types use
 | `security.open-resolver` | Open resolver exposure |
 | `security.amplification-response` | UDP amplification (measured) |
 
+## Level of each requirement
+
+Every result has a `level`: how strongly the cited section states what was checked, in
+the words of RFC 2119. It was read in the text of each section.
+
+- **`MUST`** includes MUST NOT, SHALL and REQUIRED. **`SHOULD`** includes SHOULD NOT and
+  RECOMMENDED. **`MAY`** includes OPTIONAL.
+- **`NONE`** means that the section does not use those words for what was checked, as in the
+  RFCs from before RFC 2119, or that the result only informs. The requirement may still matter.
+- It is not the severity, and has nothing to do with `Required`, which only says whether a
+  failure changes the default exit code.
+- Some requirements are for clients or resolvers. The text says so.
+
+When there is more than one level, the first is the usual one. A warning or failure for
+another reason has the other, so that `level` is MUST or SHOULD in a WARN or FAIL only when
+the result goes against the cited section.
+
+### dns-compliance
+
+| ID | Level | RFC | What the text says |
+|---|---|---|---|
+| `transport.udp` | MUST | RFC 1035 §4.2.1, RFC 7766 §5 | implementations MUST support both UDP and TCP |
+| `transport.header` | NONE | RFC 1035 §4.1.1 | before RFC 2119 |
+| `transport.rcode` | NONE | RFC 1035 §4.1.1, RFC 2308 §2.2 | describes the codes |
+| `transport.tcp` | MUST | RFC 1035 §4.2.2, RFC 7766 §5 | implementations MUST support both UDP and TCP |
+| `transport.tcp-reuse` | SHOULD | RFC 7766 §6.2.1 | clients and servers SHOULD support connection reuse |
+| `transport.dot` | MUST, NONE | RFC 7858 §3.1 | a server that supports it MUST listen on port 853; NONE when it is not offered, which is allowed |
+| `transport.dot-alpn` | NONE | RFC 7858 (IANA ALPN registry) | the name comes from the registry |
+| `transport.dot-cert` | MUST, NONE | RFC 8310 §8.1 | clients MUST verify the certification path; NONE with -insecure |
+| `transport.doh-post` | MUST, NONE | RFC 8484 §4.1 | servers MUST implement both POST and GET; NONE when neither works, because offering DoH is optional |
+| `transport.doh-post-response` | NONE | RFC 1035 §4.1.1 | before RFC 2119 |
+| `transport.doh-get` | MUST, NONE | RFC 8484 §4.1 | the same as POST |
+| `transport.doh-get-response` | NONE | RFC 1035 §4.1.1 | before RFC 2119 |
+| `transport.recursion` | NONE | RFC 1035 §4.1.1 | only informs |
+| `protocol.truncation` | NONE | RFC 1035 §4.2.1, RFC 2181 §9 | both use the words in lower case, without RFC 2119 |
+| `protocol.truncation-tcp` | MUST | RFC 1035 §4.2.1, RFC 7766 §5 | authoritative servers MUST support TCP, so as not to limit the size of responses |
+| `protocol.any` | MAY, NONE | RFC 8482 §4.1 | the server MAY answer with a subset; NONE for answers without records |
+| `protocol.case-echo` | NONE | draft-vixie-dnsext-dns0x20 | only informs |
+| `edns.support` | MUST, NONE | RFC 6891 §6.1.1 | responders MUST include an OPT record when the query has one; NONE when there was no answer to judge |
+| `edns.udp-size` | NONE | RFC 6891 §6.2.5 | the MUST is for who receives a value below 512, not for who sends it |
+| `edns.badvers` | MUST | RFC 6891 §6.1.3 | MUST respond with BADVERS |
+| `edns.unknown-option` | MUST | RFC 6891 §6.1.2 | unknown options MUST be ignored |
+| `edns.unknown-flag` | NONE | RFC 6891 §6.1.4 | "set to zero by senders and ignored by receivers", without a keyword |
+| `edns.no-opt` | MUST | RFC 6891 §7 | the responder MUST NOT include an OPT record |
+| `edns.nsid` | NONE | RFC 5001 | the server chooses whether to answer |
+| `edns.cookies` | MUST, NONE | RFC 7873 §5.2.3, §5.3 | a wrong length or client cookie MUST be discarded; NONE when cookies are not used |
+| `types.any` | NONE, MUST | RFC 1035 §3.2.2 | stands for every `types.<type>`; MUST only when an answer with TC cannot be had over TCP (RFC 7766 §5) |
+| `negative.nxdomain` | NONE | RFC 2308 §2 | describes the answers |
+| `negative.nxdomain-soa` | MUST | RFC 2308 §3 | authoritative servers MUST include the SOA record |
+| `negative.nodata` | NONE | RFC 2308 §2.2 | describes the answers |
+| `negative.cname` | NONE | RFC 1034 §4.3.2 | before RFC 2119 |
+| `dnssec.dnskey-query` | NONE, MUST | RFC 4035 §4.1 | the section is about resolvers; MUST when an answer with TC cannot be had over TCP (RFC 7766 §5) |
+| `dnssec.do-bit` | MUST | RFC 3225 §3 | the DO bit MUST be copied in the response |
+| `dnssec.dnskey` | MUST, NONE | RFC 4035 §2.2 | every set of a signed zone MUST have an RRSIG; NONE when the zone is not signed or did not answer |
+| `dnssec.ad-flag` | NONE | RFC 4035 §3.2.3 | only informs the value |
+| `security.axfr` | SHOULD, NONE | RFC 5936 §5 | the default policy SHOULD NOT be open to all; NONE when the policy was not seen |
+| `security.version-bind` | NONE | RFC 4892 §2 | informational RFC |
+| `security.open-resolver` | SHOULD | RFC 5358 §4 | SHOULD NOT offer recursion to external networks |
+| `security.amplification-response` | NONE | RFC 5358 | it sets no limit of size |
+
+### dns-delegation
+
+| ID | Level | RFC | What the text says |
+|---|---|---|---|
+| `delegation.parent` | NONE | RFC 1034 §4.2.1 | before RFC 2119 |
+| `delegation.parent-consistent` | NONE | RFC 1034 §4.2.2 | before RFC 2119 |
+| `delegation.ns-count` | NONE | RFC 1034 §4.1 | before RFC 2119 |
+| `delegation.glue` | MUST | RFC 9471 §3.1 | a referral MUST include the glue of in-domain servers |
+| `delegation.glue-match` | NONE | RFC 1034 §4.2.2 | before RFC 2119 |
+| `delegation.diversity` | NONE | RFC 2182 §3.1 | "must" in lower case, without RFC 2119 |
+| `ns.address` | NONE | RFC 1034 §4.2.1 | before RFC 2119 |
+| `ns.cname` | NONE | RFC 2181 §10.3 | "must not" in lower case, without RFC 2119 |
+| `ns.ipv6` | NONE | RFC 3596 | only informs |
+| `ns.udp` | MUST | RFC 1035 §4.2.1, RFC 7766 §5 | implementations MUST support both UDP and TCP |
+| `ns.tcp` | MUST | RFC 7766 §5 | authoritative servers MUST support TCP |
+| `ns.authoritative` | NONE | RFC 1912 §2.8 | before RFC 2119 |
+| `ns.recursion` | SHOULD | RFC 5358 §4 | SHOULD NOT offer recursion to external networks |
+| `consistency.parent-child` | NONE | RFC 1034 §4.2.2 | before RFC 2119 |
+| `consistency.ns-set` | NONE | RFC 1034 §4.2.2 | before RFC 2119 |
+| `consistency.serial` | NONE | RFC 1034 §4.3.5 | before RFC 2119 |
+| `consistency.soa` | NONE | RFC 1034 §4.3.5 | before RFC 2119 |
+| `soa.timers` | NONE | RFC 1912 §2.2 | before RFC 2119 |
+| `soa.negative-ttl` | NONE | RFC 2308 §5 | more than one day "found to be problematic", without a keyword |
+| `dnssec.ds` | SHOULD | RFC 4035 §2.4, §5.2 | a DS SHOULD point to a DNSKEY of the zone, which SHOULD sign the key set |
+| `dnssec.signatures` | MUST | RFC 4035 §5.3.1 | the time MUST be between inception and expiration |
+
+### dns-validate
+
+| ID | Level | RFC | What the text says |
+|---|---|---|---|
+| `chain.zone` | MUST | RFC 4035 §5, §5.2 | what the resolver MUST verify in the keys |
+| `chain.algorithms` | MUST, NONE | RFC 9904 §3, RFC 9905 §2 | algorithms marked MUST NOT for signing; NONE when only the key is short (RFC 6781 §3.4.2) |
+| `answer.secure` | MUST | RFC 4035 §5.3, §5.4 | conditions that the signature MUST meet and proofs that the resolver MUST verify |
+| `answer.nsec3` | MUST, SHOULD | RFC 9276 §3.1 | an iterations count of 0 MUST be used; SHOULD when there is only a salt |
+| `answer.expires` | NONE | RFC 6781 §4.4.2 | the RFC says that it does not use RFC 2119 |
+| `resolver.verdict` | MUST, SHOULD, NONE | RFC 4035 §3.2.3, §5.5 | MUST NOT set AD without validating, and MUST answer SERVFAIL to a bogus answer; SHOULD set AD when it is valid; NONE when it refuses a good answer |
+| `dane.tlsa` | MUST, NONE | RFC 6698 §4.1 | a TLSA set that is not secure MUST be considered unusable; NONE when there is no record |
+| `dane.certificate` | MUST | RFC 6698 §2.1.1, §4.1 | the certificate MUST match, or the client MUST abort |
+
+### dns-keys
+
+| ID | Level | RFC | What the text says |
+|---|---|---|---|
+| `keys.present` | MUST | RFC 4035 §2.1 | the top of a signed zone MUST have a DNSKEY |
+| `keys.consistent` | NONE | RFC 1034 §4.3.5 | before RFC 2119 |
+| `keys.flags` | MUST | RFC 4034 §2.1.1, §2.1.2 | the protocol MUST be 3, and a key without the zone flag MUST NOT verify signatures |
+| `keys.algorithms` | MUST, NONE | RFC 9904 §3, RFC 9905 §2 | algorithms marked MUST NOT for signing; NONE when only the key is short or a tag is repeated |
+| `keys.signed` | MUST, NONE | RFC 4035 §2.2 | every set MUST have a good RRSIG; NONE when another signature is bad |
+| `keys.revoked` | NONE | RFC 5011 §2.1 | only informs |
+| `ds.present` | SHOULD | RFC 4035 §2.4 | a DS SHOULD be present when the child zone is signed |
+| `ds.consistent` | NONE | RFC 1034 §4.3.5 | before RFC 2119 |
+| `ds.match` | SHOULD | RFC 4035 §2.4, §5.2 | a DS SHOULD point to a DNSKEY of the zone, which SHOULD sign the key set |
+| `ds.digest` | MUST | RFC 9904 §4, RFC 9905 §2 | SHA-1 MUST NOT be used for new DS records |
+| `cds.valid` | MUST | RFC 7344 §4, §4.1 | CDS and CDNSKEY MUST match, and MUST NOT break the delegation |
+| `cds.consistent` | NONE | RFC 7344 §6.2 | the section is about the parent |
+| `cds.signed` | MUST | RFC 7344 §4.1 | MUST be signed with a key that the DS has |
+| `cds.state` | NONE | RFC 7344 §4.1 | only informs |
+| `anchor.match` | MUST | RFC 4035 §5 | the resolver MUST find the anchor among the keys that sign |
+| `anchor.new` | NONE | RFC 5011 §2.2 | only warns of a change |
+| `anchor.stale` | NONE | RFC 5011 §2.1 | only informs |
+| `coverage.signing` | NONE | RFC 6781 §4.1 | the RFC says that it does not use RFC 2119 |
+| `coverage.prepublish` | NONE | RFC 7583 §3.2 | informational RFC |
+| `coverage.published` | NONE | RFC 7583 §3.1 | informational RFC |
+
+### dns-zonecheck
+
+| ID | Level | RFC | What the text says |
+|---|---|---|---|
+| `zone.syntax` | NONE | RFC 1035 §5 | before RFC 2119 |
+| `zone.soa` | NONE | RFC 1035 §5.2 | before RFC 2119 |
+| `zone.ns` | NONE | RFC 1034 §4.2.1 | before RFC 2119 |
+| `zone.ns-count` | NONE | RFC 2182 §5 | does not use RFC 2119 |
+| `zone.outside` | NONE | RFC 1035 §5.2 | before RFC 2119 |
+| `zone.timers` | NONE | RFC 1912 §2.2 | before RFC 2119 |
+| `zone.digest` | MUST | RFC 8976 §4 | without a match, the verification MUST NOT be considered successful |
+| `data.cname` | NONE | RFC 2181 §10.1 | does not use RFC 2119 |
+| `data.ns-target` | NONE | RFC 1035 §3.3.11 | before RFC 2119 |
+| `data.glue` | NONE | RFC 1034 §4.2.1 | before RFC 2119 |
+| `data.targets` | NONE | RFC 2181 §10.3 | "must" in lower case, without RFC 2119 |
+| `data.occluded` | NONE | RFC 2136 §7.18 | does not use RFC 2119 |
+| `data.duplicates` | NONE | RFC 2181 §5 | does not use RFC 2119 |
+| `data.ttl-equal` | NONE | RFC 2181 §5.2 | "must" in lower case, without RFC 2119 |
+| `data.ttl-range` | NONE | RFC 1912 §2.2 | before RFC 2119 |
+| `data.hostnames` | NONE | RFC 1123 §2.1 | the MUST is for the software that reads names |
+| `data.wildcards` | NONE | RFC 4592 §4 | "discouraged, but not barred" |
+| `data.mail` | MUST | RFC 7208 §3.1, §3.2 | a name MUST NOT have several SPF records, which MUST be TXT |
+| `dnssec.signed` | NONE | RFC 4035 §2 | signing is optional |
+| `dnssec.keys` | MUST | RFC 4034 §2.1.1, §2.1.2 | the protocol MUST be 3, and the owner MUST be a zone |
+| `dnssec.algorithms` | MUST, NONE | RFC 9904 §3, RFC 9905 §2 | algorithms marked MUST NOT for signing; NONE when only the key is short (RFC 6781 §3.4.2) |
+| `dnssec.signatures` | MUST | RFC 4035 §2.2, §5.3 | every set MUST have an RRSIG, which MUST meet the conditions of validation |
+| `dnssec.stray` | MUST | RFC 4035 §2.2, §2.3, §2.4 | glue, delegations and RRSIG MUST NOT be signed; NSEC MUST NOT be alone; DS MUST NOT be at the top |
+| `dnssec.signature-ttl` | MUST | RFC 4034 §3 | the TTL MUST match that of the set |
+| `dnssec.expires` | NONE | RFC 6781 §4.4.2 | the RFC says that it does not use RFC 2119 |
+| `dnssec.chain` | MUST | RFC 4035 §2.3, RFC 5155 §7.1 | every name with data MUST have an NSEC or NSEC3, with the types it has |
+| `dnssec.denial-ttl` | MUST | RFC 9077 §3 | MUST be the lesser of the SOA's TTL and MINIMUM |
+| `dnssec.nsec3` | MUST, SHOULD | RFC 9276 §3.1 | an iterations count of 0 MUST be used; SHOULD when there is only a salt |
+| `dnssec.delegations` | SHOULD, MUST | RFC 4035 §2.4 | a DS SHOULD be present when the child is signed; MUST when the only digest is SHA-1 (RFC 9905 §2) |
+| `live.serial` | NONE | RFC 1034 §4.3.5 | before RFC 2119 |
+| `live.records` | NONE | RFC 1034 §4.3.5 | before RFC 2119 |
+| `live.parent` | NONE | RFC 1034 §4.2.2 | before RFC 2119 |
+| `live.children` | SHOULD, NONE | RFC 4035 §2.4, §5.2 | a DS SHOULD point to a DNSKEY of the zone; NONE when a child only does not answer |
+| `live.targets` | NONE | RFC 1912 §2.4 | before RFC 2119 |
+
+### dns-update
+
+| ID | Level | RFC | What the text says |
+|---|---|---|---|
+| `update.accepted` | NONE | RFC 2136 §3.3 | does not use RFC 2119 |
+| `update.add` | NONE | RFC 2136 §3.4.2.2 | does not use RFC 2119 |
+| `update.visible` | NONE | RFC 2136 §3.5 | does not use RFC 2119 |
+| `update.prerequisite` | NONE | RFC 2136 §3.2 | does not use RFC 2119 |
+| `update.delete` | NONE | RFC 2136 §3.4.2.3 | does not use RFC 2119 |
+| `update.gone` | NONE | RFC 2136 §3.5 | does not use RFC 2119 |
+| `update.unsigned` | MUST | RFC 3007 §3 | by default, a principal MUST NOT be permitted to change anything |
+
 ## Known gaps
 
 These are about `dns-compliance`; other programs cover some of them, as shown in
@@ -130,6 +306,5 @@ These are about `dns-compliance`; other programs cover some of them, as shown in
 - No QNAME minimisation, 0x20 enforcement, DNS64, EDNS Client Subnet,
   keepalive (RFC 7828), or padding (RFC 7830) probes.
 - No DNS over QUIC (RFC 9250): Go's standard library has no QUIC.
-- Results say whether they are required, but not whether the RFC says MUST or SHOULD.
 - No multi-message AXFR analysis (only the first message is inspected).
 - DoH/DoT availability depends on the deployment and is therefore optional.

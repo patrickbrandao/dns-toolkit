@@ -28,20 +28,20 @@ func checkNXDomain(r *report.Report, c *client.Client, name string) {
 	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: probe, Type: dnsmsg.TypeA, RD: true, EDNS: true})
 	if err != nil {
 		add(r, chkNXDomain, name, report.StatusFail,
-			client.DescribeErr(err), "RFC 2308 §2", lat)
+			client.DescribeErr(err), report.None("RFC 2308 §2"), lat)
 		return
 	}
 	switch rc := m.ExtRcode(); rc {
 	case dnsmsg.RcodeNXDomain:
 		add(r, chkNXDomain, name, report.StatusPass,
-			fmt.Sprintf("%s -> NXDOMAIN", probe), "RFC 2308 §2", lat)
+			fmt.Sprintf("%s -> NXDOMAIN", probe), report.None("RFC 2308 §2"), lat)
 		if hasSOA(m.Authorities) || hasNSEC(m.Authorities) {
 			add(r, chkNXDomainSOA, name, report.StatusPass,
-				"authority section allows negative caching", "RFC 2308 §3, RFC 4035 §3.1.3", 0)
+				"authority section allows negative caching", report.Must("RFC 2308 §3, RFC 4035 §3.1.3"), 0)
 		} else {
 			add(r, chkNXDomainSOA, name, report.StatusWarn,
 				"NXDOMAIN without SOA (or NSEC/NSEC3) in authority: negative caching impossible",
-				"RFC 2308 §3", 0)
+				report.Must("RFC 2308 §3"), 0)
 		}
 	case dnsmsg.RcodeNoError:
 		// Correct when the zone has a wildcard or name is delegated, which
@@ -49,10 +49,10 @@ func checkNXDomain(r *report.Report, c *client.Client, name string) {
 		detail := fmt.Sprintf("%s -> NOERROR with %d answer(s) (wildcard, catch-all or delegation); NXDOMAIN not exercised",
 			probe, len(m.Answers))
 		add(r, chkNXDomain, name, report.StatusInfo,
-			detail, "RFC 2308 §2, RFC 4592", lat)
+			detail, report.None("RFC 2308 §2, RFC 4592"), lat)
 	default:
 		add(r, chkNXDomain, name, report.StatusWarn,
-			fmt.Sprintf("%s -> %s", probe, m.ExtendedRcodeName()), "RFC 2308 §2", lat)
+			fmt.Sprintf("%s -> %s", probe, m.ExtendedRcodeName()), report.None("RFC 2308 §2"), lat)
 	}
 }
 
@@ -60,14 +60,14 @@ func checkNoData(r *report.Report, c *client.Client, name string) {
 	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeNAPTR, RD: true, EDNS: true})
 	if err != nil {
 		add(r, chkNoData, name, report.StatusWarn,
-			client.DescribeErr(err), "RFC 2308 §2.2", lat)
+			client.DescribeErr(err), report.None("RFC 2308 §2.2"), lat)
 		return
 	}
 	switch rc := m.ExtRcode(); rc {
 	case dnsmsg.RcodeNoError:
 		if isReferral(m) {
 			add(r, chkNoData, name, report.StatusInfo,
-				"referral to other servers; NODATA not exercised", "RFC 2308 §2.2", lat)
+				"referral to other servers; NODATA not exercised", report.None("RFC 2308 §2.2"), lat)
 			return
 		}
 		if len(m.Answers) == 0 {
@@ -76,18 +76,18 @@ func checkNoData(r *report.Report, c *client.Client, name string) {
 				detail += ", SOA/NSEC present"
 			}
 			add(r, chkNoData, name, report.StatusPass,
-				detail, "RFC 2308 §2.2", lat)
+				detail, report.None("RFC 2308 §2.2"), lat)
 			return
 		}
 		add(r, chkNoData, name, report.StatusInfo,
 			fmt.Sprintf("NAPTR has %d answer(s); NODATA not exercised", len(m.Answers)),
-			"RFC 2308 §2.2", lat)
+			report.None("RFC 2308 §2.2"), lat)
 	case dnsmsg.RcodeNXDomain:
 		add(r, chkNoData, name, report.StatusInfo,
-			"NXDOMAIN instead of NODATA (name does not exist)", "RFC 2308 §2.2", lat)
+			"NXDOMAIN instead of NODATA (name does not exist)", report.None("RFC 2308 §2.2"), lat)
 	default:
 		add(r, chkNoData, name, report.StatusWarn,
-			"NAPTR query answered with "+m.ExtendedRcodeName(), "RFC 2308 §2.2", lat)
+			"NAPTR query answered with "+m.ExtendedRcodeName(), report.None("RFC 2308 §2.2"), lat)
 	}
 }
 
@@ -109,7 +109,7 @@ func checkCNAME(r *report.Report, c *client.Client, name string) {
 	}
 	if len(cnames) == 0 {
 		add(r, chkCNAME, name, report.StatusInfo,
-			"no CNAME in answer (not exercised)", "RFC 1034 §4.3.2", lat)
+			"no CNAME in answer (not exercised)", report.None("RFC 1034 §4.3.2"), lat)
 		return
 	}
 	detail := "CNAME(s): " + fmt.Sprint(cnames)
@@ -133,7 +133,7 @@ func checkCNAME(r *report.Report, c *client.Client, name string) {
 		}
 	}
 	add(r, chkCNAME, name, status,
-		detail, "RFC 1034 §4.3.2", lat)
+		detail, report.None("RFC 1034 §4.3.2"), lat)
 }
 
 func hasNSEC(rrs []dnsmsg.RR) bool {

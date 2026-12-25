@@ -31,7 +31,7 @@ func runSecurity(r *report.Report, c *client.Client, cfg Config) {
 // resolver is for, and the answer would be the same. On a private network that is
 // the usual case, so there it is just information.
 func checkExposure(r *report.Report, c *client.Client, cfg Config) {
-	const rfc = "RFC 5358"
+	rfc := report.Should("RFC 5358 §4")
 	ctx := context.Background()
 	p := exposure.Prober{Client: *c, Retries: c.UDPRetries}
 	exposed := report.StatusWarn
@@ -61,11 +61,12 @@ func checkExposure(r *report.Report, c *client.Client, cfg Config) {
 	}
 	add(r, chkOpenResolver, name, status, detail, rfc, probe.Latency)
 
+	size := report.None("RFC 5358") // it sets no limit for the size of answers
 	name = cfg.Names[0]
 	largest := exposure.Largest([]exposure.Probe{
 		p.Ask(ctx, name, dnsmsg.TypeTXT, true), p.Ask(ctx, name, dnsmsg.TypeDNSKEY, true)})
 	if largest == nil {
-		add(r, chkAmplification, name, report.StatusInfo, "not measured: no answer over UDP", rfc, 0)
+		add(r, chkAmplification, name, report.StatusInfo, "not measured: no answer over UDP", size, 0)
 		return
 	}
 	status = report.StatusInfo
@@ -74,7 +75,7 @@ func checkExposure(r *report.Report, c *client.Client, cfg Config) {
 		status = exposed
 		detail += ", from a server that resolves names"
 	}
-	add(r, chkAmplification, name, status, detail, rfc, largest.Latency)
+	add(r, chkAmplification, name, status, detail, size, largest.Latency)
 }
 
 // onPrivateNetwork reports whether every address of the server is private or of
@@ -102,7 +103,7 @@ func checkAXFR(r *report.Report, c *client.Client, name string) {
 	m, raw, lat, err := c.ExchangeTCP(spec)
 	if err != nil {
 		add(r, chkAXFR, name, report.StatusWarn,
-			client.DescribeErr(err)+about, "RFC 5936", lat)
+			client.DescribeErr(err)+about, report.None("RFC 5936 §5"), lat)
 		untested(r)
 		return
 	}
@@ -111,18 +112,18 @@ func checkAXFR(r *report.Report, c *client.Client, name string) {
 		if len(m.Answers) > 0 {
 			add(r, chkAXFR, name, report.StatusFail,
 				fmt.Sprintf("AXFR accepted: %d record(s) returned in first message (%dB) — zone data exposed%s",
-					len(m.Answers), len(raw), about), "RFC 5936", lat)
+					len(m.Answers), len(raw), about), report.Should("RFC 5936 §5"), lat)
 			return
 		}
 		add(r, chkAXFR, name, report.StatusWarn,
-			"AXFR answered NOERROR without records"+about, "RFC 5936", lat)
+			"AXFR answered NOERROR without records"+about, report.None("RFC 5936 §5"), lat)
 		untested(r)
 	case dnsmsg.RcodeRefused, dnsmsg.RcodeNotAuth, dnsmsg.RcodeNotImp, dnsmsg.RcodeFormErr:
 		add(r, chkAXFR, name, report.StatusPass,
-			"zone transfer refused with "+m.ExtendedRcodeName()+about, "RFC 5936", lat)
+			"zone transfer refused with "+m.ExtendedRcodeName()+about, report.Should("RFC 5936 §5"), lat)
 	default:
 		add(r, chkAXFR, name, report.StatusWarn,
-			"AXFR answered with "+m.ExtendedRcodeName()+about, "RFC 5936", lat)
+			"AXFR answered with "+m.ExtendedRcodeName()+about, report.None("RFC 5936 §5"), lat)
 		untested(r)
 	}
 }
@@ -152,14 +153,14 @@ func checkVersionBind(r *report.Report, c *client.Client) {
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
 		add(r, chkVersionBind, "", report.StatusInfo,
-			client.DescribeErr(err), "RFC 4892 §2", lat)
+			client.DescribeErr(err), report.None("RFC 4892 §2"), lat)
 		return
 	}
 	if m.ExtRcode() == dnsmsg.RcodeNoError && len(m.Answers) > 0 {
 		add(r, chkVersionBind, "", report.StatusInfo,
-			"server discloses version: "+answerSummary(m, 2), "RFC 4892 §2", lat)
+			"server discloses version: "+answerSummary(m, 2), report.None("RFC 4892 §2"), lat)
 		return
 	}
 	add(r, chkVersionBind, "", report.StatusInfo,
-		"no version.bind TXT disclosed ("+m.ExtendedRcodeName()+")", "RFC 4892 §2", lat)
+		"no version.bind TXT disclosed ("+m.ExtendedRcodeName()+")", report.None("RFC 4892 §2"), lat)
 }

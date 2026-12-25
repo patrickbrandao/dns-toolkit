@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/report/reporttest"
 )
 
 var reID = regexp.MustCompile(`^[a-z]+\.[a-z0-9-]+$`)
 
 func TestRegistryIDs(t *testing.T) {
+	levels := reporttest.Levels(t)
 	groups := map[string]bool{}
 	for _, g := range suite {
 		groups[g.group] = true
@@ -21,6 +23,9 @@ func TestRegistryIDs(t *testing.T) {
 		}
 		if !groups[ck.Group] {
 			t.Errorf("%s: group %q is not in the suite", id, ck.Group)
+		}
+		if len(levels[id]) == 0 {
+			t.Errorf("%s is not in the table of levels of docs/RFC-CHECKLIST.md", id)
 		}
 	}
 	for _, def := range capabilityDefs {
@@ -37,7 +42,7 @@ func TestResultsCarryRegisteredIDs(t *testing.T) {
 	}
 	defer srv.Stop()
 	host, port := splitHostPort(t, srv.UDPAddr)
-	rep := Run(Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/",
+	rep := runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/",
 		Timeout: 3 * time.Second, Names: []string{"example.test"}, Samples: 1})
 	for _, res := range rep.Results {
 		if res.Group == groupTypes {

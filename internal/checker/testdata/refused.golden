@@ -1,94 +1,94 @@
-Transports | UDP query (A) | outside.invalid | PASS | required=true | RFC 1035 §4.2.1
+Transports | UDP query (A) | outside.invalid | PASS | required=true | RFC 1035 §4.2.1, RFC 7766 §5 | MUST
     rcode=REFUSED, answers=0, authority=0, additional=1, 44B, EDNS udp=1232 ver=0
-Transports | Response header (QR/opcode/question/RCODE) | outside.invalid | PASS | required=true | RFC 1035 §4.1.1
+Transports | Response header (QR/opcode/question/RCODE) | outside.invalid | PASS | required=true | RFC 1035 §4.1.1 | NONE
     valid response header; AA=false TC=false RD=true RA=true AD=false CD=false
-Transports | Response code consistency | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Transports | Response code consistency | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     RCODE=REFUSED: the server does not answer for this name, so most checks were not exercised
-Transports | TCP query (A) | outside.invalid | PASS | required=true | RFC 1035 §4.2.2, RFC 7766
+Transports | TCP query (A) | outside.invalid | PASS | required=true | RFC 1035 §4.2.2, RFC 7766 §5 | MUST
     rcode=REFUSED, answers=0, authority=0, additional=1, 44B, EDNS udp=1232 ver=0
-Transports | TCP connection reuse (2 queries, 1 conn) | outside.invalid | PASS | required=false | RFC 7766 §6.2.1
+Transports | TCP connection reuse (2 queries, 1 conn) | outside.invalid | PASS | required=false | RFC 7766 §6.2.1 | SHOULD
     two sequential queries answered on one connection
-Transports | DNS-over-TLS (853) | outside.invalid | PASS | required=false | RFC 7858
+Transports | DNS-over-TLS (853) | outside.invalid | PASS | required=false | RFC 7858 §3.1 | MUST
     TLS TLS 1.3, cipher CIPHER, ALPN="dot", rcode=REFUSED, answers=0, authority=0, additional=1, 44B, EDNS udp=1232 ver=0
-Transports | DoT ALPN "dot" | outside.invalid | PASS | required=false | RFC 7858 (IANA ALPN registry)
+Transports | DoT ALPN "dot" | outside.invalid | PASS | required=false | RFC 7858 (IANA ALPN registry) | NONE
     ALPN "dot" negotiated
-Transports | DoT certificate verification | outside.invalid | WARN | required=false | RFC 8310 §8.1
+Transports | DoT certificate verification | outside.invalid | WARN | required=false | RFC 8310 §8.1 | NONE
     certificate verification disabled by --insecure
-Transports | DoH POST (RFC 8484) | outside.invalid | PASS | required=false | RFC 8484 §4.2
+Transports | DoH POST (RFC 8484) | outside.invalid | PASS | required=false | RFC 8484 §4.1 | MUST
     HTTP 200, content-type "application/dns-message", rcode=REFUSED, answers=0, authority=0, additional=1, 44B, EDNS udp=1232 ver=0
-Transports | DoH GET (RFC 8484) | outside.invalid | PASS | required=false | RFC 8484 §4.2
+Transports | DoH GET (RFC 8484) | outside.invalid | PASS | required=false | RFC 8484 §4.1 | MUST
     HTTP 200, content-type "application/dns-message", rcode=REFUSED, answers=0, authority=0, additional=1, 44B, EDNS udp=1232 ver=0
-Transports | Recursion behaviour (RD=0 vs RA) | outside.invalid | INFO | required=false | RFC 1035 §4.1.1
+Transports | Recursion behaviour (RD=0 vs RA) | outside.invalid | INFO | required=false | RFC 1035 §4.1.1 | NONE
     RD=0 answered with RCODE=REFUSED, answers=0, AA=false, RA=true; server advertises recursion (RA=1)
-Protocol | UDP truncation (TC at 512B) | outside.invalid | INFO | required=false | RFC 1035 §4.2.1
+Protocol | UDP truncation (TC at 512B) | outside.invalid | INFO | required=false | RFC 1035 §4.2.1 | NONE
     no answer exceeded 512 bytes; TC behaviour not exercised by this name
-Protocol | ANY query (RFC 8482) | outside.invalid | INFO | required=false | RFC 8482 §3
+Protocol | ANY query (RFC 8482) | outside.invalid | INFO | required=false | RFC 8482 §3 | NONE
     ANY answered with REFUSED; a small answer is better, because resolvers can cache it
-Protocol | 0x20 case echo | outside.invalid | INFO | required=false | draft-vixie-dnsext-dns0x20
+Protocol | 0x20 case echo | outside.invalid | INFO | required=false | draft-vixie-dnsext-dns0x20 | NONE
     server preserves the exact QNAME case (0x20 compatible)
-EDNS0 | EDNS0 support (OPT record) | outside.invalid | PASS | required=false | RFC 6891 §6.1.1
+EDNS0 | EDNS0 support (OPT record) | outside.invalid | PASS | required=false | RFC 6891 §6.1.1 | MUST
     OPT present: udp-size=1232, version=0, DO=false
-EDNS0 | EDNS0 advertised UDP size | outside.invalid | PASS | required=false | RFC 6891 §6.2.5
+EDNS0 | EDNS0 advertised UDP size | outside.invalid | PASS | required=false | RFC 6891 §6.2.5 | NONE
     1232 bytes
-EDNS0 | EDNS version negotiation (BADVERS) | outside.invalid | PASS | required=false | RFC 6891 §6.1.3
+EDNS0 | EDNS version negotiation (BADVERS) | outside.invalid | PASS | required=false | RFC 6891 §6.1.3 | MUST
     EDNS version 1 rejected with BADVERS
-EDNS0 | Unknown EDNS option ignored | outside.invalid | INFO | required=false | RFC 6891 §6.1.2
+EDNS0 | Unknown EDNS option ignored | outside.invalid | INFO | required=false | RFC 6891 §6.1.2 | MUST
     option 65001 not exercised: the server answers REFUSED without it too
-EDNS0 | Unknown EDNS flag ignored | outside.invalid | INFO | required=false | RFC 6891 §6.1.4
+EDNS0 | Unknown EDNS flag ignored | outside.invalid | INFO | required=false | RFC 6891 §6.1.4 | NONE
     reserved flag 0x0040 not exercised: the server answers REFUSED without it too
-EDNS0 | Query without EDNS gets a plain answer | outside.invalid | INFO | required=false | RFC 6891 §7
+EDNS0 | Query without EDNS gets a plain answer | outside.invalid | INFO | required=false | RFC 6891 §7 | MUST
     no OPT record, but the server answers REFUSED with EDNS too; not exercised
-EDNS0 | NSID (server identifier) | outside.invalid | PASS | required=false | RFC 5001
+EDNS0 | NSID (server identifier) | outside.invalid | PASS | required=false | RFC 5001 | NONE
     NSID="mockdns"
-EDNS0 | DNS Cookies (RFC 7873) | outside.invalid | PASS | required=false | RFC 7873 §4
+EDNS0 | DNS Cookies (RFC 7873) | outside.invalid | PASS | required=false | RFC 7873 §5.2.3, §5.3 | MUST
     server cookie returned (16 bytes)
-Record Types | A | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | A | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | AAAA | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | AAAA | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | CNAME | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | CNAME | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | MX | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | MX | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | NS | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | NS | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | SOA | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | SOA | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | TXT | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | TXT | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | SRV | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | SRV | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | CAA | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | CAA | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | NAPTR | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | NAPTR | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | TLSA | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | TLSA | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | DS | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | DS | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | DNSKEY | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | DNSKEY | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | SVCB | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | SVCB | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Record Types | HTTPS | outside.invalid | WARN | required=false | RFC 1035 §4.1.1
+Record Types | HTTPS | outside.invalid | WARN | required=false | RFC 1035 §4.1.1 | NONE
     query refused by server
-Negative Responses | NXDOMAIN for nonexistent name | outside.invalid | WARN | required=false | RFC 2308 §2
+Negative Responses | NXDOMAIN for nonexistent name | outside.invalid | WARN | required=false | RFC 2308 §2 | NONE
     nx-PROBE.outside.invalid -> REFUSED
-Negative Responses | NODATA response (NAPTR) | outside.invalid | WARN | required=false | RFC 2308 §2.2
+Negative Responses | NODATA response (NAPTR) | outside.invalid | WARN | required=false | RFC 2308 §2.2 | NONE
     NAPTR query answered with REFUSED
-Negative Responses | CNAME chain handling | outside.invalid | INFO | required=false | RFC 1034 §4.3.2
+Negative Responses | CNAME chain handling | outside.invalid | INFO | required=false | RFC 1034 §4.3.2 | NONE
     no CNAME in answer (not exercised)
-DNSSEC | DO bit in response OPT | outside.invalid | PASS | required=false | RFC 3225, RFC 4035 §3.2.1
+DNSSEC | DO bit in response OPT | outside.invalid | PASS | required=false | RFC 3225 §3 | MUST
     DO bit echoed
-DNSSEC | DNSKEY + RRSIG | outside.invalid | WARN | required=false | RFC 4035 §3.1.1
+DNSSEC | DNSKEY + RRSIG | outside.invalid | WARN | required=false | RFC 4035 §3.1.1 | NONE
     DNSKEY answered with REFUSED
-Security | Zone transfer refused (AXFR/TCP) | outside.invalid | PASS | required=false | RFC 5936
+Security | Zone transfer refused (AXFR/TCP) | outside.invalid | PASS | required=false | RFC 5936 §5 | SHOULD
     zone transfer refused with REFUSED
-Security | version.bind disclosure |  | INFO | required=false | RFC 4892 §2
+Security | version.bind disclosure |  | INFO | required=false | RFC 4892 §2 | NONE
     no version.bind TXT disclosed (REFUSED)
-Security | Open resolver exposure | outside.invalid | PASS | required=false | RFC 5358
+Security | Open resolver exposure | outside.invalid | PASS | required=false | RFC 5358 §4 | SHOULD
     it did not resolve outside.invalid. A (REFUSED)
-Security | UDP amplification (measured) | outside.invalid | INFO | required=false | RFC 5358
+Security | UDP amplification (measured) | outside.invalid | INFO | required=false | RFC 5358 | NONE
     outside.invalid. TXT: 44 bytes for a query of 44 (1.0x)
 
 capability UDP = supported

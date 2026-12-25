@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -59,7 +60,11 @@ func (c *run) dnssec() {
 	}
 	c.add(chkSigned, "", report.StatusPass, "%d signatures", signatures)
 	c.settle(chkKeys, report.StatusFail, bad, validate.KeyList(keys))
-	c.settle(chkAlgorithms, report.StatusWarn, weak, "")
+	algorithms := chkAlgorithms
+	if weak.count > 0 && !slices.ContainsFunc(keys, func(k dnssec.Key) bool { return !k.Revoked() && validate.WeakAlgorithm(k) }) {
+		algorithms = algorithms.citing(validate.KeySizeRef)
+	}
+	c.settle(algorithms, report.StatusWarn, weak, "")
 	c.signatures(keys, algs)
 	c.stray()
 	c.denial()
@@ -277,7 +282,7 @@ func (c *run) denial() {
 	if len(params) > 0 {
 		p := params[0]
 		if n, salt := binary.BigEndian.Uint16(p[2:]), p[4]; n > 0 || salt > 0 {
-			c.add(chkNSEC3, "", report.StatusWarn, "%d iterations, %d bytes of salt; resolvers may treat the zone as unsigned", n, salt)
+			c.add(chkNSEC3.citing(validate.NSEC3Ref(n)), "", report.StatusWarn, "%d iterations, %d bytes of salt; resolvers may treat the zone as unsigned", n, salt)
 		} else {
 			c.add(chkNSEC3, "", report.StatusPass, "")
 		}
@@ -417,7 +422,7 @@ func (c *run) delegations() {
 		return
 	}
 	if bad.count > 0 {
-		c.add(chkDS, "", report.StatusWarn, "%d of %d have DS; %s", with, total, bad.String())
+		c.add(chkDS.citing(report.Must("RFC 9904 §4, RFC 9905 §2")), "", report.StatusWarn, "%d of %d have DS; %s", with, total, bad.String())
 	} else {
 		c.add(chkDS, "", report.StatusInfo, "%d of %d", with, total)
 	}

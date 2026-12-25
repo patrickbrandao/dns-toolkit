@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"dnstoolkit/internal/report"
 )
 
 func TestJSON(t *testing.T) {
@@ -34,5 +36,18 @@ func TestRecord(t *testing.T) {
 	}
 	if got := p.Record("; comment"); got != "; comment" {
 		t.Errorf("%q", got)
+	}
+}
+
+// The level follows the RFC, and only when the RFC states one.
+func TestLevel(t *testing.T) {
+	r := &report.Report{Results: []report.Result{
+		{ID: "a.b", Group: "G", Check: "one", Status: report.StatusPass, RFC: "RFC 1 §2", Level: report.LevelMust},
+		{ID: "a.c", Group: "G", Check: "two", Status: report.StatusPass, RFC: "RFC 3 §4", Level: report.LevelNone},
+	}}
+	var out bytes.Buffer
+	(&Printer{Out: &out}).PrintReport(r)
+	if got := out.String(); !strings.Contains(got, "§ RFC 1 §2 · MUST\n") || !strings.Contains(got, "§ RFC 3 §4\n") {
+		t.Error(got)
 	}
 }

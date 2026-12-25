@@ -149,7 +149,11 @@ func (p *Printer) PrintReport(r *report.Report) {
 			fmt.Fprintf(w, "        %s %s\n", p.gray("└"), p.dim(res.Detail))
 		}
 		if res.RFC != "" {
-			fmt.Fprintf(w, "        %s %s\n", p.gray("§"), p.gray(res.RFC))
+			rfc := res.RFC
+			if res.Level != "" && res.Level != report.LevelNone {
+				rfc += " · " + string(res.Level)
+			}
+			fmt.Fprintf(w, "        %s %s\n", p.gray("§"), p.gray(rfc))
 		}
 	}
 	p.printStats(r)

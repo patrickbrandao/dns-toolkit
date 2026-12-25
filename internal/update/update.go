@@ -242,19 +242,19 @@ func Send(srv answer.Server, m *Message, key *tsig.Key) (rcode string, lat time.
 type check struct {
 	id, title string
 	required  bool
-	rfc       string
+	ref       report.Ref
 }
 
 const group = "Dynamic update"
 
 var (
-	chkAccepted = check{"update.accepted", "Server accepts updates from here", true, "RFC 2136 §3.3"}
-	chkAdd      = check{"update.add", "Record added", true, "RFC 2136 §3.4.2.2"}
-	chkVisible  = check{"update.visible", "Added record is served", true, "RFC 2136 §3.5"}
-	chkRequire  = check{"update.prerequisite", "Unmet prerequisite stops the update", false, "RFC 2136 §3.2"}
-	chkDelete   = check{"update.delete", "Record removed", true, "RFC 2136 §3.4.2.3"}
-	chkGone     = check{"update.gone", "Removed record is no longer served", true, "RFC 2136 §3.5"}
-	chkUnsigned = check{"update.unsigned", "Updates without the key are refused", false, "RFC 3007 §3"}
+	chkAccepted = check{"update.accepted", "Server accepts updates from here", true, report.None("RFC 2136 §3.3")}
+	chkAdd      = check{"update.add", "Record added", true, report.None("RFC 2136 §3.4.2.2")}
+	chkVisible  = check{"update.visible", "Added record is served", true, report.None("RFC 2136 §3.5")}
+	chkRequire  = check{"update.prerequisite", "Unmet prerequisite stops the update", false, report.None("RFC 2136 §3.2")}
+	chkDelete   = check{"update.delete", "Record removed", true, report.None("RFC 2136 §3.4.2.3")}
+	chkGone     = check{"update.gone", "Removed record is no longer served", true, report.None("RFC 2136 §3.5")}
+	chkUnsigned = check{"update.unsigned", "Updates without the key are refused", false, report.Must("RFC 3007 §3")}
 	checks      = []check{chkAccepted, chkAdd, chkVisible, chkRequire, chkDelete, chkGone, chkUnsigned}
 )
 
@@ -266,7 +266,7 @@ func Test(srv answer.Server, zone string, key *tsig.Key, write bool) *report.Rep
 	r := &report.Report{Server: srv.String(), Names: []string{zone}, StartedAt: start, Mode: srv.Transport, ToolVersion: version.Version,
 		Labels: report.Labels{Title: "DNS UPDATE REPORT", Refs: "RFC 2136 · 3007 · 8945", Pass: "OK", Core: "OK, with remarks", Fail: "FAILED"}}
 	add := func(c check, st report.Status, detail string, lat time.Duration) {
-		r.Add(report.Result{ID: c.id, Group: group, Check: c.title, Status: st, Required: c.required, Detail: detail, RFC: c.rfc,
+		r.Add(report.Result{ID: c.id, Group: group, Check: c.title, Status: st, Required: c.required, Detail: detail, RFC: c.ref.RFC, Level: c.ref.Level,
 			Latency: lat, LatencyMS: report.Millis(lat), HasTime: lat > 0})
 	}
 	// result reports an update that should end with want.

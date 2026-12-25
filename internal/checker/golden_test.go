@@ -66,12 +66,12 @@ func TestGolden(t *testing.T) {
 				_, p := splitHostPort(t, srv.DoHAddr)
 				cfg.DoHURL = "https://" + net.JoinHostPort(host, itoa(p)) + "/dns-query"
 			}
-			rep := Run(cfg)
+			rep := runChecked(t, cfg)
 
 			var sb strings.Builder
 			for _, r := range rep.Results {
-				fmt.Fprintf(&sb, "%s | %s | %s | %s | required=%v | %s\n    %s\n",
-					r.Group, r.Check, r.Name, r.Status, r.Required, r.RFC, normalize(r.Detail))
+				fmt.Fprintf(&sb, "%s | %s | %s | %s | required=%v | %s | %s\n    %s\n",
+					r.Group, r.Check, r.Name, r.Status, r.Required, r.RFC, r.Level, normalize(r.Detail))
 			}
 			sb.WriteString("\n")
 			for _, c := range rep.Capabilities() {

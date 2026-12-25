@@ -16,6 +16,7 @@ import (
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 	"dnstoolkit/internal/zonefile"
 )
 
@@ -154,7 +155,7 @@ func TestAnchors(t *testing.T) {
 }
 
 func TestReport(t *testing.T) {
-	r, out := Run(Config{Validator: lab(t), Expires: 365 * 24 * time.Hour, Questions: []answer.Question{
+	r, out := runChecked(t, Config{Validator: lab(t), Expires: 365 * 24 * time.Hour, Questions: []answer.Question{
 		{Name: "www.good.test", Type: "A"}, {Name: "www.forged.test", Type: "A"}, {Name: "www.plain.test", Type: "A"}}})
 	if len(out) != 3 || r.ExitCode(false) != 0 || r.ExitCode(true) != 1 || r.Inconclusive != "" {
 		t.Errorf("%+v", r.Summary)
@@ -163,12 +164,13 @@ func TestReport(t *testing.T) {
 		t.Errorf("expires: %+v", e)
 	}
 	v := &Validator{Anchors: []Anchor{RootAnchor()}, Ask: func(string, string, uint16) (*dnsmsg.Message, error) { return nil, os.ErrDeadlineExceeded }}
-	if r, _ := Run(Config{Validator: v, Questions: []answer.Question{{Name: "x.test", Type: "A"}}}); r.Inconclusive == "" {
+	if r, _ := runChecked(t, Config{Validator: v, Questions: []answer.Question{{Name: "x.test", Type: "A"}}}); r.Inconclusive == "" {
 		t.Error("no answer at all must be inconclusive")
 	}
 	seen := map[string]bool{}
 	for _, c := range checks {
-		if seen[c.ID] || c.RFC == "" {
+		reporttest.Check(t, c.ID, c.Ref)
+		if seen[c.ID] {
 			t.Errorf("bad check %+v", c)
 		}
 		seen[c.ID] = true
@@ -395,7 +397,7 @@ func TestUnsupportedAlgorithm(t *testing.T) {
 			t.Errorf("%s: %s, %s", name, h.Status, h.Reason)
 		}
 	}
-	r, _ := Run(Config{Validator: v, Questions: []answer.Question{{Name: "www.x.test", Type: "A"}}, Dane: []Dane{{Host: "www.x.test", Port: 443}}})
+	r, _ := runChecked(t, Config{Validator: v, Questions: []answer.Question{{Name: "www.x.test", Type: "A"}}, Dane: []Dane{{Host: "www.x.test", Port: 443}}})
 	if res := r.Find("dane.tlsa"); r.Inconclusive == "" || res.Status != report.StatusSkip || !strings.Contains(res.Detail, "not known") {
 		t.Errorf("%q, %+v", r.Inconclusive, res)
 	}
@@ -438,4 +440,12 @@ func TestAnchorComments(t *testing.T) {
 	if err != nil || len(a) != 1 || len(a[0].Keys) != 1 || len(a[0].Keys[0].Public) != 32 {
 		t.Errorf("%+v, %v", a, err)
 	}
+}
+
+// runChecked is Run, and checks the level of every result.
+func runChecked(t *testing.T, cfg Config) (*report.Report, []Outcome) {
+	t.Helper()
+	r, out := Run(cfg)
+	reporttest.Results(t, r.Results)
+	return r, out
 }

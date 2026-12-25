@@ -28,6 +28,26 @@ dns-query -json -color @1.1.1.1 example.com | less -R
 dns-query -jsonl @1.1.1.1 example.com A MX | jq -r 'select(.line=="results") | .answer[]?'
 ```
 
+## Nível da exigência
+
+Nos programas que produzem um relatório (`dns-compliance`, `dns-delegation`, `dns-keys`,
+`dns-update`, `dns-validate` e `dns-zonecheck`), cada resultado tem, ao lado de `rfc`, o campo
+`level`: `MUST`, `SHOULD`, `MAY` ou `NONE`. Ele vem do texto da seção citada, nos termos da
+RFC 2119. `NONE` quer dizer que a seção não usa esses termos para o que foi verificado. Em
+texto, o nível aparece depois da RFC, e nada aparece quando é `NONE`:
+
+```
+        § RFC 7766 §6.2.1 · SHOULD
+```
+
+O nível não é a gravidade do resultado e não muda o código de saída. Quem decide isso é
+`required`, como antes. O nível de cada verificação e o trecho em que ele se baseia estão em
+[RFC-CHECKLIST.md](RFC-CHECKLIST.md#level-of-each-requirement).
+
+```bash
+dns-compliance -json 192.0.2.53 example.com | jq '.results[] | select(.level=="MUST" and .status!="PASS")'
+```
+
 ## JSON Lines
 
 Cada item das listas do documento JSON vira uma linha. O campo `line` diz de qual lista ela

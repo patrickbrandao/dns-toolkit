@@ -179,6 +179,7 @@ func contents(typ uint16, data [][]byte) string {
 
 func (c *run) liveChildren(w *iterate.Walker) {
 	var bad issues
+	ck := chkChildren.citing(report.None("RFC 1034 §4.2.1")) // until a DS is wrong
 	asked, total := 0, 0
 	for _, n := range c.names {
 		if !c.cuts[n] || c.hidden(n) {
@@ -216,11 +217,15 @@ func (c *run) liveChildren(w *iterate.Walker) {
 		if err != nil {
 			bad.add("%s: no DNSKEY: %v", n, err)
 		} else if !match {
+			ck = chkChildren
 			bad.add("%s: the DS matches no key", n)
 		}
 	}
 	if total > 0 {
-		c.settle(chkChildren, report.StatusFail, bad, fmt.Sprintf("%d of %d", asked, total))
+		if bad.count == 0 {
+			ck = chkChildren
+		}
+		c.settle(ck, report.StatusFail, bad, fmt.Sprintf("%d of %d", asked, total))
 	}
 }
 

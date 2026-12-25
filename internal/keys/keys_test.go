@@ -15,6 +15,7 @@ import (
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 	"dnstoolkit/internal/validate"
 )
 
@@ -49,7 +50,7 @@ func TestLab(t *testing.T) {
 		{".", &anchors[0], []string{"anchor.match=PASS", "anchor.new=PASS", "anchor.stale=PASS"}},
 		{".", &internet, []string{"anchor.match=FAIL", "anchor.new=WARN", "anchor.stale=INFO"}},
 	} {
-		r, out := Run(Config{Zone: tc.zone, Ask: lab(), Anchor: tc.anchor})
+		r, out := runChecked(t, Config{Zone: tc.zone, Ask: lab(), Anchor: tc.anchor})
 		for _, w := range tc.want {
 			if !strings.Contains(summary(r), w) {
 				t.Errorf("%s: no %s in %s", tc.zone, w, summary(r))
@@ -62,7 +63,7 @@ func TestLab(t *testing.T) {
 			t.Errorf("%s: a DNSSEC finding changed the default exit code", tc.zone)
 		}
 	}
-	r, _ := Run(Config{Zone: "x.test", Ask: func(string, string, uint16) ([]Reply, error) { return nil, errors.New("nobody") }})
+	r, _ := runChecked(t, Config{Zone: "x.test", Ask: func(string, string, uint16) ([]Reply, error) { return nil, errors.New("nobody") }})
 	if r.Inconclusive == "" {
 		t.Error("no answer must be inconclusive")
 	}
@@ -109,7 +110,7 @@ func TestCDS(t *testing.T) {
 		if tc.second == "" {
 			tc.second = tc.extra
 		}
-		r, _ := Run(Config{Zone: "x.test", Ask: zone(t, key, tc.extra, tc.second, "x.test DS "+have)})
+		r, _ := runChecked(t, Config{Zone: "x.test", Ask: zone(t, key, tc.extra, tc.second, "x.test DS "+have)})
 		if !strings.Contains(summary(r), tc.want) {
 			t.Errorf("%s: %s, want %s", name, summary(r), tc.want)
 		}
@@ -152,14 +153,14 @@ func TestFiles(t *testing.T) {
 			t.Errorf("file %d at %s: %s, want %s", tc.i, tc.at, got, tc.want)
 		}
 	}
-	r, _ := Run(Config{Zone: "x.test", Files: files, Period: 90 * 24 * time.Hour, Now: now})
+	r, _ := runChecked(t, Config{Zone: "x.test", Files: files, Period: 90 * 24 * time.Hour, Now: now})
 	if got := summary(r); got != "coverage.signing=PASS coverage.signing=FAIL coverage.prepublish=PASS" {
 		t.Errorf("%s", got)
 	}
 	if d := r.Results[1].Detail; d != "no active key from 2026-03-01T00:00:00Z to 2026-03-02T00:00:00Z" {
 		t.Errorf("gap: %s", d)
 	}
-	r, _ = Run(Config{Zone: "x.test", Files: files, Period: 24 * time.Hour, Now: now})
+	r, _ = runChecked(t, Config{Zone: "x.test", Files: files, Period: 24 * time.Hour, Now: now})
 	if r.ExitCode(true) != 0 {
 		t.Errorf("a day: %s", summary(r))
 	}
@@ -171,7 +172,8 @@ func TestFiles(t *testing.T) {
 func TestCheckIDsAreUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for _, c := range checks {
-		if seen[c.ID] || c.RFC == "" {
+		reporttest.Check(t, c.ID, c.Ref)
+		if seen[c.ID] {
 			t.Errorf("bad check %+v", c)
 		}
 		seen[c.ID] = true
@@ -188,7 +190,7 @@ func TestUnsupportedAlgorithm(t *testing.T) {
 	ds := DS("x.test", key, 2)[0]
 	ask := zone(t, signer, "@ CDS "+ds, "@ CDS "+ds, "x.test DS "+ds)
 	anchor := validate.Anchor{Zone: "x.test", Keys: []dnssec.Key{key}}
-	r, _ := Run(Config{Zone: "x.test", Anchor: &anchor, Ask: func(z, name string, typ uint16) ([]Reply, error) {
+	r, _ := runChecked(t, Config{Zone: "x.test", Anchor: &anchor, Ask: func(z, name string, typ uint16) ([]Reply, error) {
 		replies, err := ask(z, name, typ)
 		for i, r := range replies {
 			m := &dnsmsg.Message{Flags: r.Msg.Flags, Questions: r.Msg.Questions, Authorities: nil}
@@ -223,7 +225,7 @@ func TestSHA1BesideSHA256(t *testing.T) {
 	now := time.Now()
 	key := dnssec.NewSigner("a", now.Add(-time.Hour), now.Add(time.Hour))
 	bad := DS("y.test", key.Key, 2)[0]
-	r, _ := Run(Config{Zone: "x.test", Ask: zone(t, key, "", "", "x.test DS "+DS("x.test", key.Key, 1)[0]+"\nx.test DS "+bad)})
+	r, _ := runChecked(t, Config{Zone: "x.test", Ask: zone(t, key, "", "", "x.test DS "+DS("x.test", key.Key, 1)[0]+"\nx.test DS "+bad)})
 	if !strings.Contains(summary(r), "ds.match=FAIL") {
 		t.Errorf("%s", summary(r))
 	}
@@ -233,7 +235,7 @@ func TestSHA1BesideSHA256(t *testing.T) {
 func TestNamesThatAreNotZones(t *testing.T) {
 	ask := zone(t, nil, "www.x.test A 192.0.2.1", "www.x.test A 192.0.2.1", "")
 	for name, want := range map[string]string{"none.x.test": "does not exist", "www.x.test": "zone x.test.", "x.test": ""} {
-		r, _ := Run(Config{Zone: name, Ask: ask})
+		r, _ := runChecked(t, Config{Zone: name, Ask: ask})
 		if (want == "") != (r.Inconclusive == "") || !strings.Contains(r.Inconclusive, want) {
 			t.Errorf("%s: %q, %s", name, r.Inconclusive, summary(r))
 		}
@@ -247,9 +249,17 @@ func TestDigests(t *testing.T) {
 		digests          []uint8
 		shown, forParent int
 	}{{nil, 2, 1}, {[]uint8{4}, 1, 1}, {[]uint8{1, 2, 4}, 3, 3}} {
-		r, out := Run(Config{Zone: "x.test", Ask: zone(t, key, "", "", ""), Digests: tc.digests})
+		r, out := runChecked(t, Config{Zone: "x.test", Ask: zone(t, key, "", "", ""), Digests: tc.digests})
 		if n := strings.Count(r.Find("ds.present").Detail, " 15 "); len(out.Keys[0].DS) != tc.shown || n != tc.forParent {
 			t.Errorf("%v: %d shown, %d for the parent", tc.digests, len(out.Keys[0].DS), n)
 		}
 	}
+}
+
+// runChecked is Run, and checks the level of every result.
+func runChecked(t *testing.T, cfg Config) (*report.Report, Outcome) {
+	t.Helper()
+	r, out := Run(cfg)
+	reporttest.Results(t, r.Results)
+	return r, out
 }

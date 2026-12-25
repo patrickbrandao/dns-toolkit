@@ -135,7 +135,10 @@ the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 1. **No network in unit tests.** Integration tests use `internal/mockdns` on
    ephemeral ports. Never rely on public resolvers in `go test`.
 2. **Every check is a `Result`** with `ID`, `Group`, `Check`, `Status`,
-   `Required`, `Detail`, `RFC`. IDs are public: never rename or reuse one.
+   `Required`, `Detail`, `RFC`, `Level`. IDs are public: never rename or reuse one.
+   `Level` is MUST, SHOULD, MAY or NONE, read in the text of the cited section and not taken
+   from the status or from `Required`. Citations are `report.Must("RFC 7766 §5")`,
+   `report.Should`, `report.May` or `report.None`, so that none lacks a level.
    Statuses: PASS, FAIL, WARN, INFO, SKIP.
 3. **Required vs optional:** only hard RFC 1035/7766 basics (UDP, TCP, response
    header) are `Required: true`. Optional transports (DoT/DoH), DNSSEC and
@@ -156,12 +159,14 @@ the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 
 1. Decide group, RFC and whether it is required. `define(...)` it in
    `internal/checker/registry.go` with a stable `<group>.<slug>` ID, then report
-   with `add(r, chkX, ...)`, a concise `Detail` and the RFC section string.
+   with `add(r, chkX, ...)`, a concise `Detail` and the RFC section with its level.
 2. Build queries with `client.QuerySpec`; use `ExchangeUDP/TCP/TLS/DoH`
    so ID validation and parsing stay centralized.
 3. Cover the feature in `internal/mockdns` so `internal/checker/checker_test.go`
    can assert PASS/FAIL offline.
-4. Update `docs/RFC-CHECKLIST.md` and `README.md` if user-visible.
+4. Add the ID to the table of levels in `docs/RFC-CHECKLIST.md`, with the text it is based on:
+   the tests compare it with the results (`internal/report/reporttest`). Update `README.md`
+   if user-visible.
 
 ## Adding a program
 

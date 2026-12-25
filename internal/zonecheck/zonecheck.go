@@ -26,46 +26,49 @@ const (
 type check struct {
 	ID, Group, Title string
 	Required         bool // servers refuse to load, or misread, a zone that fails it
-	RFC              string
+	Ref              report.Ref
 }
 
+// citing is ck for a result that another section, or another level, is about.
+func (ck check) citing(ref report.Ref) check { ck.Ref = ref; return ck }
+
 var (
-	chkSyntax   = check{"zone.syntax", groupZone, "Records can be read", true, "RFC 1035 §5"}
-	chkSOA      = check{"zone.soa", groupZone, "One SOA record, at the top", true, "RFC 1035 §5.2"}
-	chkNS       = check{"zone.ns", groupZone, "NS records at the top", true, "RFC 1034 §4.2.1"}
-	chkNSCount  = check{"zone.ns-count", groupZone, "At least two nameservers", false, "RFC 2182 §5"}
-	chkOutside  = check{"zone.outside", groupZone, "Every name is inside the zone", false, "RFC 1035 §5.2"}
-	chkTimers   = check{"zone.timers", groupZone, "Refresh, retry, expire and negative TTL make sense", false, "RFC 1912 §2.2"}
-	chkZonemd   = check{"zone.digest", groupZone, "ZONEMD matches the data", false, "RFC 8976 §4"}
-	chkAlias    = check{"data.cname", groupData, "An alias has no other data", true, "RFC 2181 §10.1"}
-	chkNSTarget = check{"data.ns-target", groupData, "Nameservers inside the zone have addresses", true, "RFC 1035 §3.3.11"}
-	chkGlue     = check{"data.glue", groupData, "Delegations have the glue they need", true, "RFC 1034 §4.2.1"}
-	chkTargets  = check{"data.targets", groupData, "MX and SRV targets inside the zone have addresses", false, "RFC 2181 §10.3"}
-	chkOccluded = check{"data.occluded", groupData, "No data hidden by a delegation or DNAME", false, "RFC 2136 §7.18"}
-	chkDup      = check{"data.duplicates", groupData, "No repeated records", false, "RFC 2181 §5"}
-	chkTTLSame  = check{"data.ttl-equal", groupData, "Records of a set have the same TTL", false, "RFC 2181 §5.2"}
-	chkTTL      = check{"data.ttl-range", groupData, "TTLs are reasonable", false, "RFC 1912 §2.2"}
-	chkHosts    = check{"data.hostnames", groupData, "Host names use only letters, digits and hyphens", false, "RFC 1123 §2.1"}
-	chkWildcard = check{"data.wildcards", groupData, "Wildcards work as expected", false, "RFC 4592 §4"}
-	chkMail     = check{"data.mail", groupData, "Mail records", false, "RFC 7208 §3"}
+	chkSyntax   = check{"zone.syntax", groupZone, "Records can be read", true, report.None("RFC 1035 §5")}
+	chkSOA      = check{"zone.soa", groupZone, "One SOA record, at the top", true, report.None("RFC 1035 §5.2")}
+	chkNS       = check{"zone.ns", groupZone, "NS records at the top", true, report.None("RFC 1034 §4.2.1")}
+	chkNSCount  = check{"zone.ns-count", groupZone, "At least two nameservers", false, report.None("RFC 2182 §5")}
+	chkOutside  = check{"zone.outside", groupZone, "Every name is inside the zone", false, report.None("RFC 1035 §5.2")}
+	chkTimers   = check{"zone.timers", groupZone, "Refresh, retry, expire and negative TTL make sense", false, report.None("RFC 1912 §2.2")}
+	chkZonemd   = check{"zone.digest", groupZone, "ZONEMD matches the data", false, report.Must("RFC 8976 §4")}
+	chkAlias    = check{"data.cname", groupData, "An alias has no other data", true, report.None("RFC 2181 §10.1")}
+	chkNSTarget = check{"data.ns-target", groupData, "Nameservers inside the zone have addresses", true, report.None("RFC 1035 §3.3.11")}
+	chkGlue     = check{"data.glue", groupData, "Delegations have the glue they need", true, report.None("RFC 1034 §4.2.1")}
+	chkTargets  = check{"data.targets", groupData, "MX and SRV targets inside the zone have addresses", false, report.None("RFC 2181 §10.3")}
+	chkOccluded = check{"data.occluded", groupData, "No data hidden by a delegation or DNAME", false, report.None("RFC 2136 §7.18")}
+	chkDup      = check{"data.duplicates", groupData, "No repeated records", false, report.None("RFC 2181 §5")}
+	chkTTLSame  = check{"data.ttl-equal", groupData, "Records of a set have the same TTL", false, report.None("RFC 2181 §5.2")}
+	chkTTL      = check{"data.ttl-range", groupData, "TTLs are reasonable", false, report.None("RFC 1912 §2.2")}
+	chkHosts    = check{"data.hostnames", groupData, "Host names use only letters, digits and hyphens", false, report.None("RFC 1123 §2.1")}
+	chkWildcard = check{"data.wildcards", groupData, "Wildcards work as expected", false, report.None("RFC 4592 §4")}
+	chkMail     = check{"data.mail", groupData, "Mail records", false, report.Must("RFC 7208 §3.1, §3.2")}
 
-	chkSigned     = check{"dnssec.signed", groupDNSSEC, "Zone is signed", false, "RFC 4035 §2"}
-	chkKeys       = check{"dnssec.keys", groupDNSSEC, "Keys are valid", false, "RFC 4034 §2.1"}
-	chkAlgorithms = check{"dnssec.algorithms", groupDNSSEC, "Algorithms and sizes are up to date", false, "RFC 8624 §3.1"}
-	chkSigs       = check{"dnssec.signatures", groupDNSSEC, "Every set has good signatures", false, "RFC 4035 §2.2"}
-	chkStray      = check{"dnssec.stray", groupDNSSEC, "No signatures or denial records where they do not belong", false, "RFC 4035 §2.2"}
-	chkSigTTL     = check{"dnssec.signature-ttl", groupDNSSEC, "Signatures have the TTL of the data", false, "RFC 4034 §3"}
-	chkExpires    = check{"dnssec.expires", groupDNSSEC, "Signatures stay valid", false, "RFC 6781 §4.4.2"}
-	chkChain      = check{"dnssec.chain", groupDNSSEC, "NSEC or NSEC3 chain is complete", false, "RFC 4035 §2.3"}
-	chkDenialTTL  = check{"dnssec.denial-ttl", groupDNSSEC, "NSEC and NSEC3 have the negative TTL", false, "RFC 9077 §3"}
-	chkNSEC3      = check{"dnssec.nsec3", groupDNSSEC, "NSEC3 without extra iterations or salt", false, "RFC 9276 §3.1"}
-	chkDS         = check{"dnssec.delegations", groupDNSSEC, "Delegations with DS", false, "RFC 4035 §2.4"}
+	chkSigned     = check{"dnssec.signed", groupDNSSEC, "Zone is signed", false, report.None("RFC 4035 §2")}
+	chkKeys       = check{"dnssec.keys", groupDNSSEC, "Keys are valid", false, report.Must("RFC 4034 §2.1.1, §2.1.2")}
+	chkAlgorithms = check{"dnssec.algorithms", groupDNSSEC, "Algorithms and sizes are up to date", false, report.Must("RFC 9904 §3, RFC 9905 §2")}
+	chkSigs       = check{"dnssec.signatures", groupDNSSEC, "Every set has good signatures", false, report.Must("RFC 4035 §2.2")}
+	chkStray      = check{"dnssec.stray", groupDNSSEC, "No signatures or denial records where they do not belong", false, report.Must("RFC 4035 §2.2, §2.3, §2.4")}
+	chkSigTTL     = check{"dnssec.signature-ttl", groupDNSSEC, "Signatures have the TTL of the data", false, report.Must("RFC 4034 §3")}
+	chkExpires    = check{"dnssec.expires", groupDNSSEC, "Signatures stay valid", false, report.None("RFC 6781 §4.4.2")}
+	chkChain      = check{"dnssec.chain", groupDNSSEC, "NSEC or NSEC3 chain is complete", false, report.Must("RFC 4035 §2.3, RFC 5155 §7.1")}
+	chkDenialTTL  = check{"dnssec.denial-ttl", groupDNSSEC, "NSEC and NSEC3 have the negative TTL", false, report.Must("RFC 9077 §3")}
+	chkNSEC3      = check{"dnssec.nsec3", groupDNSSEC, "NSEC3 without extra iterations or salt", false, report.Must("RFC 9276 §3.1")}
+	chkDS         = check{"dnssec.delegations", groupDNSSEC, "Delegations with DS", false, report.Should("RFC 4035 §2.4")}
 
-	chkSerial    = check{"live.serial", groupLive, "Servers have this serial", false, "RFC 1034 §4.3.5"}
-	chkSame      = check{"live.records", groupLive, "Server returns these records", false, "RFC 1034 §4.3.5"}
-	chkParent    = check{"live.parent", groupLive, "Parent has the NS and a DS of this zone", false, "RFC 1034 §4.2.2"}
-	chkChildren  = check{"live.children", groupLive, "Delegated zones answer and match their DS", false, "RFC 4035 §5.2"}
-	chkOutsiders = check{"live.targets", groupLive, "Targets outside the zone have addresses", false, "RFC 1912 §2.4"}
+	chkSerial    = check{"live.serial", groupLive, "Servers have this serial", false, report.None("RFC 1034 §4.3.5")}
+	chkSame      = check{"live.records", groupLive, "Server returns these records", false, report.None("RFC 1034 §4.3.5")}
+	chkParent    = check{"live.parent", groupLive, "Parent has the NS and a DS of this zone", false, report.None("RFC 1034 §4.2.2")}
+	chkChildren  = check{"live.children", groupLive, "Delegated zones answer and match their DS", false, report.Should("RFC 4035 §2.4, §5.2")}
+	chkOutsiders = check{"live.targets", groupLive, "Targets outside the zone have addresses", false, report.None("RFC 1912 §2.4")}
 
 	checks = []check{chkSyntax, chkSOA, chkNS, chkNSCount, chkOutside, chkTimers, chkZonemd, chkAlias, chkNSTarget, chkGlue, chkTargets, chkOccluded,
 		chkDup, chkTTLSame, chkTTL, chkHosts, chkWildcard, chkMail, chkSigned, chkKeys, chkAlgorithms, chkSigs, chkStray, chkSigTTL, chkExpires,
@@ -120,7 +123,7 @@ func (i *issues) String() string {
 }
 
 func (c *run) add(ck check, name string, st report.Status, format string, a ...any) {
-	c.r.Add(report.Result{ID: ck.ID, Group: ck.Group, Check: ck.Title, Name: name, Status: st, Required: ck.Required, Detail: fmt.Sprintf(format, a...), RFC: ck.RFC})
+	c.r.Add(report.Result{ID: ck.ID, Group: ck.Group, Check: ck.Title, Name: name, Status: st, Required: ck.Required, Detail: fmt.Sprintf(format, a...), RFC: ck.Ref.RFC, Level: ck.Ref.Level})
 }
 
 // settle adds bad with the issues, or PASS with the detail.

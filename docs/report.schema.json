@@ -56,6 +56,10 @@
         "required": { "type": "boolean", "description": "A failure changes the default exit code." },
         "detail": { "type": "string" },
         "rfc": { "type": "string" },
+        "level": {
+          "enum": ["MUST", "SHOULD", "MAY", "NONE"],
+          "description": "How strongly the cited RFC states what was checked; MUST includes MUST NOT and SHALL, and SHOULD includes SHOULD NOT and RECOMMENDED. NONE when the text does not use these words for it, as before RFC 2119, or the result only informs. Unrelated to \"required\". Always present from dns-toolkit 1.10.0 on."
+        },
         "latency_ms": { "$ref": "#/$defs/milliseconds" },
         "has_latency": { "type": "boolean" }
       }

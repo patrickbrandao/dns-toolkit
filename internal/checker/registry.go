@@ -108,8 +108,11 @@ func typeCheck(t uint16) check {
 	return check{ID: "types." + strings.ToLower(name), Group: groupTypes, Title: name}
 }
 
-// add records the outcome of ck with the severity from its definition.
-func add(r *report.Report, ck check, name string, status report.Status, detail, rfc string, lat time.Duration) {
+// add records the outcome of ck with the severity from its definition. ref is the
+// section that the result is about, with the level read in its text. A warning or
+// failure only has MUST or SHOULD when it goes against that section: optional
+// protocols, such as DNS over TLS, that the server does not offer have none.
+func add(r *report.Report, ck check, name string, status report.Status, detail string, ref report.Ref, lat time.Duration) {
 	r.Add(report.Result{
 		ID:        ck.ID,
 		Group:     ck.Group,
@@ -118,7 +121,8 @@ func add(r *report.Report, ck check, name string, status report.Status, detail, 
 		Status:    status,
 		Required:  ck.Required,
 		Detail:    detail,
-		RFC:       rfc,
+		RFC:       ref.RFC,
+		Level:     ref.Level,
 		Latency:   lat,
 		LatencyMS: report.Millis(lat),
 		HasTime:   lat > 0,

@@ -336,7 +336,7 @@ func TypeBitmap(types []uint16) []byte {
 	return out
 }
 
-// Algorithms has the DNSSEC algorithm mnemonics (RFC 8624 and the IANA registry).
+// Algorithms has the DNSSEC algorithm mnemonics (the IANA registry, RFC 9904).
 var Algorithms = map[uint8]string{
 	1: "RSAMD5", 2: "DH", 3: "DSA", 5: "RSASHA1", 6: "DSA-NSEC3-SHA1", 7: "NSEC3RSASHA1", 8: "RSASHA256", 10: "RSASHA512",
 	12: "ECC-GOST", 13: "ECDSAP256SHA256", 14: "ECDSAP384SHA384", 15: "ED25519", 16: "ED448",

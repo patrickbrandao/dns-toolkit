@@ -46,7 +46,7 @@ func TestFaultsAreFound(t *testing.T) {
 		if faults.Drop > 0 {
 			timeout = 20 * time.Millisecond
 		}
-		rep := Run(Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/",
+		rep := runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/",
 			Timeout: timeout, Names: []string{"example.test"}, Types: []uint16{1}, Samples: 1})
 		srv.Stop()
 		for id, want := range tc.want {

@@ -220,6 +220,7 @@ func updateTest(c *C) {
 	c.exit(res, 0)
 	if c.decode(res, &r) {
 		c.want(r, "PASS", "", "update.accepted", "update.add", "update.visible", "update.prerequisite", "update.delete", "update.gone", "update.unsigned")
+		c.levels(r, map[string]string{"update.unsigned": "MUST", "update.add": "NONE"})
 	}
 	c.exit(c.run("dns-update", c.t.b.udp(), "keyed.test"), 1)
 	c.exit(c.runWith(o, "dns-update", "-tsig", keyName+":"+base64.StdEncoding.EncodeToString([]byte("another secret")), c.t.b.udp(), "keyed.test"), 1)

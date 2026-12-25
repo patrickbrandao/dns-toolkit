@@ -20,7 +20,7 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 			m, raw, lat, err := c.ExchangeUDP(spec)
 			if err != nil {
 				add(r, typeCheck(t), name, report.StatusWarn,
-					"no response: "+client.DescribeErr(err), "RFC 1035 §3.2.2", lat)
+					"no response: "+client.DescribeErr(err), report.None("RFC 1035 §3.2.2"), lat)
 				continue
 			}
 			note := ""
@@ -28,7 +28,7 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 				tm, traw, tlat, terr := c.ExchangeTCP(client.QuerySpec{Name: name, Type: t, RD: true, EDNS: true})
 				if terr != nil {
 					add(r, typeCheck(t), name, report.StatusWarn,
-						"TC=1 over UDP and TCP retry failed: "+client.DescribeErr(terr), "RFC 7766", lat)
+						"TC=1 over UDP and TCP retry failed: "+client.DescribeErr(terr), report.Must("RFC 7766 §5"), lat)
 					continue
 				}
 				m, raw = tm, traw
@@ -40,7 +40,7 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 			case dnsmsg.RcodeNoError:
 				if isReferral(m) {
 					add(r, typeCheck(t), name, report.StatusInfo,
-						note+"referral to other servers; type not exercised", "RFC 2308 §2.2", lat)
+						note+"referral to other servers; type not exercised", report.None("RFC 2308 §2.2"), lat)
 					continue
 				}
 				if len(m.Answers) == 0 {
@@ -49,28 +49,28 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 						det += ", SOA in authority"
 					}
 					add(r, typeCheck(t), name, report.StatusPass,
-						det, "RFC 1035 §4.1, RFC 2308", lat)
+						det, report.None("RFC 1035 §4.1, RFC 2308"), lat)
 					continue
 				}
 				det := note + fmt.Sprintf("%d answer(s), %dB: %s", len(m.Answers), len(raw), answerSummary(m, 2))
 				add(r, typeCheck(t), name, report.StatusPass,
-					det, "RFC 1035 §3.2.2", lat)
+					det, report.None("RFC 1035 §3.2.2"), lat)
 			case dnsmsg.RcodeNXDomain:
 				det := "NXDOMAIN — the name does not exist"
 				if hasSOA(m.Authorities) {
 					det += "; SOA present for negative caching"
 				}
 				add(r, typeCheck(t), name, report.StatusWarn,
-					det, "RFC 2308", lat)
+					det, report.None("RFC 2308"), lat)
 			case dnsmsg.RcodeFormErr, dnsmsg.RcodeNotImp:
 				add(r, typeCheck(t), name, report.StatusWarn,
-					fmt.Sprintf("type not supported (RCODE=%s)", m.ExtendedRcodeName()), "RFC 1035 §3.2.2", lat)
+					fmt.Sprintf("type not supported (RCODE=%s)", m.ExtendedRcodeName()), report.None("RFC 1035 §3.2.2"), lat)
 			case dnsmsg.RcodeRefused:
 				add(r, typeCheck(t), name, report.StatusWarn,
-					"query refused by server", "RFC 1035 §4.1.1", lat)
+					"query refused by server", report.None("RFC 1035 §4.1.1"), lat)
 			default:
 				add(r, typeCheck(t), name, report.StatusWarn,
-					fmt.Sprintf("unexpected RCODE=%s", m.ExtendedRcodeName()), "RFC 1035 §4.1.1", lat)
+					fmt.Sprintf("unexpected RCODE=%s", m.ExtendedRcodeName()), report.None("RFC 1035 §4.1.1"), lat)
 			}
 		}
 	}

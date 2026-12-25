@@ -24,7 +24,7 @@ pergunta sem CD mostra se ele também valida (bit AD, ou SERVFAIL no que é fals
 | ID | Verificação |
 |---|---|
 | `chain.zone` | Chaves de cada zona provadas pela âncora ou pelo DS |
-| `chain.algorithms` | Algoritmos e tamanhos de chave atuais (RFC 8624) |
+| `chain.algorithms` | Algoritmos e tamanhos de chave atuais (RFC 9904, que substituiu a RFC 8624) |
 | `answer.secure` | Resposta provada |
 | `answer.nsec3` | NSEC3 sem iterações nem salt (RFC 9276) |
 | `answer.expires` | Validade das assinaturas, com `-expires` |

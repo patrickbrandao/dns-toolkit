@@ -9,6 +9,7 @@ import (
 	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 	"dnstoolkit/internal/tsig"
 )
 
@@ -31,7 +32,9 @@ func start(t *testing.T, accept bool, key *tsig.Key) answer.Server {
 	return srv
 }
 
-func statuses(r *report.Report) string {
+func statuses(t *testing.T, r *report.Report) string {
+	t.Helper()
+	reporttest.Results(t, r.Results)
 	var out []string
 	for _, x := range r.Results {
 		out = append(out, strings.TrimPrefix(x.ID, "update.")+"="+string(x.Status))
@@ -57,7 +60,7 @@ func TestServerTest(t *testing.T) {
 		{"wrong key", true, key, other, true, "unsigned=PASS accepted=FAIL", true},
 	} {
 		r := Test(start(t, tc.accept, tc.server), "u.test", tc.client, tc.write)
-		if got := statuses(r); got != tc.want || (r.ExitCode(false) != 0) != tc.requiredFailure {
+		if got := statuses(t, r); got != tc.want || (r.ExitCode(false) != 0) != tc.requiredFailure {
 			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
 		}
 	}
@@ -124,7 +127,8 @@ func TestScriptIsReadAsNsupdateDoes(t *testing.T) {
 func TestCheckIDsAreUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for _, c := range checks {
-		if seen[c.id] || c.rfc == "" || !strings.HasPrefix(c.id, "update.") {
+		reporttest.Check(t, c.id, c.ref)
+		if seen[c.id] || !strings.HasPrefix(c.id, "update.") {
 			t.Errorf("bad check %+v", c)
 		}
 		seen[c.id] = true
@@ -149,10 +153,10 @@ func TestPolicyByName(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := Test(srv, "u.test", nil, false)
-	if got := statuses(r); got != "accepted=WARN" || r.ExitCode(false) != 0 || r.ExitCode(true) != 1 {
+	if got := statuses(t, r); got != "accepted=WARN" || r.ExitCode(false) != 0 || r.ExitCode(true) != 1 {
 		t.Errorf("%s: %+v", got, r.Results)
 	}
-	if got := statuses(Test(srv, "u.test", nil, true)); got != "accepted=PASS add=FAIL" {
+	if got := statuses(t, Test(srv, "u.test", nil, true)); got != "accepted=PASS add=FAIL" {
 		t.Error(got)
 	}
 }

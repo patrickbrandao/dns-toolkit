@@ -17,7 +17,7 @@ func runDNSSEC(r *report.Report, c *client.Client, cfg Config) {
 		m, _, lat, err := c.ExchangeUDP(spec)
 		if err != nil {
 			add(r, chkDNSKEYQuery, name, report.StatusWarn,
-				client.DescribeErr(err), "RFC 4035 §4.1", lat)
+				client.DescribeErr(err), report.None("RFC 4035 §4.1"), lat)
 			continue
 		}
 		// DNSKEY sets of signed zones often exceed the UDP buffer.
@@ -25,14 +25,14 @@ func runDNSSEC(r *report.Report, c *client.Client, cfg Config) {
 			tm, _, tlat, terr := c.ExchangeTCP(spec)
 			if terr != nil {
 				add(r, chkDNSKEYQuery, name, report.StatusWarn,
-					"TC=1 over UDP and TCP retry failed: "+client.DescribeErr(terr), "RFC 7766 §5", tlat)
+					"TC=1 over UDP and TCP retry failed: "+client.DescribeErr(terr), report.Must("RFC 7766 §5"), tlat)
 				continue
 			}
 			m, lat = tm, lat+tlat
 		}
 		if info, ok := optInfo(m); ok && info.DO {
 			add(r, chkDOBit, name, report.StatusPass,
-				"DO bit echoed", "RFC 3225, RFC 4035 §3.2.1", 0)
+				"DO bit echoed", report.Must("RFC 3225 §3"), 0)
 		}
 		var keys, sigs int
 		for _, rr := range m.Answers {
@@ -49,27 +49,27 @@ func runDNSSEC(r *report.Report, c *client.Client, cfg Config) {
 			case keys > 0 && sigs > 0:
 				add(r, chkDNSKEY, name, report.StatusPass,
 					fmt.Sprintf("signed zone: %d DNSKEY, %d RRSIG, AD=%v", keys, sigs, m.AD()),
-					"RFC 4034, RFC 4035", lat)
+					report.Must("RFC 4035 §2.2"), lat)
 			case keys > 0:
 				add(r, chkDNSKEY, name, report.StatusWarn,
-					fmt.Sprintf("%d DNSKEY record(s) without RRSIG", keys), "RFC 4035 §2.2", lat)
+					fmt.Sprintf("%d DNSKEY record(s) without RRSIG", keys), report.Must("RFC 4035 §2.2"), lat)
 			default:
 				add(r, chkDNSKEY, name, report.StatusInfo,
 					"no DNSKEY in answer (zone not signed or answer is non-authoritative)",
-					"RFC 4035 §3.1.1", lat)
+					report.None("RFC 4035 §3.1.1"), lat)
 			}
 			add(r, chkADFlag, name, report.StatusInfo,
-				fmt.Sprintf("AD=%v with DO=1", m.AD()), "RFC 4035 §3.2.3", 0)
+				fmt.Sprintf("AD=%v with DO=1", m.AD()), report.None("RFC 4035 §3.2.3"), 0)
 		case dnsmsg.RcodeNXDomain:
 			add(r, chkDNSKEY, name, report.StatusInfo,
-				"NXDOMAIN for DNSKEY (name does not exist)", "RFC 4035", lat)
+				"NXDOMAIN for DNSKEY (name does not exist)", report.None("RFC 4035"), lat)
 		case dnsmsg.RcodeServFail:
 			add(r, chkDNSKEY, name, report.StatusWarn,
 				"SERVFAIL for DNSKEY with DO=1 (possible DNSSEC validation failure)",
-				"RFC 4035 §3.2", lat)
+				report.None("RFC 4035 §3.2"), lat)
 		default:
 			add(r, chkDNSKEY, name, report.StatusWarn,
-				"DNSKEY answered with "+m.ExtendedRcodeName(), "RFC 4035 §3.1.1", lat)
+				"DNSKEY answered with "+m.ExtendedRcodeName(), report.None("RFC 4035 §3.1.1"), lat)
 		}
 	}
 }

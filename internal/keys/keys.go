@@ -31,34 +31,40 @@ const (
 	groupCoverage = "Key files"
 )
 
-type check struct{ ID, Group, Title, RFC string }
+type check struct {
+	ID, Group, Title string
+	Ref              report.Ref
+}
+
+// citing is ck for a result that another section, or another level, is about.
+func (ck check) citing(ref report.Ref) check { ck.Ref = ref; return ck }
 
 // None of the checks is required: DNSSEC never affects the default exit code.
 var (
-	chkPresent    = check{"keys.present", groupKeys, "Zone has DNSKEY records", "RFC 4035 §2.1"}
-	chkSame       = check{"keys.consistent", groupKeys, "Servers return the same keys", "RFC 4035 §2.1"}
-	chkFlags      = check{"keys.flags", groupKeys, "Flags and protocol are valid", "RFC 4034 §2.1"}
-	chkAlgorithms = check{"keys.algorithms", groupKeys, "Algorithms and sizes are up to date", "RFC 8624 §3.1"}
-	chkSigned     = check{"keys.signed", groupKeys, "Key set is signed by a key of its own", "RFC 4035 §2.2"}
-	chkRevoked    = check{"keys.revoked", groupKeys, "Revoked keys", "RFC 5011 §2.1"}
+	chkPresent    = check{"keys.present", groupKeys, "Zone has DNSKEY records", report.Must("RFC 4035 §2.1")}
+	chkSame       = check{"keys.consistent", groupKeys, "Servers return the same keys", report.None("RFC 1034 §4.3.5")}
+	chkFlags      = check{"keys.flags", groupKeys, "Flags and protocol are valid", report.Must("RFC 4034 §2.1.1, §2.1.2")}
+	chkAlgorithms = check{"keys.algorithms", groupKeys, "Algorithms and sizes are up to date", report.Must("RFC 9904 §3, RFC 9905 §2")}
+	chkSigned     = check{"keys.signed", groupKeys, "Key set is signed by a key of its own", report.Must("RFC 4035 §2.2")}
+	chkRevoked    = check{"keys.revoked", groupKeys, "Revoked keys", report.None("RFC 5011 §2.1")}
 
-	chkDS       = check{"ds.present", groupParent, "Parent has DS records", "RFC 4035 §2.4"}
-	chkDSSame   = check{"ds.consistent", groupParent, "Parent servers return the same DS", "RFC 4035 §2.4"}
-	chkDSMatch  = check{"ds.match", groupParent, "DS matches a key that signs", "RFC 4035 §5.2"}
-	chkDSDigest = check{"ds.digest", groupParent, "DS uses a digest that is up to date", "RFC 8624 §3.3"}
+	chkDS       = check{"ds.present", groupParent, "Parent has DS records", report.Should("RFC 4035 §2.4")}
+	chkDSSame   = check{"ds.consistent", groupParent, "Parent servers return the same DS", report.None("RFC 1034 §4.3.5")}
+	chkDSMatch  = check{"ds.match", groupParent, "DS matches a key that signs", report.Should("RFC 4035 §2.4, §5.2")}
+	chkDSDigest = check{"ds.digest", groupParent, "DS uses a digest that is up to date", report.Must("RFC 9904 §4, RFC 9905 §2")}
 
-	chkCDS       = check{"cds.valid", groupSync, "CDS and CDNSKEY agree with the keys", "RFC 7344 §4"}
-	chkCDSSame   = check{"cds.consistent", groupSync, "Servers return the same CDS and CDNSKEY", "RFC 7344 §6.2"}
-	chkCDSSigned = check{"cds.signed", groupSync, "Signed by a key that the DS vouches for", "RFC 7344 §4.1"}
-	chkCDSState  = check{"cds.state", groupSync, "What the parent should do", "RFC 7344 §4.1"}
+	chkCDS       = check{"cds.valid", groupSync, "CDS and CDNSKEY agree with the keys", report.Must("RFC 7344 §4, §4.1")}
+	chkCDSSame   = check{"cds.consistent", groupSync, "Servers return the same CDS and CDNSKEY", report.None("RFC 7344 §6.2")}
+	chkCDSSigned = check{"cds.signed", groupSync, "Signed by a key that the DS vouches for", report.Must("RFC 7344 §4.1")}
+	chkCDSState  = check{"cds.state", groupSync, "What the parent should do", report.None("RFC 7344 §4.1")}
 
-	chkAnchor    = check{"anchor.match", groupAnchor, "Anchor vouches for a key that signs", "RFC 4035 §5"}
-	chkAnchorNew = check{"anchor.new", groupAnchor, "Every signing key is in the anchor", "RFC 5011 §2.2"}
-	chkAnchorOld = check{"anchor.stale", groupAnchor, "Every anchor is still published", "RFC 5011 §2.1"}
+	chkAnchor    = check{"anchor.match", groupAnchor, "Anchor vouches for a key that signs", report.Must("RFC 4035 §5")}
+	chkAnchorNew = check{"anchor.new", groupAnchor, "Every signing key is in the anchor", report.None("RFC 5011 §2.2")}
+	chkAnchorOld = check{"anchor.stale", groupAnchor, "Every anchor is still published", report.None("RFC 5011 §2.1")}
 
-	chkCovered    = check{"coverage.signing", groupCoverage, "There is always a key to sign with", "RFC 6781 §4.1"}
-	chkPrepublish = check{"coverage.prepublish", groupCoverage, "Keys are published before they are used", "RFC 7583 §3.2"}
-	chkFiles      = check{"coverage.published", groupCoverage, "Published keys are those the files say", "RFC 7583 §3.1"}
+	chkCovered    = check{"coverage.signing", groupCoverage, "There is always a key to sign with", report.None("RFC 6781 §4.1")}
+	chkPrepublish = check{"coverage.prepublish", groupCoverage, "Keys are published before they are used", report.None("RFC 7583 §3.2")}
+	chkFiles      = check{"coverage.published", groupCoverage, "Published keys are those the files say", report.None("RFC 7583 §3.1")}
 
 	checks = []check{chkPresent, chkSame, chkFlags, chkAlgorithms, chkSigned, chkRevoked, chkDS, chkDSSame, chkDSMatch, chkDSDigest,
 		chkCDS, chkCDSSame, chkCDSSigned, chkCDSState, chkAnchor, chkAnchorNew, chkAnchorOld, chkCovered, chkPrepublish, chkFiles}
@@ -163,7 +169,7 @@ type run struct {
 }
 
 func (c *run) add(ck check, name string, st report.Status, format string, a ...any) {
-	c.r.Add(report.Result{ID: ck.ID, Group: ck.Group, Check: ck.Title, Name: name, Status: st, Detail: fmt.Sprintf(format, a...), RFC: ck.RFC})
+	c.r.Add(report.Result{ID: ck.ID, Group: ck.Group, Check: ck.Title, Name: name, Status: st, Detail: fmt.Sprintf(format, a...), RFC: ck.Ref.RFC, Level: ck.Ref.Level})
 }
 
 // fetch asks all servers and returns the most common set, comparing them.
@@ -285,7 +291,7 @@ func Run(cfg Config) (*report.Report, Outcome) {
 	start := time.Now()
 	c := &run{cfg: cfg, zone: dnsmsg.LowerName(cfg.Zone)}
 	c.r = &report.Report{Names: []string{dnsmsg.Dotted(c.zone)}, StartedAt: start, Mode: "keys", ToolVersion: version.Version,
-		Labels: report.Labels{Title: "DNSSEC KEYS REPORT", Refs: "RFC 4034 · 4035 · 5011 · 7344 · 8624", Pass: "OK", Core: "WITH FAULTS", Fail: "WITH FAULTS"}}
+		Labels: report.Labels{Title: "DNSSEC KEYS REPORT", Refs: "RFC 4034 · 4035 · 5011 · 7344 · 9904", Pass: "OK", Core: "WITH FAULTS", Fail: "WITH FAULTS"}}
 	out := Outcome{Keys: []Info{}, DS: []string{}}
 	if cfg.Ask != nil {
 		c.online(&out)
@@ -433,7 +439,11 @@ func (c *run) keyChecks(keys []dnssec.Key) {
 		c.add(chkFlags, "", report.StatusPass, "%s", plural(len(keys), "key", "keys"))
 	}
 	if len(weak) > 0 {
-		c.add(chkAlgorithms, "", report.StatusWarn, "%s", strings.Join(weak, "; "))
+		ck := chkAlgorithms
+		if !slices.ContainsFunc(keys, func(k dnssec.Key) bool { return !k.Revoked() && validate.WeakAlgorithm(k) }) {
+			ck = ck.citing(validate.KeySizeRef)
+		}
+		c.add(ck, "", report.StatusWarn, "%s", strings.Join(weak, "; "))
 	} else {
 		c.add(chkAlgorithms, "", report.StatusPass, "")
 	}
@@ -483,7 +493,8 @@ func (c *run) signing(set *dnssec.RRset, keys []dnssec.Key) map[uint16]bool {
 	case len(names) == 0:
 		c.add(chkSigned, "", report.StatusFail, "%s", strings.Join(append(faults, unknown...), "; "))
 	case len(faults) > 0:
-		c.add(chkSigned, "", report.StatusWarn, "%s; %s", strings.Join(names, ", "), strings.Join(append(faults, unknown...), "; "))
+		// The section asks for one good signature, and there is one.
+		c.add(chkSigned.citing(report.None("RFC 4035 §2.2")), "", report.StatusWarn, "%s; %s", strings.Join(names, ", "), strings.Join(append(faults, unknown...), "; "))
 	default:
 		c.add(chkSigned, "", report.StatusPass, "%s", strings.Join(append(names, unknown...), "; "))
 	}

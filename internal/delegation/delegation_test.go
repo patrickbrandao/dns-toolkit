@@ -12,6 +12,7 @@ import (
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 )
 
 func labConfig(zone string) Config {
@@ -81,7 +82,7 @@ func TestLab(t *testing.T) {
 		{"www.good.test", 1, []want{{"delegation.parent", "", fail, "part of zone good.test"}}},
 	} {
 		t.Run(tc.zone, func(t *testing.T) {
-			r := Run(labConfig(tc.zone))
+			r := runChecked(t, labConfig(tc.zone))
 			expected := map[*report.Result]bool{}
 			for _, w := range tc.want {
 				res := find(r, w.id, w.name)
@@ -119,7 +120,7 @@ func TestParentServesZone(t *testing.T) {
 	cfg.Exchange = func(_ netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
 		return a.Exchange(spec)
 	}
-	r := Run(cfg)
+	r := runChecked(t, cfg)
 	for _, id := range []string{"delegation.glue", "consistency.parent-child"} {
 		if res := find(r, id, ""); res == nil || res.Status != report.StatusSkip {
 			t.Errorf("%s = %+v, want SKIP", id, res)
@@ -133,7 +134,7 @@ func TestParentServesZone(t *testing.T) {
 func TestUnreachableParentIsInconclusive(t *testing.T) {
 	cfg := labConfig("good.test")
 	cfg.Roots[0].Addr = netip.MustParseAddr("127.0.9.9")
-	r := Run(cfg)
+	r := runChecked(t, cfg)
 	if r.Verdict() != report.VerdictInconclusive || r.Results[0].Status != report.StatusSkip {
 		t.Errorf("verdict %s, results %+v", r.Verdict(), r.Results)
 	}
@@ -142,7 +143,8 @@ func TestUnreachableParentIsInconclusive(t *testing.T) {
 func TestCheckIDsAreUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for _, ck := range checks {
-		if seen[ck.ID] || ck.ID == "" || ck.RFC == "" || ck.Group == "" {
+		reporttest.Check(t, ck.ID, ck.Ref)
+		if seen[ck.ID] || ck.ID == "" || ck.Group == "" {
 			t.Errorf("bad or duplicate check %+v", ck)
 		}
 		seen[ck.ID] = true
@@ -184,7 +186,7 @@ func TestStaleParentServer(t *testing.T) {
 		cfg := labConfig("new.test")
 		cfg.Exchange = exchange(t, map[string][]mockdns.Zone{
 			mockdns.LabRoot: {root}, "127.0.1.1": {zones[0]}, "127.0.1.2": {zones[1]}, "127.0.2.1": {child}})
-		r := Run(cfg)
+		r := runChecked(t, cfg)
 		if res := find(r, "delegation.parent", ""); res == nil || res.Status != report.StatusPass {
 			t.Errorf("%s: %+v", name, res)
 		}
@@ -209,7 +211,7 @@ func TestOnlyIPv6Servers(t *testing.T) {
 		servers["2001:db8::1"], servers["127.0.2.1"] = zone, zone
 		cfg := labConfig("six.test")
 		cfg.IPv6, cfg.Exchange = ipv6, exchange(t, servers)
-		return Run(cfg)
+		return runChecked(t, cfg)
 	}
 	if r := run("", false); r.Verdict() != report.VerdictInconclusive { // the program exits with 1
 		t.Errorf("without IPv6: %s", r.Verdict())
@@ -220,4 +222,12 @@ func TestOnlyIPv6Servers(t *testing.T) {
 	if r := run("six.test NS ns2.six.test\nns2.six.test A 127.0.2.1", false); r.Inconclusive != "" || r.ExitCode(false) != 0 {
 		t.Errorf("one server with IPv4: %s, exit code %d", r.Verdict(), r.ExitCode(false))
 	}
+}
+
+// runChecked is Run, and checks the level of every result.
+func runChecked(t *testing.T, cfg Config) *report.Report {
+	t.Helper()
+	r := Run(cfg)
+	reporttest.Results(t, r.Results)
+	return r
 }

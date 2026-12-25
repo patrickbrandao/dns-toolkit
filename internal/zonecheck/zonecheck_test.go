@@ -14,6 +14,7 @@ import (
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 	"dnstoolkit/internal/zonefile"
 )
 
@@ -32,9 +33,9 @@ sub NS ns.sub
 ns.sub A 192.0.2.3
 `
 
-func check1(text string) *report.Report {
+func check1(t *testing.T, text string) *report.Report {
 	records, errs := zonefile.Parse(strings.NewReader(text), "zone", "x.test", false)
-	return Run(Config{Zone: "x.test", Records: records, Errors: errs})
+	return runChecked(t, Config{Zone: "x.test", Records: records, Errors: errs})
 }
 
 func bad(r *report.Report) string {
@@ -83,7 +84,7 @@ func TestData(t *testing.T) {
 			}
 			text = strings.Replace(text, tc.remove, "", 1)
 		}
-		r := check1(text)
+		r := check1(t, text)
 		if got := bad(r); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
@@ -91,7 +92,7 @@ func TestData(t *testing.T) {
 			t.Errorf("%s: exit code %d", name, r.ExitCode(false))
 		}
 	}
-	if r := check1(""); r.ExitCode(false) != 1 {
+	if r := check1(t, ""); r.ExitCode(false) != 1 {
 		t.Error("an empty zone was accepted")
 	}
 }
@@ -175,7 +176,7 @@ func TestDNSSEC(t *testing.T) {
 			return out
 		}, "dnssec.keys=FAIL dnssec.signatures=FAIL dnssec.stray=WARN dnssec.chain=FAIL"},
 	} {
-		r := Run(Config{Zone: "x.test", Records: wrap(tc.change(signed(t)))})
+		r := runChecked(t, Config{Zone: "x.test", Records: wrap(tc.change(signed(t)))})
 		if got := bad(r); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
@@ -183,11 +184,11 @@ func TestDNSSEC(t *testing.T) {
 			t.Errorf("%s: a DNSSEC finding changed the default exit code", name)
 		}
 	}
-	r := Run(Config{Zone: "x.test", Records: wrap(signed(t)), Expires: 48 * time.Hour})
+	r := runChecked(t, Config{Zone: "x.test", Records: wrap(signed(t)), Expires: 48 * time.Hour})
 	if got := bad(r); got != "dnssec.expires=WARN" {
 		t.Errorf("-expires: %q", got)
 	}
-	r = Run(Config{Zone: "x.test", Records: wrap(signed(t)), Now: time.Now().Add(48 * time.Hour)})
+	r = runChecked(t, Config{Zone: "x.test", Records: wrap(signed(t)), Now: time.Now().Add(48 * time.Hour)})
 	if got := bad(r); got != "dnssec.signatures=FAIL" {
 		t.Errorf("expired: %q", got)
 	}
@@ -196,7 +197,7 @@ func TestDNSSEC(t *testing.T) {
 // Empty RDATA cannot come from a file, but it can come in a transfer.
 func TestEmptyNSEC3PARAM(t *testing.T) {
 	rrs := append(signed(t), dnsmsg.RR{Name: "x.test", Type: dnsmsg.TypeNSEC3PARAM, Class: 1})
-	if got := bad(Run(Config{Zone: "x.test", Records: wrap(rrs)})); !strings.Contains(got, "zone.syntax=FAIL") {
+	if got := bad(runChecked(t, Config{Zone: "x.test", Records: wrap(rrs)})); !strings.Contains(got, "zone.syntax=FAIL") {
 		t.Errorf("%q", got)
 	}
 }
@@ -214,7 +215,7 @@ func TestBINDZones(t *testing.T) {
 		}
 		records, errs := zonefile.Parse(data, f, "example.test", false)
 		data.Close()
-		r := Run(Config{Zone: "example.test", Records: records, Errors: errs})
+		r := runChecked(t, Config{Zone: "example.test", Records: records, Errors: errs})
 		for _, id := range []string{"zone.syntax", "dnssec.keys", "dnssec.signatures", "dnssec.stray", "dnssec.signature-ttl", "dnssec.chain", "dnssec.denial-ttl"} {
 			if x := r.Find(id); x == nil || x.Status != report.StatusPass {
 				t.Errorf("%s: %+v", f, x)
@@ -233,12 +234,12 @@ ns1 3600 IN A 203.0.113.63
 ns2 3600 IN AAAA 2001:db8::63
 `
 	records, errs := zonefile.Parse(strings.NewReader(text), "zone", "example", false)
-	r := Run(Config{Zone: "example", Records: records, Errors: errs})
+	r := runChecked(t, Config{Zone: "example", Records: records, Errors: errs})
 	if x := r.Find("zone.digest"); x == nil || x.Status != report.StatusPass {
 		t.Errorf("%+v", x)
 	}
 	records[len(records)-1].TTL++
-	r = Run(Config{Zone: "example", Records: records})
+	r = runChecked(t, Config{Zone: "example", Records: records})
 	if x := r.Find("zone.digest"); x == nil || x.Status != report.StatusFail {
 		t.Errorf("changed: %+v", x)
 	}
@@ -276,7 +277,7 @@ www A %s
 		"not delegated":  {"nowhere.test", text(1, "192.0.2.1"), "live.parent=FAIL"},
 	} {
 		records, errs := zonefile.Parse(strings.NewReader(tc.text), "zone", tc.zone, false)
-		r := Run(Config{Zone: tc.zone, Records: records, Errors: errs, Live: &Live{Walker: &iterate.Walker{Exchange: mockdns.LabExchange(),
+		r := runChecked(t, Config{Zone: tc.zone, Records: records, Errors: errs, Live: &Live{Walker: &iterate.Walker{Exchange: mockdns.LabExchange(),
 			Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}}}}})
 		if got := bad(r); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
@@ -287,9 +288,18 @@ www A %s
 func TestCheckIDsAreUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for _, c := range checks {
-		if seen[c.ID] || c.RFC == "" {
+		reporttest.Check(t, c.ID, c.Ref)
+		if seen[c.ID] {
 			t.Errorf("bad check %+v", c)
 		}
 		seen[c.ID] = true
 	}
+}
+
+// runChecked is Run, and checks the level of every result.
+func runChecked(t *testing.T, cfg Config) *report.Report {
+	t.Helper()
+	r := Run(cfg)
+	reporttest.Results(t, r.Results)
+	return r
 }

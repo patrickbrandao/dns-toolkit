@@ -34,6 +34,7 @@ type Result struct {
 	Required  bool          `json:"required"`
 	Detail    string        `json:"detail,omitempty"`
 	RFC       string        `json:"rfc,omitempty"`
+	Level     Level         `json:"level"` // how strongly the RFC states it
 	Latency   time.Duration `json:"-"`
 	LatencyMS float64       `json:"latency_ms,omitempty"`
 	HasTime   bool          `json:"has_latency,omitempty"`

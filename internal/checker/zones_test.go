@@ -2,6 +2,10 @@ package checker
 
 import (
 	"context"
+	"encoding/base64"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
@@ -11,6 +15,7 @@ import (
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 )
 
 // against runs the checks for name on a server of the zones.
@@ -27,7 +32,7 @@ func against(t *testing.T, name string, transfer bool, zones ...mockdns.Zone) *r
 	}
 	defer srv.Stop()
 	host, port := splitHostPort(t, srv.UDPAddr)
-	return Run(Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/",
+	return runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/",
 		Timeout: 3 * time.Second, Names: []string{name}, Types: []uint16{dnsmsg.TypeA, dnsmsg.TypeMX}, Samples: 1})
 }
 
@@ -103,7 +108,7 @@ func serve(t *testing.T, name string, handle func(*dnsmsg.Message) *dnsmsg.Messa
 	defer srv.Stop()
 	host, port := splitHostPort(t, srv.UDPAddr)
 	_, tlsPort := splitHostPort(t, srv.DoTAddr)
-	return Run(Config{Server: host, Port: port, TLSPort: tlsPort, Insecure: true, DoHURL: "http://127.0.0.1:1/",
+	return runChecked(t, Config{Server: host, Port: port, TLSPort: tlsPort, Insecure: true, DoHURL: "http://127.0.0.1:1/",
 		Timeout: 3 * time.Second, Names: []string{name}, Types: []uint16{dnsmsg.TypeA}, Samples: 1})
 }
 
@@ -195,6 +200,49 @@ func TestPrivateNetwork(t *testing.T) {
 	for server, want := range map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, "192.0.2.1": false, "8.8.8.8": false} {
 		if got := onPrivateNetwork(context.Background(), &client.Client{Server: server}); got != want {
 			t.Errorf("%s: %v", server, got)
+		}
+	}
+}
+
+// A server of DoH must have both methods, but does not have to offer DoH.
+func TestDoHMethods(t *testing.T) {
+	for _, tc := range []struct {
+		allowed   string
+		post, get report.Status
+		level     report.Level // of the method that does not work
+	}{
+		{"GET POST", report.StatusPass, report.StatusPass, ""},
+		{"GET", report.StatusWarn, report.StatusPass, report.LevelMust},
+		{"POST", report.StatusPass, report.StatusWarn, report.LevelMust},
+		{"", report.StatusWarn, report.StatusWarn, report.LevelNone},
+	} {
+		doh := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.Contains(tc.allowed, r.Method) {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			data, _ := io.ReadAll(r.Body)
+			if r.Method == http.MethodGet {
+				data, _ = base64.RawURLEncoding.DecodeString(r.URL.Query().Get("dns"))
+			}
+			q, err := dnsmsg.Unpack(data)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/dns-message")
+			data, _ = reply(q, dnsmsg.RcodeNoError).Pack()
+			_, _ = w.Write(data)
+		}))
+		r := &report.Report{}
+		checkDoH(r, &client.Client{DoHURL: doh.URL + "/dns-query", Insecure: true, Timeout: 3 * time.Second}, "a.test")
+		doh.Close()
+		reporttest.Results(t, r.Results)
+		for id, want := range map[string]report.Status{"transport.doh-post": tc.post, "transport.doh-get": tc.get} {
+			wantResult(t, r, id, want, "")
+			if res := r.Find(id); res != nil && res.Status == report.StatusWarn && res.Level != tc.level {
+				t.Errorf("%q: %s is %s, want %s", tc.allowed, id, res.Level, tc.level)
+			}
 		}
 	}
 }

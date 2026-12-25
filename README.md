@@ -332,7 +332,7 @@ verificação obrigatória falhou (ou aviso, com `-strict`); `2` = erro de uso.
 ## O que é testado
 
 ### Transportes
-- **UDP** (RFC 1035 §4.2.1) e **TCP** (RFC 1035 §4.2.2, RFC 7766) — obrigatórios.
+- **UDP** (RFC 1035 §4.2.1) e **TCP** (RFC 1035 §4.2.2, RFC 7766 §5) — obrigatórios.
 - Reuso de conexão TCP (RFC 7766 §6.2.1).
 - **DoT** na 853 (RFC 7858): handshake, ALPN `dot`, certificado, consulta.
 - **DoH** (RFC 8484): POST e GET com `application/dns-message`.

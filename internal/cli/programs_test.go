@@ -20,6 +20,7 @@ import (
 
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/report"
 )
 
 var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
@@ -98,6 +99,7 @@ func TestEveryProgramHasEveryFormat(t *testing.T) {
 		name := d.Name()
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			levels := 0
 			for _, args := range calls[name] {
 				for _, format := range []string{"text", "json", "jsonl"} {
 					for _, color := range []bool{false, true} {
@@ -109,13 +111,54 @@ func TestEveryProgramHasEveryFormat(t *testing.T) {
 						if strings.Contains(out, "\x1b") != color {
 							t.Errorf("%q: colours are wrong\n%q", all, out)
 						}
-						if problem := check(format, ansi.ReplaceAllString(out, "")); problem != "" {
+						plain := ansi.ReplaceAllString(out, "")
+						if problem := check(format, plain); problem != "" {
 							t.Errorf("%q: %s\n%s", all, problem, out)
+						}
+						if format != "text" {
+							levels += withLevel(t, plain)
 						}
 					}
 				}
 			}
+			reports := []string{"dns-compliance", "dns-delegation", "dns-keys", "dns-update", "dns-validate", "dns-zonecheck"}
+			if slices.Contains(reports, name) != (levels > 0) {
+				t.Errorf("%d results have a level", levels)
+			}
 		})
+	}
+}
+
+// withLevel counts the results of checks in JSON or JSON Lines, all of which must
+// say how strongly the RFC states the requirement.
+func withLevel(t *testing.T, out string) int {
+	t.Helper()
+	n := 0
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		case map[string]any:
+			if v["rfc"] != nil && v["required"] != nil {
+				n++
+				if level, _ := v["level"].(string); !report.Level(level).Valid() {
+					t.Errorf("%v has the level %q", v["id"], level)
+				}
+			}
+			for _, x := range v {
+				walk(x)
+			}
+		}
+	}
+	for dec := json.NewDecoder(strings.NewReader(out)); ; {
+		var v any
+		if dec.Decode(&v) != nil {
+			return n
+		}
+		walk(v)
 	}
 }
 

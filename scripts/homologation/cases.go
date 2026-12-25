@@ -108,7 +108,7 @@ func usage(c *C, tool string) {
 type report struct {
 	Verdict      string
 	Inconclusive string
-	Results      []struct{ ID, Name, Status, Detail string }
+	Results      []struct{ ID, Name, Status, Detail, Level string }
 	Summary      struct{ Pass, Fail, Warn int }
 	Schema       int `json:"schema_version"`
 	Score        *int
@@ -123,6 +123,15 @@ func (r report) status(id, name string) string {
 		}
 	}
 	return "missing"
+}
+
+// levels checks what the RFC says of each check, as in docs/RFC-CHECKLIST.md.
+func (c *C) levels(r report, want map[string]string) {
+	for _, x := range r.Results {
+		if level := want[x.ID]; level != "" {
+			c.check(x.Level == level, "%s %s is %s, want %s", x.ID, x.Name, x.Level, level)
+		}
+	}
 }
 
 func (r report) failures() string {
@@ -157,6 +166,7 @@ func complianceBIND(c *C) {
 	c.check(r.Verdict == "compliant", "verdict %q", r.Verdict)
 	c.want(r, "PASS", "", "transport.udp", "transport.tcp", "transport.header", "transport.tcp-reuse", "transport.dot", "transport.doh-post",
 		"transport.doh-get", "edns.support", "edns.badvers", "edns.unknown-flag", "edns.no-opt", "negative.nxdomain", "negative.nodata", "security.axfr")
+	c.levels(r, map[string]string{"transport.udp": "MUST", "transport.tcp-reuse": "SHOULD", "protocol.any": "MAY", "transport.header": "NONE", "security.axfr": "SHOULD"})
 	if c.check(r.Schema == 1 && r.Score != nil && *r.Score >= 90, "schema %d, score %v", r.Schema, r.Score) {
 		c.note("%d PASS, %d WARN, %d FAIL; nota %d", r.Summary.Pass, r.Summary.Warn, r.Summary.Fail, *r.Score)
 	}
@@ -168,6 +178,7 @@ func complianceBIND(c *C) {
 		c.check(r.status("transport.dot", "") != "PASS" && r.status("transport.doh-post", "") != "PASS", "self-signed certificate accepted")
 	}
 	text := c.run("dns-compliance", "-insecure", "-samples", "1", "-port", strconv.Itoa(c.t.r.dns), c.t.r.host, "homolog.test")
+	c.check(strings.Contains(text.out, "§ RFC 7766 §6.2.1 · SHOULD"), "no level in the text: %s", text)
 	c.check(text.code == 0 && strings.Contains(text.out, "RESULT: COMPLIANT") && !strings.Contains(text.out, "\x1b["), "text: %s", text)
 }
 

@@ -96,7 +96,7 @@ func TestDane(t *testing.T) {
 			m, _, err := a.Exchange(client.QuerySpec{Name: n, Type: typ, EDNS: true, DO: true})
 			return m, err
 		}}
-		r, _ := Run(Config{Validator: v, Dane: []Dane{{Host: "localhost", Port: tc.port, StartTLS: tc.starttls, Timeout: 5 * time.Second, Roots: pool}}})
+		r, _ := runChecked(t, Config{Validator: v, Dane: []Dane{{Host: "localhost", Port: tc.port, StartTLS: tc.starttls, Timeout: 5 * time.Second, Roots: pool}}})
 		c := r.Find("dane.certificate")
 		if c == nil || c.Status != tc.want || !strings.Contains(c.Detail, tc.detail) || r.Find("dane.tlsa").Status != report.StatusPass {
 			t.Errorf("%s: %+v", name, c)

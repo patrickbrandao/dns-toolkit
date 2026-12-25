@@ -29,7 +29,7 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 		if err != nil {
 			add(r, chkTruncation, name, report.StatusWarn,
 				fmt.Sprintf("%s: %s", dnsmsg.TypeName(t), client.DescribeErr(err)),
-				"RFC 1035 §4.2.1", lat)
+				report.None("RFC 1035 §4.2.1"), lat)
 			untested(r)
 			continue
 		}
@@ -39,34 +39,34 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 			if terr != nil {
 				add(r, chkTruncationTCP, name, report.StatusFail,
 					fmt.Sprintf("TC=1 for %s but TCP retry failed: %s", dnsmsg.TypeName(t), client.DescribeErr(terr)),
-					"RFC 1035 §4.2.1", tlat)
+					report.Must("RFC 1035 §4.2.1, RFC 7766 §5"), tlat)
 				return
 			}
 			if tm.TC() {
 				add(r, chkTruncationTCP, name, report.StatusFail,
 					fmt.Sprintf("TC=1 for %s persists over TCP", dnsmsg.TypeName(t)),
-					"RFC 7766 §6", tlat)
+					report.Must("RFC 1035 §4.2.1, RFC 7766 §5"), tlat)
 				return
 			}
 			add(r, chkTruncation, name, report.StatusPass,
 				fmt.Sprintf("TC=1 for %s (%dB); TCP delivered %d answer(s) (%dB)",
 					dnsmsg.TypeName(t), len(raw), len(tm.Answers), len(traw)),
-				"RFC 1035 §4.2.1, RFC 7766", lat)
+				report.None("RFC 1035 §4.2.1, RFC 2181 §9"), lat)
 			add(r, chkTruncationTCP, name, report.StatusPass,
-				"full response obtained over TCP", "RFC 1035 §4.2.1", tlat)
+				"full response obtained over TCP", report.Must("RFC 1035 §4.2.1, RFC 7766 §5"), tlat)
 			return
 		}
 		if len(raw) > 512 {
 			add(r, chkTruncation, name, report.StatusFail,
 				fmt.Sprintf("%s response is %dB with TC=0: exceeds the advertised 512-byte buffer",
-					dnsmsg.TypeName(t), len(raw)), "RFC 1035 §4.2.1", lat)
+					dnsmsg.TypeName(t), len(raw)), report.None("RFC 1035 §4.2.1"), lat)
 			return
 		}
 	}
 	if !exercised {
 		add(r, chkTruncation, name, report.StatusInfo,
 			"no answer exceeded 512 bytes; TC behaviour not exercised by this name",
-			"RFC 1035 §4.2.1", 0)
+			report.None("RFC 1035 §4.2.1"), 0)
 	}
 }
 
@@ -76,7 +76,7 @@ func checkANY(r *report.Report, c *client.Client, name string) {
 	m, raw, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
 		add(r, chkANY, name, report.StatusWarn,
-			client.DescribeErr(err), "RFC 8482", lat)
+			client.DescribeErr(err), report.None("RFC 8482"), lat)
 		return
 	}
 	switch rc := m.ExtRcode(); rc {
@@ -88,24 +88,24 @@ func checkANY(r *report.Report, c *client.Client, name string) {
 		if len(m.Answers) > 10 {
 			add(r, chkANY, name, report.StatusWarn,
 				fmt.Sprintf("returned %d records (%d types) — amplification risk; RFC 8482 recommends minimal answers",
-					len(m.Answers), len(types)), "RFC 8482 §4.1", lat)
+					len(m.Answers), len(types)), report.May("RFC 8482 §4.1"), lat)
 			return
 		}
 		if len(m.Answers) == 0 && !m.TC() {
 			add(r, chkANY, name, report.StatusInfo,
-				"ANY answered without records; the size of the answer was not exercised", "RFC 8482 §3", lat)
+				"ANY answered without records; the size of the answer was not exercised", report.None("RFC 8482 §3"), lat)
 			return
 		}
 		add(r, chkANY, name, report.StatusPass,
 			fmt.Sprintf("minimal ANY response: %d answer(s), %dB, rcode=NOERROR", len(m.Answers), len(raw)),
-			"RFC 8482", lat)
+			report.May("RFC 8482 §4.1"), lat)
 	case dnsmsg.RcodeNotImp, dnsmsg.RcodeRefused:
 		add(r, chkANY, name, report.StatusInfo,
 			fmt.Sprintf("ANY answered with %s; a small answer is better, because resolvers can cache it", m.ExtendedRcodeName()),
-			"RFC 8482 §3", lat)
+			report.None("RFC 8482 §3"), lat)
 	default:
 		add(r, chkANY, name, report.StatusWarn,
-			"ANY answered with "+m.ExtendedRcodeName(), "RFC 8482", lat)
+			"ANY answered with "+m.ExtendedRcodeName(), report.None("RFC 8482"), lat)
 	}
 }
 
@@ -117,18 +117,18 @@ func checkCaseEcho(r *report.Report, c *client.Client, name string) {
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
 		add(r, chkCaseEcho, name, report.StatusInfo,
-			client.DescribeErr(err), "draft-vixie-dnsext-dns0x20", lat)
+			client.DescribeErr(err), report.None("draft-vixie-dnsext-dns0x20"), lat)
 		return
 	}
 	expected := dnsmsg.ToggleCase(name)
 	if q, ok := m.FirstQuestion(); ok && sameBytes(q.Name, expected) {
 		add(r, chkCaseEcho, name, report.StatusInfo,
 			"server preserves the exact QNAME case (0x20 compatible)",
-			"draft-vixie-dnsext-dns0x20", lat)
+			report.None("draft-vixie-dnsext-dns0x20"), lat)
 	} else {
 		add(r, chkCaseEcho, name, report.StatusInfo,
 			"server normalises QNAME case (legal, 0x20 not supported)",
-			"RFC 1035 §2.3.3", lat)
+			report.None("RFC 1035 §2.3.3"), lat)
 	}
 }
 

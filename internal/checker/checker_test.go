@@ -10,6 +10,7 @@ import (
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 )
 
 func newQueryForTest(name string) (*dnsmsg.Message, error) {
@@ -54,7 +55,7 @@ func TestRunAgainstMock(t *testing.T) {
 		Names:    []string{"example.test"},
 		Samples:  2,
 	}
-	rep := Run(cfg)
+	rep := runChecked(t, cfg)
 	if rep.Summary.RequiredFailure != 0 {
 		for _, r := range rep.Results {
 			if r.Required && r.Status == report.StatusFail {
@@ -180,4 +181,12 @@ func TestValidateResponseRejectsBadHeaders(t *testing.T) {
 	if !strings.Contains(joined, "QR") {
 		t.Errorf("issues do not mention QR: %s", joined)
 	}
+}
+
+// runChecked is Run, and checks the level of every result.
+func runChecked(t *testing.T, cfg Config) *report.Report {
+	t.Helper()
+	r := Run(cfg)
+	reporttest.Results(t, r.Results)
+	return r
 }

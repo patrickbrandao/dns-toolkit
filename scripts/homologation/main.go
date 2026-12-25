@@ -186,6 +186,20 @@ func (c *C) decode(o output, v any) bool {
 	if err := d.Decode(v); !c.check(err == nil, "invalid JSON: %v; %s", err, o) {
 		return false
 	}
+	// Every result of a report says how strongly its RFC states the requirement.
+	var r struct {
+		Results []struct {
+			ID, RFC, Level string
+			Required       *bool
+		}
+	}
+	if json.Unmarshal([]byte(o.out), &r) == nil {
+		for _, x := range r.Results {
+			if x.RFC != "" && x.Required != nil {
+				c.check(slices.Contains([]string{"MUST", "SHOULD", "MAY", "NONE"}, x.Level), "%s has the level %q", x.ID, x.Level)
+			}
+		}
+	}
 	_, err := d.Token()
 	return c.check(errors.Is(err, io.EOF), "text after the JSON document: %s", o)
 }
