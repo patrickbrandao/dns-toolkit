@@ -50,7 +50,9 @@ Uma âncora só com DS de digest sem suporte e chaves RSA com expoente de mais d
 
 Para que uma zona hostil não prenda o programa, uma resposta com mais de 64 registros NSEC ou NSEC3,
 ou com mais de duas combinações de salt e iterações, é recusada, e o resultado é `bogus`
-(CVE-2023-50868).
+(CVE-2023-50868). Um NSEC3 com mais de 2500 iterações, ou com algoritmo de hash desconhecido, não é
+calculado: o resultado é `indeterminate`, porque o limite é deste programa. Validadores comuns param
+bem antes, e a RFC 9276 §3.1 manda usar zero iterações.
 
 As âncoras da raiz são as da IANA e fazem parte do programa; `dns-keys .` avisa quando elas
 ficarem velhas.

@@ -88,12 +88,13 @@ type Proof struct {
 
 var (
 	errNoProof = errors.New("the NSEC/NSEC3 records do not prove it")
-	errMixed   = errors.New("NSEC3 records with an unknown hash algorithm or too many iterations")
+	errMixed   = fmt.Errorf("NSEC3 records with an unknown hash algorithm or over %d iterations: %w", MaxIterations, ErrUnsupported)
 	errParams  = errors.New("NSEC3 records with too many different parameters")
 )
 
 // MaxIterations is the highest NSEC3 iteration count this package computes;
-// validators refuse far lower values (RFC 9276 section 3.2).
+// validators refuse far lower values (RFC 9276 section 3.2). It is a limit of
+// this package, so more than that is ErrUnsupported and not a broken proof.
 const MaxIterations = 2500
 
 // maxParams bounds the different NSEC3 parameters in one answer: a zone has one
@@ -327,7 +328,7 @@ func ProveExpansion(ds []Denial, name, wildcard string) (optOut bool, err error)
 			}
 			continue
 		}
-		if d.Iterations > MaxIterations {
+		if d.Algorithm != 1 || d.Iterations > MaxIterations {
 			return false, errMixed
 		}
 		if h := hashes.hash(ancestor(name, n+1), d); h != nil && d.CoversHash(h) {
