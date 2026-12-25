@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/dnssec"
 	"dnstoolkit/internal/iterate"
@@ -281,6 +282,34 @@ www A %s
 			Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}}}}})
 		if got := bad(r); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// The servers of the parent answer from the data of the zone when they serve it too.
+func TestLiveWithTheParentOnTheSameServer(t *testing.T) {
+	const zone = "@ SOA ns1.x h.x 1 7200 3600 1209600 3600\n@ NS ns1.x\nns1.x A 192.0.2.1\n"
+	a, err := mockdns.NewAuthority(
+		mockdns.Zone{Name: ".", Records: "@ SOA r.root h.root 1 2 1 9 1\n@ NS r.root\nr.root A 192.0.2.1\nx NS ns1.x\nns1.x A 192.0.2.1"},
+		mockdns.Zone{Name: "x", Records: zone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchange := func(_ netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		return a.Exchange(spec)
+	}
+	for name, extra := range map[string]string{"same NS": "", "one more NS in the file": "@ NS ns2.x.\nns2 A 192.0.2.1\n"} {
+		records, errs := zonefile.Parse(strings.NewReader("$TTL 300\n@ SOA ns1 h 1 7200 3600 1209600 3600\n@ NS ns1\nns1 A 192.0.2.1\n"+extra), "zone", "x", false)
+		r := runChecked(t, Config{Zone: "x", Records: records, Errors: errs, Live: &Live{Walker: &iterate.Walker{Exchange: exchange,
+			Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr("192.0.2.1")}}}}})
+		var got []string
+		for _, res := range r.Results {
+			if res.ID == "live.parent" {
+				got = append(got, res.Name+" "+string(res.Status)+" "+res.Detail)
+			}
+		}
+		if len(got) != 2 || !strings.HasPrefix(got[0], "NS SKIP the parent's servers also serve") || !strings.HasSuffix(got[1], "PASS only the DS was compared, 0 DS") {
+			t.Errorf("%s: %q", name, got)
 		}
 	}
 }

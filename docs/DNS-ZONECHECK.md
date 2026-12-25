@@ -35,6 +35,9 @@ confia, use `-no-include`.
 Uma delegação sem glue é falha obrigatória aqui. O `named-checkzone` mostra o erro, mas
 aceita a zona.
 
+Quando os servidores do pai também servem a zona, a delegação não pode ser vista separadamente:
+`live.parent` compara só o DS, e os NS saem como `SKIP`.
+
 Flags próprias: `-axfr`, `-tsig`, `-tsig-file`, `-live`, `-root`, `-port`, `-print`, `-record`,
 `-expires`, `-no-include` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
 

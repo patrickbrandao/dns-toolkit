@@ -58,7 +58,11 @@ func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
 		ns = append(ns, targetOf(dnsmsg.TypeNS, d))
 	}
 	sort.Strings(ns)
-	if got := strings.Join(cut.NS, ", "); got != strings.Join(ns, ", ") {
+	detail := fmt.Sprintf("%d NS", len(ns))
+	if cut.Authoritative {
+		detail = "only the DS was compared"
+		c.add(chkParent, "NS", report.StatusSkip, "the parent's servers also serve the zone, so the delegation cannot be seen separately")
+	} else if got := strings.Join(cut.NS, ", "); got != strings.Join(ns, ", ") {
 		bad.add("the parent lists %s, the zone %s", got, strings.Join(ns, ", "))
 	}
 	ds, err := lookupDS(w, cut)
@@ -78,7 +82,7 @@ func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
 	case len(ds) == 0 && len(keys) > 0:
 		bad.add("the zone is signed but the parent has no DS")
 	}
-	c.settle(chkParent, report.StatusWarn, bad, fmt.Sprintf("%d NS, %d DS", len(ns), len(ds)))
+	c.settle(chkParent, report.StatusWarn, bad, fmt.Sprintf("%s, %d DS", detail, len(ds)))
 }
 
 func lookupDS(w *iterate.Walker, cut *iterate.Cut) ([][]byte, error) {
