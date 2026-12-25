@@ -1,77 +1,76 @@
 # Homologação
 
-Execução de 25/12/2026, versão 1.15.2, com o BIND 9.20.32: **193 casos aprovados, nenhum
-reprovado**. Outros 17 não se aplicam ao ambiente. Criar uma medição no RIPE Atlas continua sem teste
-no serviço real. A aprovação do responsável do projeto ainda não foi registrada.
+Execução de 25/12/2026, versão 1.15.2, com o BIND 9.20.32: **193 casos aprovados, nenhum reprovado**.
+Outros 17 não se aplicam ao ambiente. Criar uma medição no RIPE Atlas continua sem teste no serviço
+real. **Aprovada pelo responsável do projeto em 25/12/2026.** A 1.15.3 só registra a aprovação desta
+e das versões desde a 1.9.2; os programas são os mesmos.
 
-Execução de 25/12/2026, versão 1.15.1, com o BIND 9.20.32: **193 casos aprovados, nenhum
-reprovado**. Outros 17 não se aplicam ao ambiente. O caso da âncora e das chaves da raiz repete a
-consulta, até três vezes, só quando falta resposta: chaves diferentes reprovam na primeira. Os casos
-que conferem delegações e DNSSEC de zonas reais da internet têm agora 4 minutos, em vez de 90 s. A
-aprovação do responsável do projeto ainda não foi registrada.
+Execução de 25/12/2026, versão 1.15.1, com o BIND 9.20.32: **193 casos aprovados, nenhum reprovado**.
+Outros 17 não se aplicam ao ambiente. O caso da âncora e das chaves da raiz repete a consulta, até
+três vezes, só quando falta resposta: chaves diferentes reprovam na primeira. Os casos que conferem
+delegações e DNSSEC de zonas reais da internet têm agora 4 minutos, em vez de 90 s. **Aprovada pelo
+responsável do projeto em 25/12/2026.**
 
-Execução de 25/12/2026, versão 1.15.0, com o BIND 9.20.32: **193 casos aprovados, nenhum
-reprovado**. Outros 17 não se aplicam ao ambiente. O caso novo lê, com `dns-propagation -atlas-id`, uma
-medição já pública do RIPE Atlas, e confere que sem `-yes` nada é enviado. **Criar uma medição não foi
+Execução de 25/12/2026, versão 1.15.0, com o BIND 9.20.32: **193 casos aprovados, nenhum reprovado**.
+Outros 17 não se aplicam ao ambiente. O caso novo lê, com `dns-propagation -atlas-id`, uma medição já
+pública do RIPE Atlas, e confere que sem `-yes` nada é enviado. **Criar uma medição não foi
 exercitado no serviço real**, porque precisa de uma chave e gasta créditos: só com um servidor local,
-nos testes do código. A aprovação do responsável do projeto ainda não foi registrada.
+nos testes do código. **Aprovada pelo responsável do projeto em 25/12/2026.**
 
-Execução de 25/12/2026, versão 1.14.0, com o BIND 9.20.32: **191 casos aprovados, nenhum
-reprovado**. Outros 17 não se aplicam ao ambiente. Os casos novos rodam o DNSViz, o Zonemaster e o
-dnsperf de verdade, em contêineres, chamados pelo `dns-delegation` e pelo `dns-bench` com `-external`.
-Uma execução anterior reprovou cinco casos que dependem de servidores da internet, por passarem do
-limite de 90 s; todos passaram ao ser repetidos, e também nesta. A aprovação do responsável do projeto
-ainda não foi registrada.
+Execução de 25/12/2026, versão 1.14.0, com o BIND 9.20.32: **191 casos aprovados, nenhum reprovado**.
+Outros 17 não se aplicam ao ambiente. Os casos novos rodam o DNSViz, o Zonemaster e o dnsperf de
+verdade, em contêineres, chamados pelo `dns-delegation` e pelo `dns-bench` com `-external`. Uma
+execução anterior reprovou cinco casos que dependem de servidores da internet, por passarem do limite
+de 90 s; todos passaram ao ser repetidos, e também nesta. **Aprovada pelo responsável do projeto em
+25/12/2026.**
 
-Execução de 25/12/2026, versão 1.13.1, com o BIND 9.20.32: **188 casos aprovados, nenhum
-reprovado**. Outros 14 não se aplicam ao ambiente. As respostas forjadas que esta versão passou a
-recusar são conferidas nos testes do código, e não na homologação, porque exigem um servidor que
-minta. A aprovação do responsável do projeto ainda não foi registrada.
+Execução de 25/12/2026, versão 1.13.1, com o BIND 9.20.32: **188 casos aprovados, nenhum reprovado**.
+Outros 14 não se aplicam ao ambiente. As respostas forjadas que esta versão passou a recusar são
+conferidas nos testes do código, e não na homologação, porque exigem um servidor que minta.
+**Aprovada pelo responsável do projeto em 25/12/2026.**
 
-Execução de 25/12/2026, versão 1.13.0, com o BIND 9.20.32: **188 casos aprovados, nenhum
-reprovado**. Outros 14 não se aplicam ao ambiente. O caso novo reenvia ao BIND, em 127.0.0.1, as
-consultas gravadas pelo dnstap dele, com `dns-compare -replay`: no mesmo servidor as respostas são
-iguais, e em outro só aparece o que a zona tem de diferente. A aprovação do responsável do projeto
-ainda não foi registrada.
+Execução de 25/12/2026, versão 1.13.0, com o BIND 9.20.32: **188 casos aprovados, nenhum reprovado**.
+Outros 14 não se aplicam ao ambiente. O caso novo reenvia ao BIND, em 127.0.0.1, as consultas
+gravadas pelo dnstap dele, com `dns-compare -replay`: no mesmo servidor as respostas são iguais, e em
+outro só aparece o que a zona tem de diferente. **Aprovada pelo responsável do projeto em
+25/12/2026.**
 
-Execução de 25/12/2026, versão 1.12.0, com o BIND 9.20.32: **181 casos aprovados e cinco reprovados, que
-passaram ao ser repetidos**. Outros 14 não se aplicam ao ambiente. Os cinco dependem de servidores da
-internet (`dns-delegation` com `example.com`, `dns-validate` em zonas reais e `dns-keys` com a raiz):
-quatro servidores do `.com` deixavam de responder a cerca de metade das consultas UDP desta rede, o que
-também se mediu com um programa à parte. Os casos novos conferem os perfis `zonemaster` e `icann-rst`.
-A aprovação do responsável do projeto ainda não foi registrada.
+Execução de 25/12/2026, versão 1.12.0, com o BIND 9.20.32: **181 casos aprovados e cinco reprovados,
+que passaram ao ser repetidos**. Outros 14 não se aplicam ao ambiente. Os cinco dependem de
+servidores da internet (`dns-delegation` com `example.com`, `dns-validate` em zonas reais e
+`dns-keys` com a raiz): quatro servidores do `.com` deixavam de responder a cerca de metade das
+consultas UDP desta rede, o que também se mediu com um programa à parte. Os casos novos conferem os
+perfis `zonemaster` e `icann-rst`. **Aprovada pelo responsável do projeto em 25/12/2026.**
 
 Execução de 25/12/2026, versão 1.11.1, com o BIND 9.20.32: **182 casos aprovados e um reprovado, que
 passou ao ser repetido**. Outros 13 não se aplicam ao ambiente. O caso é o `dns-delegation` com
 `example.com` no Mac, que passou do limite de 90 s: a rede local perdia consultas UDP a alguns
-servidores do `.com`, o que também se viu com um programa à parte (o `e.gtld-servers.net` não respondeu
-a nenhuma de 5 consultas). Repetido, levou 36 s. A aprovação do responsável do projeto ainda não foi
-registrada.
+servidores do `.com`, o que também se viu com um programa à parte (o `e.gtld-servers.net` não
+respondeu a nenhuma de 5 consultas). Repetido, levou 36 s. **Aprovada pelo responsável do projeto em
+25/12/2026.**
 
-Execução de 25/12/2026, versão 1.11.0, com o BIND 9.20.32: **183 casos aprovados, nenhum
-reprovado**. Outros 13 não se aplicam ao ambiente. O caso novo compara `dns-validate` e `delv` na zona
+Execução de 25/12/2026, versão 1.11.0, com o BIND 9.20.32: **183 casos aprovados, nenhum reprovado**.
+Outros 13 não se aplicam ao ambiente. O caso novo compara `dns-validate` e `delv` na zona
 `badnsec.test`, cujas respostas negativas trazem uma prova bem assinada sobre outro nome. Ele mostrou
 que o `dns-validate` também recusava a resposta positiva dessa zona, que o `delv` aceita; isso foi
-corrigido nesta versão. A aprovação do responsável do projeto ainda não foi registrada.
+corrigido nesta versão. **Aprovada pelo responsável do projeto em 25/12/2026.**
 
-Execução de 25/12/2026, versão 1.10.0, com o BIND 9.20.32: **182 casos aprovados, nenhum
-reprovado**. Outros 12 não se aplicam ao ambiente. Todo resultado de relatório passou a ser conferido:
-deve dizer se a RFC exige (MUST), recomenda (SHOULD) ou permite (MAY). A aprovação do responsável do
-projeto para esta versão ainda não foi registrada.
+Execução de 25/12/2026, versão 1.10.0, com o BIND 9.20.32: **182 casos aprovados, nenhum reprovado**.
+Outros 12 não se aplicam ao ambiente. Todo resultado de relatório passou a ser conferido: deve dizer
+se a RFC exige (MUST), recomenda (SHOULD) ou permite (MAY). **Aprovada pelo responsável do projeto em
+25/12/2026.**
 
 Execução de 25/12/2026, versão 1.9.4, com o BIND 9.20.32: **181 casos aprovados e um reprovado, que
 passou ao ser repetido**. Outros 12 não se aplicam ao ambiente. O caso é o que consulta os 13
 servidores raiz da internet: o `a.root-servers.net` deixou de responder a algumas consultas, também
-às do `dig`. O caso do `dns-update` passou a conferir uma `update-policy` por nome. A aprovação do
-responsável do projeto para esta versão ainda não foi registrada.
+às do `dig`. O caso do `dns-update` passou a conferir uma `update-policy` por nome. **Aprovada pelo
+responsável do projeto em 25/12/2026.**
 
-Execução de 25/12/2026, versão 1.9.3, com o BIND 9.20.32: **182 casos aprovados, nenhum
-reprovado**. Outros 12 não se aplicam ao ambiente. A aprovação do responsável do projeto para
-esta versão ainda não foi registrada.
+Execução de 25/12/2026, versão 1.9.3, com o BIND 9.20.32: **182 casos aprovados, nenhum reprovado**.
+Outros 12 não se aplicam ao ambiente. **Aprovada pelo responsável do projeto em 25/12/2026.**
 
-Execução de 25/12/2026, versão 1.9.2, com o BIND 9.20.32: **182 casos aprovados, nenhum
-reprovado**. Outros 12 não se aplicam ao ambiente. A aprovação do responsável do projeto para
-esta versão ainda não foi registrada.
+Execução de 25/12/2026, versão 1.9.2, com o BIND 9.20.32: **182 casos aprovados, nenhum reprovado**.
+Outros 12 não se aplicam ao ambiente. **Aprovada pelo responsável do projeto em 25/12/2026.**
 
 Execução de 24/12/2026, versão 1.8.0: **174 casos aprovados, nenhum reprovado**. Outros 12
 não se aplicam ao ambiente. **Aprovada pelo responsável do projeto em 24/12/2026.** A 1.8.1

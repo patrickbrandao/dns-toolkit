@@ -115,7 +115,7 @@ Recomendações do relatório ainda não atendidas, ou só em parte:
 11. Pendências restantes do relatório: nível da RFC em cada resultado (§7.1.1), prova de
     inexistência defeituosa no laboratório (§7.2.4), fuzzing toda noite (§7.2.5), perfis
     `zonemaster` e `icann-rst` (§7.3.1), reenvio de uma captura (§7.2.3), ferramentas externas
-    (§7.3.2) e sondas do RIPE Atlas (§7.3.3). **Concluída** nas versões 1.10.0 a 1.15.2, homologadas
-    em 25/12/2026; falta a aprovação do responsável do projeto. Criar uma medição no RIPE Atlas, que
-    precisa de chave e gasta créditos, só foi testado com um servidor local.
+    (§7.3.2) e sondas do RIPE Atlas (§7.3.3). **Concluída:** versões 1.10.0 a 1.15.2 aprovadas pelo
+    responsável do projeto em 25/12/2026. Criar uma medição no RIPE Atlas, que precisa de chave e
+    gasta créditos, só foi testado com um servidor local.
 12. Desktop e mobile, só quando o responsável do projeto pedir.
