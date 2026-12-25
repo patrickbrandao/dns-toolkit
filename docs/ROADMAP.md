@@ -37,7 +37,7 @@ Regras:
 | `dns-mock` | Servidor DNS de laboratório, com falhas simuladas | projeto original; relatório §7.2.4 | pronto |
 | `dns-monitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
 | `dns-delegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | pronto |
-| `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3, sem reenviar capturas PCAP, e §7.3.3, só a partir deste computador | pronto |
+| `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3, e §7.3.3, só a partir deste computador | pronto |
 | `dns-propagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
 | `dns-bench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | pronto |
 | `dns-resolver-burn` | Estresse de alto desempenho e baixo consumo para endurecer resolvedores | antigo `dns-stress`, relatórios `tmp/DNS-STRESS*.md` | pronto |
@@ -83,7 +83,6 @@ O que já está definido:
 
 Recomendações do relatório ainda não atendidas, ou só em parte:
 
-- Reenviar uma captura PCAP e comparar as respostas (§7.2.3).
 - Chamar `zonemaster-cli`, `dnsviz` ou `dnsperf`, se instalados (§7.3.2).
 - Consultas a partir de outros lugares, por RIPE Atlas ou DNS-LG (§7.3.3).
 - DNS sobre QUIC (§7.2.2): inviável só com a biblioteca padrão do Go.

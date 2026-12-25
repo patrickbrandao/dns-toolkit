@@ -19,6 +19,12 @@ dns-compare -norecurse -servers 192.0.2.53 -baseline antes.json
 # GeoDNS: o que um servidor responde a cada sub-rede de cliente (EDNS Client Subnet)
 dns-compare -all -norecurse -types A -servers ns1.example.com \
   -subnets 200.160.0.0/24,133.0.0.0/24 www.example.com
+
+# reenviar as consultas de uma captura e comparar com as respostas gravadas nela
+dns-compare -replay trafego.pcap -servers 192.0.2.53
+
+# as mesmas consultas em dois servidores; o primeiro é a referência
+dns-compare -replay trafego.dnstap -servers ns-antigo.example.com,ns-novo.example.com -yes
 ```
 
 Um servidor é `host[:porta]` (UDP, com repetição por TCP se a resposta vier truncada),
@@ -52,6 +58,46 @@ código `1` só diz que as respostas variam. Cada resposta traz o escopo (`answe
 /24`): o tamanho de rede para o qual o servidor diz que ela vale. O programa avisa quando o
 escopo é `/0` (igual para todos) e quando o servidor ignora a sub-rede.
 
+## Reenviar uma captura
+
+Com `-replay`, as consultas vêm de um arquivo pcap, pcapng ou dnstap. Com um servidor em
+`-servers`, as respostas dele são comparadas com as gravadas na captura. Com dois ou mais, a
+referência é o primeiro servidor, e as respostas gravadas não são usadas.
+
+**O que é enviado.** Só consultas comuns: opcode QUERY, classe IN e uma pergunta. Nunca são
+enviados UPDATE, NOTIFY, transferências de zona (AXFR, IXFR), outros tipos que não são dados
+(TKEY, por exemplo) nem mensagens assinadas com TSIG ou SIG(0). Consultas iguais vão uma vez
+só. Valem os sinais RD, AD, CD e DO e o tamanho de EDNS da captura. As opções EDNS (cookie,
+sub-rede do cliente) ficam de fora, porque pertencem a quem fez a consulta. O resumo diz
+quantas mensagens ficaram de fora e por quê.
+
+**Para onde.** Só para os servidores de `-servers`. Nenhum endereço da captura é usado como
+destino nem como origem; `-replay-server` só escolhe de qual servidor da captura tirar as
+consultas. O transporte é o de `-servers`, não o da captura.
+
+**Privacidade.** Os nomes consultados podem revelar o que pessoas acessam, e quem recebe as
+consultas passa a vê-los. Por isso, e por ser tráfego que o servidor não pediu, endereços fora
+de redes privadas exigem `-yes`. Só reenvie para servidores seus ou com permissão.
+
+**Limites.** O padrão é 20 consultas por segundo a cada servidor, 1000 consultas diferentes e 5
+minutos. Os máximos são 1000 por segundo, 100000 consultas e 1 hora. Uma consulta sem
+resposta por UDP é repetida uma vez, e uma resposta truncada é pedida de novo por TCP; essas
+repetições não entram na conta da taxa.
+
+**O que é comparado.** RCODE, registros, os sinais AA, RA e AD e o TTL. Numa delegação, que
+não tem seção de resposta, são comparados os NS e DS. Use `-flags=false` ou `-ttl=false` para
+deixar os sinais ou o TTL de fora.
+
+**TTL.** Num servidor autoritativo o TTL é fixo, então qualquer diferença conta. Numa resposta
+de cache (sem AA) ele diminui com o tempo, e valores diferentes não dizem nada sobre os dados
+(RFC 1035 §3.2.1); por isso não é comparado se uma das duas respostas não tiver AA. Com
+`-ttl-tolerance`, por exemplo `-ttl-tolerance 1h`, o TTL de todas as respostas é comparado, e
+diferenças até esse valor são aceitas.
+
+**Respostas gravadas.** Uma resposta truncada na captura não serve de referência. Se a captura
+tem respostas diferentes para a mesma consulta, vale a última, e o programa avisa. Dados que
+mudaram depois da captura, balanceamento e CDN também aparecem como diferença.
+
 ## Flags
 
 | Flag | Padrão | Descrição |
@@ -64,6 +110,14 @@ escopo é `/0` (igual para todos) e quando o servidor ignora a sub-rede.
 | `-norecurse` | `false` | RD=0, para servidores autoritativos |
 | `-ttl`, `-flags` | `false` | Comparações adicionais |
 | `-parallel` | `8` | Consultas simultâneas |
+| `-replay` | — | Captura cujas consultas são reenviadas; `-` lê da entrada padrão |
+| `-replay-ports` | `53` | Portas de DNS na captura |
+| `-replay-server` | — | Só o tráfego deste servidor, ou rede, da captura |
+| `-replay-max` | `1000` | Consultas diferentes a enviar |
+| `-replay-qps` | `20` | Consultas por segundo a cada servidor |
+| `-replay-duration` | `5m` | Tempo máximo de envio |
+| `-ttl-tolerance` | `0` | Diferença de TTL aceita; compara também respostas de cache |
+| `-yes` | `false` | Confirma o reenvio para fora de redes privadas |
 | `-timeout` | `3s` | Limite por consulta; por UDP há uma segunda tentativa |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-all` | `false` | Lista também as respostas iguais |

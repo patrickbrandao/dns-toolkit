@@ -35,6 +35,11 @@ type result struct {
 	Differences []string      `json:"differences,omitempty"`
 	Expected    answer.Answer `json:"expected"`
 	Got         answer.Answer `json:"got"`
+
+	// Only with -replay.
+	Form   string `json:"query_form,omitempty"`
+	Count  int    `json:"times_captured,omitempty"`
+	Varied bool   `json:"answers_varied_in_capture,omitempty"`
 }
 
 // run returns 0 when everything is equal, 1 when something differs or a
@@ -58,8 +63,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		all        = fs.Bool("all", false, "list equal answers too")
 		showVer    = fs.Bool("version", false, "print version and exit")
 	)
-	fs.BoolVar(&opt.TTL, "ttl", false, "TTLs must be equal too")
-	fs.BoolVar(&opt.Flags, "flags", false, "header flags AA, RA and AD must be equal too")
+	fs.BoolVar(&opt.TTL, "ttl", false, "TTLs must be equal too; with -replay it is on, for authoritative answers")
+	fs.BoolVar(&opt.Flags, "flags", false, "header flags AA, RA and AD must be equal too; with -replay it is on")
+	var rp replayOptions
+	rp.flags(fs)
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, `%[1]s %[2]s — compares DNS answers
 
@@ -68,6 +75,11 @@ Usage:
   %[1]s [flags] -servers <server> -subnets <subnet>,<subnet>[,...] <name> [name...]
   %[1]s [flags] -servers <server> -save <file> <name> [name...]
   %[1]s [flags] -servers <server> -baseline <file>
+  %[1]s [flags] -replay <capture> -servers <server>[,<server>...]
+
+  With -replay the queries of a pcap, pcapng or dnstap file are sent again, and the
+  answers are compared with the captured ones or, with two servers or more, with
+  those of the first server. The names in the capture are shown to these servers.
 
   A server is host[:port], tcp://host, dot://host or https://host/dns-query.
 
@@ -77,6 +89,7 @@ Examples:
   %[1]s -servers ns1.example.com -norecurse -subnets 192.0.2.0/24,2001:db8::/48 www.example.com
   %[1]s -servers 192.0.2.53 -save before.json example.com www.example.com
   %[1]s -servers 192.0.2.53 -baseline before.json
+  %[1]s -replay traffic.pcap -servers 192.0.2.53
 
 Flags:
 `, prog, version.Version)
@@ -128,6 +141,12 @@ Flags:
 		if len(servers) < 2 {
 			return fail("need two subnets or more in -subnets")
 		}
+	}
+	if rp.file != "" {
+		return rp.run(fs, servers, *parallel, *timeout, opt, *all, o, stdout, stderr)
+	}
+	if name := rp.stray(fs); name != "" {
+		return fail("-%s only works with -replay", name)
 	}
 	single := *save != "" || *baseline != ""
 	switch {
@@ -278,6 +297,9 @@ func printText(p *ui.Printer, w io.Writer, reference string, results []result, d
 			if r.Got.Scope != nil {
 				r.Server += fmt.Sprintf(", answer good for a /%d", *r.Got.Scope)
 			}
+		}
+		if r.Form != "" {
+			r.Server += ", " + r.Form
 		}
 		if r.Equal {
 			if all {

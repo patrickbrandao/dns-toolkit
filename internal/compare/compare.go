@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +20,12 @@ import (
 type Options struct {
 	TTL   bool // TTLs must be equal
 	Flags bool // AA, RA and AD must be equal
+
+	// SkipCachedTTL leaves out the TTLs of answers without AA: in a cache they go
+	// down with time, so different values say nothing about the data.
+	SkipCachedTTL bool
+	// TTLSlack is how far apart, in seconds, TTLs may be.
+	TTLSlack uint32
 }
 
 // Diff lists how got differs from want, one item per difference. Two failures
@@ -37,13 +44,14 @@ func Diff(want, got answer.Answer, opt Options) []string {
 	if w, g := strings.Join(want.Flags, " "), strings.Join(got.Flags, " "); opt.Flags && w != g {
 		out = append(out, fmt.Sprintf("flags [%s], expected [%s]", g, w))
 	}
+	ttl := opt.TTL && !(opt.SkipCachedTTL && !(slices.Contains(want.Flags, "AA") && slices.Contains(got.Flags, "AA")))
 	w, g := index(want), index(got)
 	for _, key := range sortedKeys(w) {
 		other, ok := g[key]
 		switch {
 		case !ok:
 			out = append(out, "missing "+key)
-		case opt.TTL && other != w[key]:
+		case ttl && max(other, w[key])-min(other, w[key]) > opt.TTLSlack:
 			out = append(out, fmt.Sprintf("ttl %d, expected %d: %s", other, w[key], key))
 		}
 	}

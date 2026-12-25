@@ -63,6 +63,8 @@ Run against the built-in mock (offline):
   `checks.go`.
 - `internal/answer/` — asks a server and normalizes the response so that it can
   be compared. `internal/compare/` — differences and snapshots of `dns-compare`.
+  `internal/replay/` — queries of a capture sent again (`dns-compare -replay`): only opcode QUERY,
+  never to an address of the capture, and with its own limits, which must be kept.
 - `internal/propagation/` — the current answer of a name and the state of each
   resolver, for `dns-propagation`. `internal/pool/` — bounded concurrency.
 - `internal/profile/` — the `-profile` rules: which checks run and what each problem is worth.

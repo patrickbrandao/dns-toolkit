@@ -31,6 +31,7 @@ type QuerySpec struct {
 	Options []dnsmsg.EDNSOption
 	CaseMix bool // DNS 0x20 mixed-case QNAME
 	CD      bool
+	AD      bool // asks for the AD flag in the answer without DO (RFC 6840 section 5.7)
 }
 
 func (s QuerySpec) class() uint16 {
@@ -59,6 +60,9 @@ func BuildQuery(spec QuerySpec) ([]byte, uint16, error) {
 	}
 	if spec.CD {
 		m.Flags |= dnsmsg.FlagCD
+	}
+	if spec.AD {
+		m.Flags |= dnsmsg.FlagAD
 	}
 	if spec.EDNS {
 		size := spec.UDPSize

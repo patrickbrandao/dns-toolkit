@@ -5,6 +5,7 @@ package answer
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"sort"
@@ -134,17 +135,9 @@ func (s Server) Ask(q Question) Answer {
 	if !ok {
 		return Answer{Error: "unknown record type " + q.Type}
 	}
-	spec := client.QuerySpec{Name: q.Name, Type: typ, RD: s.Recursive, EDNS: true, Options: s.Options}
-	c := s.Client
-	m, lat, err := c.Exchange(s.Transport, spec)
-	if s.Transport == "udp" && client.IsTimeout(err) {
-		m, lat, err = c.Exchange(s.Transport, spec)
-	}
+	m, lat, err := s.Send(client.QuerySpec{Name: q.Name, Type: typ, RD: s.Recursive, EDNS: true, Options: s.Options})
 	if err != nil {
-		return Answer{Error: client.DescribeErr(err)}
-	}
-	if issues := m.ResponseIssues(q.Name, typ); len(issues) > 0 {
-		return Answer{Error: "invalid response: " + strings.Join(issues, "; ")}
+		return Answer{Error: err.Error()}
 	}
 	a := FromMessage(m)
 	a.LatencyMS = report.Millis(lat)
@@ -152,6 +145,22 @@ func (s Server) Ask(q Question) Answer {
 		a.Scope = &scope
 	}
 	return a
+}
+
+// Send is Ask for a query of any form. The error is ready to be shown.
+func (s Server) Send(spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+	c := s.Client
+	m, lat, err := c.Exchange(s.Transport, spec)
+	if s.Transport == "udp" && client.IsTimeout(err) {
+		m, lat, err = c.Exchange(s.Transport, spec)
+	}
+	if err != nil {
+		return nil, lat, errors.New(client.DescribeErr(err))
+	}
+	if issues := m.ResponseIssues(spec.Name, spec.Type); len(issues) > 0 {
+		return nil, lat, errors.New("invalid response: " + strings.Join(issues, "; "))
+	}
+	return m, lat, nil
 }
 
 // FromMessage reduces a response.

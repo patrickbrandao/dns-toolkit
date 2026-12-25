@@ -70,6 +70,7 @@ func cases() []testCase {
 		testCase{tool: "dns-compare", name: "valores iguais aos do dig em 14 tipos", run: compareDig},
 		testCase{tool: "dns-compare", name: "diferenças entre servidores", run: compareServers},
 		testCase{tool: "dns-compare", name: "antes e depois de uma mudança real", run: compareSnapshot},
+		testCase{tool: "dns-compare", name: "consultas do dnstap do BIND reenviadas", run: compareReplay},
 		testCase{tool: "dns-propagation", name: "estado de cada resolvedor", run: propagationStates},
 		testCase{tool: "dns-propagation", name: "-wait até a mudança chegar", run: propagationWait},
 		testCase{tool: "dns-propagation", name: "resposta atual a partir da raiz", only: "docker", why: noContainer, run: propagationRoot},
@@ -797,6 +798,53 @@ func compareSnapshot(c *C) {
 	_, err = os.Stat(filepath.Join(o.dir, "none.json"))
 	c.check(os.IsNotExist(err), "a file was saved without answers")
 	c.note("mudança feita com nsupdate detectada")
+}
+
+// compareReplay sends again what BIND logged of its own traffic: to the same server
+// nothing differs, and to the other one only what its zone has different.
+func compareReplay(c *C) {
+	for _, args := range [][]string{{"www.drift.test", "A"}, {"mail.drift.test", "A"}, {"drift.test", "SOA"}, {"drift.test", "NS"},
+		{"none.drift.test", "A"}, {"www.homolog.test", "A", "+dnssec"}, {"homolog.test", "DNSKEY", "+tcp"}, {"open.test", "AXFR"}} {
+		_, err := dig(c.ctx, append([]string{"@127.0.0.1", "+norec"}, args...)...)
+		c.check(err == nil, "%v", err)
+	}
+	time.Sleep(2 * time.Second) // named writes once a second
+	o := opts{dir: c.tempDir()}
+	data, err := os.ReadFile(filepath.Join(workDir, "a", "dnstap.out"))
+	if !c.check(err == nil && len(data) > 0, "no dnstap: %v", err) {
+		return
+	}
+	file, _ := c.share(o, "traffic.tap", string(data))
+	type outcome struct {
+		comparison
+		Replay struct {
+			Queries, Responses, Transfers, Sent int
+			NotSent                             int `json:"not_sent"`
+		}
+	}
+	args := []string{"-json", "-yes", "-replay", file, "-replay-ports", "53,853,443", "-replay-max", "5000", "-replay-qps", "500", "-servers"}
+	var same, other outcome
+	res := c.runWith(o, "dns-compare", append(args, c.t.a.udp())...)
+	c.exit(res, 0)
+	if c.decode(res, &same) {
+		c.check(same.Compared >= 7 && same.Different == 0 && same.Replay.NotSent == 0, "same server: %d compared, %d different, %+v", same.Compared, same.Different, same.Replay)
+		c.check(same.Replay.Transfers > 0, "the transfer was not left out: %+v", same.Replay)
+	}
+	res = c.runWith(o, "dns-compare", append(args, c.t.a.udp()+","+c.t.b.udp())...)
+	c.exit(res, 1)
+	if c.decode(res, &other) {
+		seen := 0
+		for _, x := range other.Results {
+			if name := strings.ToLower(x.Name); name != "drift.test" && !strings.HasSuffix(name, ".drift.test") || x.Type == "ANY" {
+				continue
+			}
+			seen++
+			changed := x.Name == "www.drift.test" && x.Type == "A" || x.Name == "drift.test" && x.Type == "SOA"
+			c.check(x.Equal != changed, "%+v", x)
+		}
+		c.check(seen >= 5, "only %d queries of drift.test", seen)
+	}
+	c.note("%d consultas diferentes iguais no mesmo servidor; no outro, só o que a zona tem de diferente", same.Compared)
 }
 
 type round struct {

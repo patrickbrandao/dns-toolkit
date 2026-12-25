@@ -6,7 +6,7 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | Programa | Função |
 |---|---|
 | `dns-compliance` | Testa a conformidade de um servidor com as RFCs de DNS |
-| `dns-compare` | Mostra diferenças entre servidores, ou antes e depois de uma mudança ([documentação](docs/DNS-COMPARE.md)) |
+| `dns-compare` | Mostra diferenças entre servidores, ou antes e depois de uma mudança; reenvia as consultas de uma captura ([documentação](docs/DNS-COMPARE.md)) |
 | `dns-delegation` | Verifica a delegação de uma zona: pai, glue, servidores, consistência e DS ([documentação](docs/DNS-DELEGATION.md)) |
 | `dns-monitor` | Monitora servidores recursivos e autoritativos e avisa falhas ([documentação](docs/DNS-MONITOR.md)) |
 | `dns-propagation` | Mostra quais resolvedores públicos já têm a resposta atual ([documentação](docs/DNS-PROPAGATION.md)) |
