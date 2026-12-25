@@ -193,6 +193,7 @@ func Start(opts Options) (*Server, error) {
 		s.httpServer = &http.Server{
 			Handler:           mux,
 			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       30 * time.Second, // as over TCP
 		}
 	}
 
@@ -285,6 +286,7 @@ func (s *Server) serveTCP(ln net.Listener) {
 				return
 			default:
 			}
+			time.Sleep(10 * time.Millisecond) // as when there are no file descriptors left
 			continue
 		}
 		s.wg.Add(1)
@@ -378,7 +380,7 @@ func (s *Server) handleDoH(w http.ResponseWriter, req *http.Request) {
 // TC if the full answer would not fit.
 func (s *Server) process(raw []byte, udp bool) []byte {
 	req, err := dnsmsg.Unpack(raw)
-	if err != nil {
+	if err != nil || req.QR() { // answering an answer could start a loop between two servers
 		return nil
 	}
 	if s.tsig != nil {

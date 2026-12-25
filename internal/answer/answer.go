@@ -220,10 +220,12 @@ func ParseQuestions(lines []string, defaults []string) ([]Question, error) {
 		}
 		for _, t := range types {
 			t = strings.ToUpper(t)
-			if _, ok := dnsmsg.TypeByName(t); !ok {
+			typ, ok := dnsmsg.TypeByName(t)
+			if !ok {
 				return nil, fmt.Errorf("unknown record type %q", t)
 			}
-			q := Question{strings.ToLower(dnsmsg.Fqdn(name)), t}
+			// The same name of the type as in the records: TYPE1 is A.
+			q := Question{strings.ToLower(dnsmsg.Fqdn(name)), dnsmsg.TypeName(typ)}
 			if !seen[q] {
 				seen[q] = true
 				out = append(out, q)

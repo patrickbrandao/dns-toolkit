@@ -134,6 +134,13 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 // verdict becomes inconclusive instead of compliant.
 func checkRcode(r *report.Report, m *dnsmsg.Message, name string) {
 	rcode := m.ExtendedRcodeName()
+	if isReferral(m) {
+		r.Inconclusive = "the server only refers to other servers for " + name
+		add(r, chkRcode, name, report.StatusWarn,
+			"RCODE="+rcode+" with a referral: the server does not answer for this name, so most checks were not exercised",
+			"RFC 2308 §2.2", 0)
+		return
+	}
 	switch m.ExtRcode() {
 	case dnsmsg.RcodeNoError, dnsmsg.RcodeNXDomain:
 		add(r, chkRcode, name, report.StatusPass, "RCODE="+rcode, "RFC 1035 §4.1.1", 0)

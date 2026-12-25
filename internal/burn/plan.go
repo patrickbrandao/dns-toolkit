@@ -806,17 +806,11 @@ func (g *workerGen) nextPacket(buf []byte, txID uint16) (pkt []byte, qtype uint1
 		}
 	} else {
 		if p.zipfCDF != nil {
+			// Each packet may be for another name, with its own list of types,
+			// so a cursor cannot be kept between packets.
 			entry = g.pickEntry(true)
-			prefix = p.Prefixes[g.prefixIdx].Wire
-			qtype = entry.Types[g.typeIdx]
-			g.typeIdx++
-			if g.typeIdx >= len(entry.Types) {
-				g.typeIdx = 0
-				g.prefixIdx++
-				if g.prefixIdx >= len(p.Prefixes) {
-					g.prefixIdx = 0
-				}
-			}
+			prefix = p.Prefixes[int(g.rng.next()%uint64(len(p.Prefixes)))].Wire
+			qtype = entry.Types[int(g.rng.next()%uint64(len(entry.Types)))]
 		} else {
 			entry = &p.Entries[g.entryIdx]
 			prefix = p.Prefixes[g.prefixIdx].Wire

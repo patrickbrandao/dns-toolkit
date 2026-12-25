@@ -1,6 +1,7 @@
 package update
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,28 @@ del www.u.test A`, "\n"), 300)
 		if _, err := Script("u.test", []string{bad}, 1); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
+	}
+}
+
+// nsupdate keeps the blanks between quotes, sends at an empty line and allows
+// the class in prerequisites.
+func TestScriptIsReadAsNsupdateDoes(t *testing.T) {
+	script := "\n\nprereq yxrrset www.u.test IN A\nprereq nxrrset new.u.test IN TXT\n" +
+		"update\tadd new.u.test 60 TXT \"a  b\"\nadd new.u.test 60 TXT \"a b\"\nadd new.u.test 60 TXT \"c\td\"\n\n\n" +
+		"; the first message is already sent\nprereq yxrrset new.u.test TXT\n" +
+		"delete\tnew.u.test\t0\tIN\tTXT\t\"a  b\"\ndelete new.u.test TXT \"c\td\"\n\n"
+	msgs, err := Script("u.test", strings.Split(script, "\n"), 300)
+	if err != nil || len(msgs) != 2 || len(msgs[0].Requires) != 2 || len(msgs[0].Changes) != 3 || len(msgs[1].Changes) != 2 {
+		t.Fatalf("%+v, %v", msgs, err)
+	}
+	srv := start(t, true, nil)
+	for i, m := range msgs {
+		if rc, _, err := Send(srv, m, nil); rc != "NOERROR" || err != nil {
+			t.Fatalf("message %d: %s, %v", i, rc, err)
+		}
+	}
+	if a := srv.Ask(answer.Question{Name: "new.u.test", Type: "TXT"}); len(a.Records) != 1 || !strings.Contains(fmt.Sprint(a.Records), `"a b"`) {
+		t.Errorf("left: %+v", a)
 	}
 }
 

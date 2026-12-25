@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"dnstoolkit/internal/dnsmsg"
 )
@@ -187,16 +189,27 @@ func (c *Client) ExchangeDoH(spec QuerySpec, post bool) (*dnsmsg.Message, *DoHRe
 	return msg, res, nil
 }
 
+// Clean makes text from the network safe to print.
+func Clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return '?'
+		}
+		return r
+	}, s)
+}
+
 // DescribeErr turns transport errors into a short, report-friendly string.
+// Errors of TLS and HTTP may quote the server, so the text is cleaned.
 func DescribeErr(err error) string {
 	if err == nil {
 		return ""
 	}
 	var ne net.Error
 	if isNetErr(err, &ne) && ne.Timeout() {
-		return "timeout: " + err.Error()
+		return "timeout: " + Clean(err.Error())
 	}
-	msg := err.Error()
+	msg := Clean(err.Error())
 	if len(msg) > 160 {
 		msg = msg[:157] + "..."
 	}

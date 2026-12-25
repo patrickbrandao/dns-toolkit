@@ -31,8 +31,11 @@ menos onde indicado, e podem ser combinadas.
 | `always-opt` | Manda OPT também a quem não usa EDNS |
 | `open-resolver` | Resolve qualquer nome para qualquer um, com dados inventados e respostas grandes |
 
-**Não exponha `open-resolver` à internet:** ele amplifica de verdade. Por padrão o programa só
-escuta em 127.0.0.1, mas a imagem Docker escuta em todos os endereços.
+**Não exponha o `dns-mock` à internet.** Mesmo sem falhas simuladas, ele responde a qualquer
+um com mensagens até 38 vezes maiores que a pergunta (`signed.example.test`, DNSKEY). Com
+`open-resolver`, faz isso para qualquer nome. Por padrão o programa só escuta em 127.0.0.1,
+mas a imagem Docker escuta em todos os endereços: publique as portas com
+`-p 127.0.0.1:5533:5533/udp`.
 
 As consultas perdidas são distribuídas por igual: com `drop=20`, exatamente uma em cada cinco.
 `-fault` não se combina com `-lab`, que tem seus próprios defeitos, entre eles assinaturas

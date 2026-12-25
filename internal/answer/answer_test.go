@@ -36,6 +36,11 @@ func TestParseQuestions(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, %v", got, err)
 	}
+	// Both names of a type are the same question.
+	got, err = ParseQuestions([]string{"a.test TYPE1,A,TYPE999"}, nil)
+	if want := []Question{{"a.test", "A"}, {"a.test", "TYPE999"}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, %v", got, err)
+	}
 	for _, bad := range []string{"a..b", "a.test NOPE"} {
 		if _, err := ParseQuestions([]string{bad}, []string{"A"}); err == nil {
 			t.Errorf("%q accepted", bad)

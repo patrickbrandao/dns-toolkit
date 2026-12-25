@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,8 +18,16 @@ import (
 )
 
 const (
-	maxDepth   = 8 // nested nameserver-name lookups and CNAME hops
-	maxServers = 4 // servers tried per step before giving up
+	maxDepth   = 8   // nested nameserver-name lookups and CNAME hops
+	maxServers = 4   // servers tried per step before giving up
+	maxLookups = 100 // names looked up to find the addresses of one
+	maxAddrs   = 32  // addresses taken from one name
+
+	maxLookupTime = time.Minute // to find the addresses of one name
+
+	// MaxNS is the longest list of nameservers that is followed. A hostile
+	// zone may send thousands, to make us query someone else (NXNSAttack).
+	MaxNS = 64
 )
 
 // Server is one address of a nameserver.
@@ -160,6 +169,16 @@ type Walker struct {
 	cuts  map[string]*Cut // nil value: known not to be a cut
 	hosts map[string]Host
 	busy  map[string]bool
+
+	// Since the outermost call of Addresses.
+	lookups int
+	started time.Time
+}
+
+// tired reports that finding the addresses of one name took too long: servers
+// that never answer cost several timeouts each.
+func (w *Walker) tired() bool {
+	return len(w.busy) > 0 && time.Since(w.started) > maxLookupTime
 }
 
 // Host is the outcome of looking up a nameserver name.
@@ -188,6 +207,33 @@ func (w *Walker) Find(zone string) (*Cut, error) {
 		return nil, &NotDelegatedError{Zone: zone, In: cut.Zone, NXDomain: nx}
 	}
 	return cut, nil
+}
+
+// FindAny is Find, but it asks every server of the parent before saying that
+// zone is not delegated: they may not all have the delegation yet.
+func (w *Walker) FindAny(zone string) (*Cut, error) {
+	cut, err := w.Find(zone)
+	var none *NotDelegatedError
+	if !errors.As(err, &none) {
+		return cut, err
+	}
+	zone = none.Zone
+	parent, _, werr := w.walk(none.In)
+	if werr != nil {
+		return nil, err
+	}
+	servers, serr := w.Servers(parent, 0)
+	if serr != nil {
+		return nil, err
+	}
+	for _, s := range servers {
+		if ref, _, qerr := w.AskReferral(s, parent.Zone, zone); qerr == nil && ref != nil {
+			cut = &Cut{Zone: zone, Parent: parent, Referral: *ref, via: s}
+			w.cuts[zone] = cut
+			return cut, nil
+		}
+	}
+	return nil, err
 }
 
 // walk descends from the root and returns the closest zone holding name.
@@ -219,6 +265,9 @@ func (w *Walker) walk(name string) (cut *Cut, nx bool, err error) {
 
 // step asks the servers of cur whether name is delegated below it.
 func (w *Walker) step(cur *Cut, name string) (next *Cut, nx bool, err error) {
+	if w.tired() {
+		return nil, false, fmt.Errorf("gave up looking for %s after %s", name, maxLookupTime)
+	}
 	servers, err := w.lookupServers(cur)
 	if err != nil {
 		return nil, false, err
@@ -251,6 +300,9 @@ func (w *Walker) AskReferral(s Server, parent, name string) (*Referral, *dnsmsg.
 	switch m.Rcode() {
 	case dnsmsg.RcodeNoError:
 	case dnsmsg.RcodeNXDomain:
+		if !m.AA() {
+			return nil, m, fmt.Errorf("server is not authoritative for %s (AA=0)", parent)
+		}
 		return nil, m, nil
 	default:
 		return nil, m, errors.New("server answered " + m.ExtendedRcodeName())
@@ -259,9 +311,15 @@ func (w *Walker) AskReferral(s Server, parent, name string) (*Referral, *dnsmsg.
 		if !m.AA() {
 			return nil, m, errors.New("answer is not authoritative (AA=0)")
 		}
+		if len(ns) > MaxNS {
+			return nil, m, fmt.Errorf("%d nameservers listed; more than %d are not followed", len(ns), MaxNS)
+		}
 		return &Referral{NS: ns, Glue: Glue(m, parent, ns), Authoritative: true}, m, nil
 	}
 	if ns := Hosts(m, m.Authorities, name); len(ns) > 0 && len(m.Answers) == 0 {
+		if len(ns) > MaxNS {
+			return nil, m, fmt.Errorf("%d nameservers listed; more than %d are not followed", len(ns), MaxNS)
+		}
 		return &Referral{NS: ns, Glue: Glue(m, parent, ns)}, m, nil
 	}
 	if !m.AA() {
@@ -298,7 +356,7 @@ func Glue(m *dnsmsg.Message, parent string, ns []string) map[string][]netip.Addr
 	out := map[string][]netip.Addr{}
 	for _, rr := range m.Additionals {
 		h := normalize(rr.Name)
-		if addr, ok := address(rr); ok && wanted[h] {
+		if addr, ok := address(rr); ok && wanted[h] && len(out[h]) < maxAddrs && !slices.Contains(out[h], addr) {
 			out[h] = append(out[h], addr)
 		}
 	}
@@ -381,6 +439,17 @@ func (w *Walker) Addresses(host string) (Host, error) {
 	if w.busy[host] {
 		return Host{}, fmt.Errorf("circular dependency resolving %s", host)
 	}
+	// The depth alone is no limit: with many names at each level, the number of
+	// paths grows with its eighth power.
+	if len(w.busy) == 0 {
+		w.lookups, w.started = 0, time.Now()
+	}
+	if w.lookups++; w.lookups > maxLookups {
+		return Host{}, fmt.Errorf("gave up resolving %s: it depends on more than %d other lookups", host, maxLookups)
+	}
+	if w.tired() {
+		return Host{}, fmt.Errorf("gave up resolving %s after %s", host, maxLookupTime)
+	}
 	if len(w.busy) >= maxDepth {
 		return Host{}, fmt.Errorf("too many nested lookups resolving %s", host)
 	}
@@ -407,7 +476,8 @@ func (w *Walker) Addresses(host string) (Host, error) {
 		for _, rr := range m.Answers {
 			if rr.Type == dnsmsg.TypeCNAME && dnsmsg.EqualName(rr.Name, host) {
 				h.CNAME = normalize(m.RRText(rr))
-			} else if addr, ok := address(rr); ok && rr.Type == qtype && dnsmsg.EqualName(rr.Name, host) {
+			} else if addr, ok := address(rr); ok && rr.Type == qtype && dnsmsg.EqualName(rr.Name, host) &&
+				len(h.Addrs) < maxAddrs && !slices.Contains(h.Addrs, addr) {
 				h.Addrs = append(h.Addrs, addr)
 			}
 		}

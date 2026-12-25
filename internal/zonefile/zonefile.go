@@ -202,7 +202,9 @@ func (p *parser) generate(e entry, file, origin string) {
 		p.fail(file, e.line, "$GENERATE: more than %d records", maxGenerate)
 		return
 	}
-	for i := start; i <= stop; i += step {
+	// Counting, because i may go past the largest integer with a large step.
+	count := (stop-start)/step + 1
+	for i := start; count > 0; i, count = i+step, count-1 {
 		g := entry{line: e.line}
 		for _, w := range e.words[2:] {
 			text, err := substitute(w.Text, i)

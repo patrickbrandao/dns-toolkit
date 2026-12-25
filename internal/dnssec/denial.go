@@ -43,8 +43,12 @@ func ParseDenial(typ uint16, owner string, data []byte) (Denial, error) {
 		d.Salt = data[5:salt]
 		end := salt + 1 + int(data[salt])
 		d.NextHash, bitmap = data[salt+1:end], data[end:]
+		labels := dnsmsg.Labels(d.Owner)
+		if len(labels) == 0 {
+			return d, errors.New("the owner of an NSEC3 is the root, not a hash")
+		}
 		var err error
-		if d.Hash, err = dnsmsg.ParseBase32Hex(dnsmsg.Labels(d.Owner)[0]); err != nil {
+		if d.Hash, err = dnsmsg.ParseBase32Hex(labels[0]); err != nil {
 			return d, fmt.Errorf("the owner of an NSEC3 is not a hash: %w", err)
 		}
 	}
@@ -253,8 +257,9 @@ func proveNSEC3(ds []Denial, name string, qtype uint16) (Proof, error) {
 	return Proof{}, errNoProof
 }
 
-// ProveExpansion checks that name itself does not exist, which allows an
-// answer expanded from wildcard (RFC 4035 section 5.3.4, RFC 5155 section 8.8).
+// ProveExpansion checks that name itself does not exist and that wildcard is
+// the one below its closest encloser, which allows an answer expanded from it
+// (RFC 4035 section 5.3.4, RFC 4592 section 3.3.1, RFC 5155 section 8.8).
 func ProveExpansion(ds []Denial, name, wildcard string) error {
 	closest := strings.TrimPrefix(wildcard, "*.")
 	n := len(dnsmsg.Labels(closest))
@@ -263,7 +268,9 @@ func ProveExpansion(ds []Denial, name, wildcard string) error {
 	}
 	for _, d := range ds {
 		if d.Hash == nil {
-			if d.Covers(name) {
+			// The NSEC also shows the closest existing ancestor of name. When
+			// it is below the parent of wildcard, the wildcard does not apply.
+			if d.Covers(name) && enclosing(name, d) == ancestor(name, n) {
 				return nil
 			}
 			continue

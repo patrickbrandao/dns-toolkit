@@ -129,7 +129,7 @@ DNSSEC | DO bit in response OPT | missing.example.test | PASS | required=false |
 DNSSEC | DNSKEY + RRSIG | missing.example.test | INFO | required=false | RFC 4035
     NXDOMAIN for DNSKEY (name does not exist)
 Security | Zone transfer refused (AXFR/TCP) | alias.example.test | PASS | required=false | RFC 5936
-    zone transfer refused with REFUSED
+    zone transfer refused with REFUSED (zone example.test)
 Security | version.bind disclosure |  | INFO | required=false | RFC 1035 §3.2.3
     no version.bind TXT disclosed (REFUSED)
 Security | Open resolver exposure | alias.example.test | INFO | required=false | RFC 5358

@@ -63,6 +63,9 @@ func TestData(t *testing.T) {
 		"MX alias":               {"@ MX 20 www", "", "data.targets=WARN"},
 		"MX missing":             {"@ MX 20 nowhere", "", "data.targets=WARN"},
 		"MX by wildcard":         {"@ MX 20 a.wild\n*.wild A 192.0.2.4", "", ""},
+		"MX below a name":        {"@ MX 20 a.mail\n* A 192.0.2.4", "", "data.targets=WARN"},
+		"NS below a name":        {"@ NS a.mail\n* A 192.0.2.4", "", "data.ns-target=FAIL"},
+		"MX to an empty name":    {"@ MX 20 b\na.b A 192.0.2.5\n* A 192.0.2.4", "", "data.targets=WARN"},
 		"null MX":                {"mail MX 0 .", "", ""},
 		"below a delegation":     {"txt.sub TXT hidden", "", "data.occluded=WARN"},
 		"below a DNAME":          {"d DNAME other.test.\na.d A 192.0.2.4", "", "data.occluded=WARN"},
@@ -187,6 +190,14 @@ func TestDNSSEC(t *testing.T) {
 	r = Run(Config{Zone: "x.test", Records: wrap(signed(t)), Now: time.Now().Add(48 * time.Hour)})
 	if got := bad(r); got != "dnssec.signatures=FAIL" {
 		t.Errorf("expired: %q", got)
+	}
+}
+
+// Empty RDATA cannot come from a file, but it can come in a transfer.
+func TestEmptyNSEC3PARAM(t *testing.T) {
+	rrs := append(signed(t), dnsmsg.RR{Name: "x.test", Type: dnsmsg.TypeNSEC3PARAM, Class: 1})
+	if got := bad(Run(Config{Zone: "x.test", Records: wrap(rrs)})); !strings.Contains(got, "zone.syntax=FAIL") {
+		t.Errorf("%q", got)
 	}
 }
 

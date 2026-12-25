@@ -232,7 +232,10 @@ func updateNsupdate(c *C) {
 	script := func(name string) string {
 		n := name + "-" + c.t.name + ".keyed.test."
 		return fmt.Sprintf("prereq nxdomain %[1]s\nupdate add %[1]s 60 A 192.0.2.7\nupdate add %[1]s 60 TXT \"two words\"\nupdate add %[1]s 60 MX 10 mail.example.\nsend\n"+
-			"prereq yxrrset %[1]s MX\nupdate delete %[1]s MX\nupdate add %[1]s 60 A 192.0.2.8\nsend\n", n)
+			"prereq yxrrset %[1]s MX\nupdate delete %[1]s MX\nupdate add %[1]s 60 A 192.0.2.8\nsend\n"+
+			// An empty line sends too, and blanks between quotes count.
+			"prereq yxrrset %[1]s IN A\nupdate add %[1]s 60 TXT \"a  b\"\nupdate add %[1]s 60 TXT \"a b\"\n\n"+
+			"prereq yxrrset %[1]s IN TXT\nupdate delete %[1]s TXT \"a  b\"\nsend\n", n)
 	}
 	_, theirs := c.share(o, "theirs.txt", "server b\nzone keyed.test\n"+script("theirs"))
 	out, err := bind(c, "nsupdate", "-k", theirKey, theirs)
@@ -250,7 +253,7 @@ func updateNsupdate(c *C) {
 		}
 	}
 	c.same("zone after the updates", sides[0], sides[1])
-	c.check(len(sides[0]) == 3, "%d records", len(sides[0]))
+	c.check(len(sides[0]) == 4, "%d records", len(sides[0]))
 	c.note("mesmo roteiro, mesmos registros")
 }
 
@@ -370,7 +373,9 @@ func keysDS(c *C) {
 			if !c.check(i > 0, "dnssec-dsfromkey: %s", out) {
 				continue
 			}
-			want := compact(out[i+7:])
+			// Only this line: since 9.20.32, a warning about SHA-1 may follow it.
+			record, _, _ := strings.Cut(out[i+7:], "\n")
+			want := compact(record)
 			c.check(want != "" && strings.Contains(compact(res.out), "ds"+want), "%s %s: want %s in %s", filepath.Base(f), digest, want, res)
 		}
 	}

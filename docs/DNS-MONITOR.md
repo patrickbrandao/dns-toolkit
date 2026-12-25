@@ -70,6 +70,8 @@ despercebido.
   endereço remoto.
 - **Webhook:** cada evento é um POST em JSON. Erros de rede, HTTP 429 e 5xx são
   tentados até 3 vezes; depois disso o evento é descartado, com erro em stderr.
+  Redirecionamentos 307 e 308 são seguidos; 301, 302 e 303 são erro, porque não
+  repetem o POST: configure a URL final.
 - **JSON Lines:** o arquivo é reaberto a cada evento, então pode ser rotacionado
   sem sinal.
 

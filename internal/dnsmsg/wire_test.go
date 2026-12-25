@@ -1,7 +1,10 @@
 package dnsmsg
 
 import (
+	"bytes"
 	"encoding/binary"
+	"errors"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +38,42 @@ func TestNameValidation(t *testing.T) {
 	}
 	if _, err := EncodeName(nil, "a..b"); err == nil {
 		t.Fatal("expected empty-label error")
+	}
+}
+
+// RFC 1035 section 3.1: 255 octets, with the lengths and the root.
+func TestNameLimit(t *testing.T) {
+	name := func(sizes ...int) []byte {
+		var b []byte
+		for _, n := range sizes {
+			b = append(append(b, byte(n)), bytes.Repeat([]byte{'a'}, n)...)
+		}
+		return b
+	}
+	ones := make([]int, 127)
+	for i := range ones {
+		ones[i] = 1
+	}
+	for _, tc := range []struct {
+		wire []byte
+		off  int
+		ok   bool
+	}{
+		{append(name(63, 63, 63, 61), 0), 0, true},
+		{append(name(63, 63, 63, 62), 0), 0, false},
+		{append(name(ones...), 0), 0, true},
+		{append(name(append(ones, 1)...), 0), 0, false},
+		{append(append(name(63, 63, 63), 0), append(name(61), 0xC0, 0)...), 193, true},
+		{append(append(name(63, 63, 63), 0), append(name(62), 0xC0, 0)...), 193, false},
+	} {
+		_, _, err := DecodeName(tc.wire, tc.off)
+		if tc.ok && err != nil || !tc.ok && !errors.Is(err, ErrNameTooLong) {
+			t.Errorf("%d octets at %d: %v", len(tc.wire), tc.off, err)
+		}
+	}
+	mx := append([]byte{0, 10}, append(name(63, 63, 63, 62), 0)...)
+	if out, err := CanonicalRDATA(TypeMX, mx); err == nil {
+		t.Errorf("MX with a name too long became %d octets", len(out))
 	}
 }
 
@@ -210,5 +249,24 @@ func TestRRTextRRSIGExcludesSignerFromSignature(t *testing.T) {
 	}
 	if got, want := m.RRText(m.Answers[0]), "A 8 2 300 2 1 7 example.test AQID"; got != want {
 		t.Errorf("RRText = %q, want %q", got, want)
+	}
+}
+
+// The tag of a CAA comes from the network and may have any octet.
+func TestCAATagIsEscaped(t *testing.T) {
+	for tag, want := range map[string]string{
+		"issue":   "issue",
+		"\x1b[2J": "\\027[2J",
+		"a\nb c":  "a\\010b\\032c",
+		"":        "",
+	} {
+		data := append([]byte{0, byte(len(tag))}, tag+"ca.example"...)
+		m := &Message{}
+		if got, want := m.RRText(RR{Type: TypeCAA, Data: data}), "0 "+want+" \"ca.example\""; got != want {
+			t.Errorf("RRText: %q, want %q", got, want)
+		}
+		if got := RDATAText(TypeCAA, data); strings.ContainsAny(got, "\x1b\n") || tag == "issue" && got != "0 issue \"ca.example\"" {
+			t.Errorf("RDATAText: %q", got)
+		}
 	}
 }

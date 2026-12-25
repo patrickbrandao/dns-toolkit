@@ -38,7 +38,20 @@ func NewWebhook(c WebhookConfig) (*Webhook, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("webhook: url must be an http:// or https:// address")
 	}
-	return &Webhook{cfg: c, client: &http.Client{Timeout: webhookTimeout}, backoff: time.Second}, nil
+	return &Webhook{cfg: c, client: &http.Client{Timeout: webhookTimeout, CheckRedirect: keepPost}, backoff: time.Second}, nil
+}
+
+// keepPost follows only the redirects that repeat the POST (307 and 308). After
+// the others Go sends a GET without the event, and its answer would look like a
+// delivery.
+func keepPost(req *http.Request, via []*http.Request) error {
+	if req.Method != http.MethodPost {
+		return http.ErrUseLastResponse
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
 }
 
 func (w *Webhook) Name() string { return "webhook" }

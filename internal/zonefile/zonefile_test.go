@@ -1,6 +1,8 @@
 package zonefile
 
 import (
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,7 +152,22 @@ h TXT ( "never closed"
 	}
 }
 
+// With a large step, the counter goes past the largest integer.
+func TestGenerateWithHugeStep(t *testing.T) {
+	for line, want := range map[string]int{
+		fmt.Sprintf("$GENERATE 0-%d/%d h$ 60 A 192.0.2.1", math.MaxInt, math.MaxInt):   2,
+		fmt.Sprintf("$GENERATE 5-%d/%d h$ 60 A 192.0.2.1", math.MaxInt, math.MaxInt-1): 1,
+		"$GENERATE 7-7 h$ 60 A 192.0.2.1":                                              1,
+	} {
+		got, errs := Parse(strings.NewReader(line), "z", "example.test", false)
+		if len(errs) > 0 || len(got) != want {
+			t.Errorf("%s: %d records, %v", line, len(got), errs)
+		}
+	}
+}
+
 func FuzzParse(f *testing.F) {
+	f.Add("$GENERATE 0-9223372036854775807/9223372036854775807 h$ 60 A 192.0.2.1")
 	f.Add(everyType)
 	f.Add("$TTL 1\n$GENERATE 1-2 a${0,1,n} A 1.2.3.$\na ( b \"c\\")
 	f.Fuzz(func(t *testing.T, s string) {

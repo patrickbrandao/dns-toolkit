@@ -23,6 +23,9 @@ step() { echo; echo "==> $*"; }
 [ -n "$NOTES" ] || die 'describe the change: make release NOTES="..."'
 [ "$(git branch --show-current)" = main ] || die "releases are made from main"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "there are changes that are not committed"
+# The binaries and the images are built from these folders on disk, not from git.
+UNTRACKED="$(git ls-files --others --exclude-standard -- cmd internal)"
+[ -z "$UNTRACKED" ] || die "add these files to git or move them away; they would enter the binaries:"$'\n'"$UNTRACKED"
 UNTRACKED="$(git ls-files --others --exclude-standard)"
 [ -z "$UNTRACKED" ] || printf 'warning: these files are not in git and will not be published:\n%s\n' "$UNTRACKED" >&2
 gh auth status >/dev/null 2>&1 || die "run: gh auth login"

@@ -229,6 +229,13 @@ func (s *RRset) Expanded(sig Sig) (wildcard string, ok bool) {
 // can be said about the signature.
 var ErrUnsupported = errors.New("algorithm not supported")
 
+// MaxVerify bounds the signatures verified for one set. Real sets need one or
+// two; a hostile zone can offer hundreds of thousands (CVE-2023-50387).
+const MaxVerify = 32
+
+// ErrTooMany means that MaxVerify attempts were not enough.
+var ErrTooMany = errors.New("too many signatures and keys to verify")
+
 // Verify checks sig over the set with key. It does not look at dates.
 func (s *RRset) Verify(sig Sig, key Key) error {
 	if sig.Tag != key.Tag || sig.Algorithm != key.Algorithm {

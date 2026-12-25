@@ -33,8 +33,8 @@ resposta), perguntas sem resposta por servidor e as tabelas `types`, `rcodes`, `
 | `-name`, `-type`, `-host` | — | Só este nome e os abaixo dele, este tipo, este endereço ou prefixo |
 | `-levels` | `2` | Quantos rótulos do nome separar; `1` é o TLD, `0` o nome todo |
 | `-top`, `-tables` | `10`, todas | Linhas por tabela e quais tabelas |
-| `-timeout` | `5s` | Depois disto a consulta conta como sem resposta |
-| `-anonymize` | `false` | Mostra só o /24 ou /48 dos clientes |
+| `-timeout` | `5s` | Depois disto a consulta conta como sem resposta, e a resposta que ainda chegar, como resposta sem consulta |
+| `-anonymize` | `false` | Mostra só o /24 ou /48 dos clientes; em mensagens malformadas, das duas pontas |
 | `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
 | `-version` | — | Versão |
 

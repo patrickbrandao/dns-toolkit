@@ -154,6 +154,7 @@ func expandRDATA(typ uint16, src []byte, off, end int, canonical bool) ([]byte, 
 		return append([]byte(nil), src[off:end]...), nil
 	}
 	var out []byte
+	var bad error
 	err := eachField(typ, src, off, end, func(f field, raw []byte, name string) {
 		if f != fName && f != fNameExact {
 			out = append(out, raw...)
@@ -162,8 +163,14 @@ func expandRDATA(typ uint16, src []byte, off, end int, canonical bool) ([]byte, 
 		if canonical && f == fName {
 			name = LowerName(name)
 		}
-		out, _ = EncodeName(out, name)
+		var nerr error
+		if out, nerr = EncodeName(out, name); nerr != nil && bad == nil {
+			bad = nerr
+		}
 	})
+	if err == nil {
+		err = bad
+	}
 	return out, err
 }
 
@@ -227,7 +234,7 @@ func rdataText(typ uint16, data []byte, dots bool) (string, bool) {
 		case fStr:
 			add(escapeValue(raw[1:], ""))
 		case fTag:
-			add(string(raw[1:]))
+			add(escapeLabel(raw[1:])) // only letters and digits are valid, but it came from the network
 		case fStrs:
 			for p := 0; p < len(raw); p += 1 + int(raw[p]) {
 				add(escapeValue(raw[p+1:p+1+int(raw[p])], ""))

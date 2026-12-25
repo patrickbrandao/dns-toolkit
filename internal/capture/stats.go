@@ -152,6 +152,7 @@ type Stats struct {
 	edns, do                                   int
 	tables                                     map[string]*table
 	waiting                                    map[pending]time.Time
+	swept                                      time.Time // the last pass over waiting
 	latency                                    report.Report
 	byServer                                   map[string]*server
 }
@@ -178,12 +179,13 @@ func (s *Stats) table(id string) *table {
 	return s.tables[id]
 }
 
-func (s *Stats) host(a netip.Addr) string {
+// host is the text of an address. Only those of clients are masked.
+func (s *Stats) host(a netip.Addr, client bool) string {
 	a = a.Unmap()
 	if !a.IsValid() {
 		return "unknown"
 	}
-	if s.Mask {
+	if s.Mask && client {
 		bits := 24
 		if a.Is6() {
 			bits = 48
@@ -230,13 +232,18 @@ func (s *Stats) Add(e Event) {
 		client, srv = srv, client
 	}
 	key := pending{client, srv, e.Proto, m.ID, dnsmsg.LowerName(q.Name), q.Type}
-	at := s.host(srv.Addr())
+	at := s.host(srv.Addr(), false)
 	if srv.IsValid() && s.byServer[at] == nil && len(s.byServer) < maxKeys {
 		s.byServer[at] = &server{}
 	}
 	peer := s.byServer[at]
 	if peer == nil {
 		peer = &server{}
+	}
+	asked, ok := s.waiting[key]
+	if ok && !asked.IsZero() && e.Time.Sub(asked) >= s.Timeout {
+		s.lose(key) // too late for an answer, and a query now is another one
+		ok = false
 	}
 	if m.QR() {
 		s.responses++
@@ -246,7 +253,6 @@ func (s *Stats) Add(e Event) {
 		if m.TC() {
 			s.truncated++
 		}
-		asked, ok := s.waiting[key]
 		if !ok {
 			s.unmatched++
 			return
@@ -272,7 +278,7 @@ func (s *Stats) Add(e Event) {
 			s.do++
 		}
 	}
-	who := s.host(client.Addr())
+	who := s.host(client.Addr(), true)
 	s.table("clients").add(who)
 	s.table("servers").add(at)
 	s.table("flows").add(who + " → " + at)
@@ -287,11 +293,12 @@ func (s *Stats) Add(e Event) {
 			}
 		}
 	}
-	if _, again := s.waiting[key]; again {
+	if ok {
 		s.repeated++
 		return // measured from the first
 	}
-	if len(s.waiting) >= maxKeys {
+	if len(s.waiting) >= maxKeys && e.Time.Sub(s.swept).Abs() >= s.Timeout/10 {
+		s.swept = e.Time // a pass for each query would be too slow
 		s.expire(e.Time)
 	}
 	if len(s.waiting) < maxKeys {
@@ -316,15 +323,20 @@ func sizeClass(n int) string {
 	return "over 4096 bytes"
 }
 
+// lose counts a query as without an answer.
+func (s *Stats) lose(k pending) {
+	s.unanswered++
+	if p := s.byServer[s.host(k.server.Addr(), false)]; p != nil {
+		p.lost++
+	}
+	delete(s.waiting, k)
+}
+
 // expire gives up on the queries that were asked too long before now.
 func (s *Stats) expire(now time.Time) {
 	for k, at := range s.waiting {
 		if now.Sub(at) >= s.Timeout {
-			s.unanswered++
-			if p := s.byServer[s.host(k.server.Addr())]; p != nil {
-				p.lost++
-			}
-			delete(s.waiting, k)
+			s.lose(k)
 		}
 	}
 }
@@ -422,13 +434,15 @@ type Line struct {
 func (s *Stats) Describe(e Event) Line {
 	side := func(a netip.AddrPort, client bool) string {
 		if client && s.Mask || !a.IsValid() {
-			return s.host(a.Addr())
+			return s.host(a.Addr(), client)
 		}
 		return a.String()
 	}
 	l := Line{Proto: e.Proto, Size: e.Size, Kind: "malformed"}
 	response := e.Msg != nil && e.Msg.QR()
-	l.Src, l.Dst = side(e.Src, !response), side(e.Dst, response)
+	// Nothing tells which end of a message that cannot be read is the client.
+	unknown := e.Msg == nil
+	l.Src, l.Dst = side(e.Src, unknown || !response), side(e.Dst, unknown || response)
 	if !e.Time.IsZero() {
 		l.Time = e.Time.UTC().Format("2006-01-02T15:04:05.000000Z")
 	}

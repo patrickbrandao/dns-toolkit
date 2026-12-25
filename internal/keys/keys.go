@@ -413,6 +413,7 @@ func (c *run) keyChecks(keys []dnssec.Key) {
 func (c *run) signing(set *dnssec.RRset, keys []dnssec.Key) map[uint16]bool {
 	good := map[uint16]bool{}
 	var names, faults []string
+	tries := 0
 	for _, sig := range set.Sigs {
 		err := errors.New("the zone does not have that key")
 		var by dnssec.Key
@@ -422,6 +423,10 @@ func (c *run) signing(set *dnssec.RRset, keys []dnssec.Key) map[uint16]bool {
 			}
 			by = k
 			if err = sig.CheckTime(c.cfg.Now); err == nil {
+				if tries++; tries > dnssec.MaxVerify {
+					err = dnssec.ErrTooMany
+					break
+				}
 				err = set.Verify(sig, k)
 			}
 			if err == nil {
@@ -633,6 +638,7 @@ func (c *run) syncSigned(cds, ck, ds *dnssec.RRset, keys []dnssec.Key) {
 		name := dnsmsg.TypeName(set.Type)
 		var last error = errors.New("not signed")
 		good, vouched := false, false
+		tries := 0
 		for _, sig := range set.Sigs {
 			for _, k := range keys {
 				if k.Tag != sig.Tag || k.Algorithm != sig.Algorithm {
@@ -641,6 +647,10 @@ func (c *run) syncSigned(cds, ck, ds *dnssec.RRset, keys []dnssec.Key) {
 				if err := sig.CheckTime(c.cfg.Now); err != nil {
 					last = err
 					continue
+				}
+				if tries++; tries > dnssec.MaxVerify {
+					last = dnssec.ErrTooMany
+					break
 				}
 				if err := set.Verify(sig, k); err != nil {
 					last = err

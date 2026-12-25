@@ -1,5 +1,9 @@
 # Homologação
 
+Execução de 25/12/2026, versão 1.9.2, com o BIND 9.20.32: **182 casos aprovados, nenhum
+reprovado**. Outros 12 não se aplicam ao ambiente. A aprovação do responsável do projeto para
+esta versão ainda não foi registrada.
+
 Execução de 24/12/2026, versão 1.8.0: **174 casos aprovados, nenhum reprovado**. Outros 12
 não se aplicam ao ambiente. **Aprovada pelo responsável do projeto em 24/12/2026.** A 1.8.1
 só registra a aprovação; os programas são os mesmos.
@@ -49,6 +53,12 @@ Fora do `make homologation`, estas foram comparadas uma vez, à mão, em 24/12/2
 pacotes do Alpine: `dnstop`, `dnstracer`, `dnsperf`, `kdig`, `knsec3hash`, `kzonecheck`,
 `mdnsd` e Avahi. Os resultados coincidiram. O que cada comando substitui está em
 [EQUIVALENCIAS.md](EQUIVALENCIAS.md).
+
+## Defeito do próprio roteiro, corrigido na 1.9.2
+
+O caso que compara o DS do `dns-keys` com o do `dnssec-dsfromkey` falhou com o BIND 9.20.32, que
+passou a avisar que o SHA-1 é obsoleto. O roteiro juntava o aviso ao DS esperado. Os valores
+eram iguais; agora só a linha do DS é lida.
 
 ## Defeito do próprio roteiro, corrigido na 1.6.0
 

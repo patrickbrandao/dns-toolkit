@@ -133,14 +133,20 @@ func (c *Config) Validate() error {
 	if c.CanaryInterval < 0 {
 		return errors.New("-canary cannot be negative")
 	}
-	if c.StopOnLoss < 0 || c.StopOnLoss > 100 {
+	if !(c.StopOnLoss >= 0 && c.StopOnLoss <= 100) { // also refuses NaN
 		return errors.New("-stop-on-loss must be between 0 and 100")
 	}
-	if c.StopOnServfail < 0 || c.StopOnServfail > 100 {
+	if !(c.StopOnServfail >= 0 && c.StopOnServfail <= 100) {
 		return errors.New("-stop-on-servfail must be between 0 and 100")
 	}
 	if c.StopOnLatency < 0 {
 		return errors.New("-stop-on-latency cannot be negative")
+	}
+	if c.NoRecv && (c.StopOnLoss > 0 || c.StopOnServfail > 0) {
+		return errors.New("-stop-on-loss and -stop-on-servfail need the answers, which -no-recv does not read; use -canary with -stop-on-latency")
+	}
+	if c.NoRecv && c.StopOnLatency > 0 && c.CanaryInterval == 0 {
+		return errors.New("-stop-on-latency needs -canary with -no-recv")
 	}
 	return nil
 }
@@ -208,6 +214,7 @@ type Result struct {
 	Invalid       uint64            `json:"invalid_responses"`
 	Truncated     uint64            `json:"truncated"`
 	LateResponses uint64            `json:"late_responses,omitempty"`
+	Evicted       uint64            `json:"evicted,omitempty"` // timeouts counted before -timeout, for lack of room in the pending table
 	SentQPS       float64           `json:"sent_qps"`
 	AnsweredQPS   float64           `json:"answered_qps"`
 	LossPercent   float64           `json:"loss_percent"`
@@ -330,6 +337,7 @@ type workerCounters struct {
 	invalid   atomic.Uint64
 	truncated atomic.Uint64
 	late      atomic.Uint64
+	evicted   atomic.Uint64
 	txBytes   atomic.Uint64
 	rxBytes   atomic.Uint64
 
@@ -656,12 +664,18 @@ func runUDP(ctx, parentCtx context.Context, cfg Config, start time.Time, baseSee
 	}
 
 	totalSockets := cfg.Workers * cfg.Sockets
-	slotSize := nextPow2(max(1024, min(65536, cfg.InFlight/max(1, totalSockets)*2)))
-	slotMask := uint32(slotSize - 1)
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = 2 * time.Second
 	}
+	perSocket := cfg.InFlight / max(1, totalSockets) * 2
+	if cfg.QPS > 0 {
+		// Room for every query still within the timeout, plus some slack.
+		need := 1.25 * float64(cfg.QPS) * timeout.Seconds() / float64(totalSockets)
+		perSocket = max(perSocket, int(math.Min(need, 65536)))
+	}
+	slotSize := nextPow2(max(1024, min(65536, perSocket)))
+	slotMask := uint32(slotSize - 1)
 	timeoutTicks := uint64(timeout / tickUnit)
 	if timeoutTicks == 0 {
 		timeoutTicks = 1
@@ -712,11 +726,23 @@ func runUDP(ctx, parentCtx context.Context, cfg Config, start time.Time, baseSee
 			go func() {
 				defer readerWG.Done()
 				buf := make([]byte, 65535)
+				failures := 0 // in a row
 				for {
 					n, err := us.conn.Read(buf)
 					if err != nil {
-						return
+						if errors.Is(err, net.ErrClosed) {
+							return
+						}
+						// An ICMP error, such as port unreachable while the server
+						// restarts, is reported once and the socket still works. The
+						// query it refers to is counted as a timeout.
+						us.wc.setErr(err)
+						if failures++; failures > 100 {
+							time.Sleep(time.Millisecond)
+						}
+						continue
 					}
+					failures = 0
 					us.wc.rxBytes.Add(uint64(n))
 					if n < 12 {
 						us.wc.invalid.Add(1)
@@ -908,6 +934,9 @@ func runUDP(ctx, parentCtx context.Context, cfg Config, start time.Time, baseSee
 					slotVal = (uint64(txID) << 48) | nowTicks(start)
 					if prev := us.slots[slotIdx].Swap(slotVal); prev != 0 {
 						wc.timeouts.Add(1)
+						if slotVal&tickMask48-prev&tickMask48 <= timeoutTicks {
+							wc.evicted.Add(1)
+						}
 					}
 				} else {
 					us.seq++
@@ -1374,6 +1403,7 @@ func finalizeResult(
 		res.Invalid += wc.invalid.Load()
 		res.Truncated += wc.truncated.Load()
 		res.LateResponses += wc.late.Load()
+		res.Evicted += wc.evicted.Load()
 		res.TXBytes += wc.txBytes.Load()
 		res.RXBytes += wc.rxBytes.Load()
 
@@ -1437,6 +1467,9 @@ func buildNotes(cfg Config, r Result) []string {
 	}
 	if r.Truncated > 0 {
 		notes = append(notes, fmt.Sprintf("%d truncated UDP responses (TC=1); resolver may be applying RRL slip or answers exceed EDNS size", r.Truncated))
+	}
+	if r.Evicted > 0 {
+		notes = append(notes, fmt.Sprintf("%d queries were counted as timeouts before -timeout because the pending table was full, so loss is overstated and latency understated; raise -in-flight or -sockets, or lower -qps", r.Evicted))
 	}
 	if !r.NoRecv && r.Answered > 0 {
 		if refused := r.Rcodes["REFUSED"]; refused > 0 && float64(refused)*100/float64(r.Answered) >= 5 {

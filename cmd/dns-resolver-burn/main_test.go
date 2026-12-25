@@ -47,6 +47,10 @@ func TestCLIUsageAndSafety(t *testing.T) {
 		{"-wave", "burst", "-qps", "0", "127.0.0.1", "example.test"},
 		{"-types", "BOGUS", "127.0.0.1", "example.test"},
 		{"-shard", "3/2", "127.0.0.1", "example.test"},
+		{"-no-recv", "-stop-on-loss", "5", "127.0.0.1", "example.test"},
+		{"-no-recv", "-stop-on-servfail", "5", "127.0.0.1", "example.test"},
+		{"-no-recv", "-stop-on-latency", "100ms", "127.0.0.1", "example.test"},
+		{"-stop-on-loss", "NaN", "127.0.0.1", "example.test"},
 	} {
 		if code, _, _ := call(bad...); code != 2 {
 			t.Errorf("args %v: code=%d, want 2", bad, code)

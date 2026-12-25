@@ -2,7 +2,9 @@ package burn
 
 import (
 	"context"
+	"math"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -509,5 +511,182 @@ func TestWavesAndPin(t *testing.T) {
 	v6Srv.Client.Family = "4"
 	if _, err := Pin(context.Background(), &v6Srv, time.Second); err == nil {
 		t.Error("expected -4 error for IPv6 literal")
+	}
+}
+
+func compiled(t *testing.T, p *Plan, lines ...string) *Plan {
+	t.Helper()
+	types, names, err := ParseTypes("A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Entries, err = ParseEntries(lines, types); err != nil {
+		t.Fatal(err)
+	}
+	p.DefaultTypes, p.Types, p.Recursive = types, names, true
+	if err := p.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// Each name of a list may have its own types, and as many as it wants.
+func TestZipfWithDifferentTypes(t *testing.T) {
+	prefixes, err := ParsePrefixes([]string{"www", "mail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string][]uint16{"a.test": {1, 28, 15, 16, 2}, "b.test": {1}, "c.test": {1, 16}}
+	for _, p := range []*Plan{{Zipf: 1.1}, {Zipf: 1.1, Prefixes: prefixes}} {
+		g := newWorkerGen(compiled(t, p, "a.test A,AAAA,MX,TXT,NS", "b.test", "c.test A,TXT"), 7, 0)
+		buf := make([]byte, 0, 512)
+		seen := map[string]bool{}
+		for i := 0; i < 10000; i++ {
+			pkt, qtype, _ := g.nextPacket(buf[:0], uint16(i))
+			m, err := dnsmsg.Unpack(pkt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q, _ := m.FirstQuestion()
+			base := strings.TrimPrefix(strings.TrimPrefix(q.Name, "www."), "mail.")
+			if !slices.Contains(allowed[base], qtype) || q.Type != qtype {
+				t.Fatalf("%s %d", q.Name, qtype)
+			}
+			seen[q.Name+" "+dnsmsg.TypeName(qtype)] = true
+		}
+		if want := 8 * max(1, len(p.Prefixes)); len(seen) != want {
+			t.Errorf("%d prefixes: %d questions, want %d: %v", len(p.Prefixes), len(seen), want, seen)
+		}
+		if n := testing.AllocsPerRun(200, func() { g.nextPacket(buf[:0], 1) }); n != 0 {
+			t.Errorf("%.1f allocations per packet", n)
+		}
+	}
+}
+
+// Nothing is received for a while and each query brings back an ICMP error.
+// When the server returns, its answers must count.
+func TestServerThatComesBack(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{UDP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := srv.UDPAddr
+	srv.Stop()
+	target, err := answer.ParseServer(addr, 200*time.Millisecond, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := netip.MustParseAddrPort(addr).Port()
+	cfg := Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 200, Workers: 1, Duration: 1500 * time.Millisecond}
+
+	back := make(chan *mockdns.Server, 1)
+	time.AfterFunc(400*time.Millisecond, func() {
+		s, err := mockdns.Start(mockdns.Options{UDP: true, UDPPort: int(port)})
+		if err != nil {
+			t.Error(err)
+		}
+		back <- s
+	})
+	res, err := Run(context.Background(), cfg)
+	if s := <-back; s != nil {
+		s.Stop()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Answered < 50 {
+		t.Errorf("answered %d of %d after the server came back (%s)", res.Answered, res.Sent, res.LastError)
+	}
+
+	cfg.Duration = 300 * time.Millisecond
+	start := time.Now()
+	if res, err = Run(context.Background(), cfg); err != nil || res.Answered != 0 || time.Since(start) > 3*time.Second {
+		t.Errorf("closed port: %+v, %v, in %s", res, err, time.Since(start))
+	}
+	if !strings.Contains(res.LastError, "refused") {
+		t.Errorf("last error %q", res.LastError)
+	}
+}
+
+// slowServer answers every query after delay.
+func slowServer(t *testing.T, delay time.Duration) string {
+	t.Helper()
+	pc, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pc.Close() })
+	_ = pc.SetReadBuffer(4 << 20)
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, from, err := pc.ReadFromUDPAddrPort(buf)
+			if err != nil {
+				return
+			}
+			out := append([]byte(nil), buf[:n]...)
+			out[2] |= 0x80 // QR
+			time.AfterFunc(delay, func() { _, _ = pc.WriteToUDPAddrPort(out, from) })
+		}
+	}()
+	return pc.LocalAddr().String()
+}
+
+// The table of pending queries must hold what is sent within -timeout.
+func TestSlowAnswersAreNotLost(t *testing.T) {
+	target, err := answer.ParseServer(slowServer(t, 600*time.Millisecond), 2*time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 4000, Workers: 1, InFlight: 1, Duration: time.Second}
+	res, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Evicted != 0 || res.LossPercent > 20 { // some loss is the system's, on a busy computer
+		t.Errorf("sent %d, answered %d, evicted %d, loss %.1f%%", res.Sent, res.Answered, res.Evicted, res.LossPercent)
+	}
+	if res.Sent != res.Answered+res.Timeouts+res.NetErrors+res.Invalid {
+		t.Errorf("the counters do not add up: %+v", res)
+	}
+
+	// Without a rate the size cannot be known, so the report must say it.
+	cfg.QPS, cfg.Duration, cfg.Count = 0, 0, 5000
+	if res, err = Run(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if res.Evicted == 0 || !strings.Contains(strings.Join(res.Notes, "\n"), "pending table was full") {
+		t.Errorf("evicted %d of %d, notes %q", res.Evicted, res.Sent, res.Notes)
+	}
+}
+
+func TestBreakersWithoutAnswers(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0") // never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	target, err := answer.ParseServer(pc.LocalAddr().String(), 80*time.Millisecond, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 100, Duration: 3 * time.Second, Workers: 1, Interval: 100 * time.Millisecond}
+	for name, change := range map[string]func(*Config){
+		"loss":                   func(c *Config) { c.NoRecv, c.StopOnLoss = true, 5 },
+		"servfail":               func(c *Config) { c.NoRecv, c.StopOnServfail = true, 5 },
+		"latency without canary": func(c *Config) { c.NoRecv, c.StopOnLatency = true, time.Millisecond },
+		"loss NaN":               func(c *Config) { c.StopOnLoss = math.NaN() },
+		"servfail NaN":           func(c *Config) { c.StopOnServfail = math.NaN() },
+	} {
+		cfg := base
+		change(&cfg)
+		if cfg.Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	base.NoRecv, base.StopOnLatency, base.CanaryInterval, base.CanaryName = true, 10*time.Millisecond, 50*time.Millisecond, "example.test"
+	res, err := Run(context.Background(), base)
+	if err != nil || res.StopReason == "" {
+		t.Errorf("a canary without answer did not stop the run: %+v, %v", res, err)
 	}
 }

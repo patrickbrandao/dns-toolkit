@@ -121,9 +121,11 @@ func EncodeName(dst []byte, name string) ([]byte, error) {
 
 // DecodeName reads a possibly compressed name from msg at off. It returns the
 // canonical (lowercase-free but dot-escaped) presentation form and the offset
-// immediately after the name in the original message.
+// immediately after the name in the original message. Names over 255 octets,
+// counted without compression, are an error (RFC 1035 section 3.1).
 func DecodeName(msg []byte, off int) (string, int, error) {
 	var labels []string
+	size := 1 // the root label
 	next := -1
 	jumps := 0
 	pos := off
@@ -146,6 +148,9 @@ func DecodeName(msg []byte, off int) (string, int, error) {
 			}
 			if pos+1+l > len(msg) {
 				return "", 0, ErrTruncated
+			}
+			if size += 1 + l; size > 255 {
+				return "", 0, ErrNameTooLong
 			}
 			labels = append(labels, escapeLabel(msg[pos+1:pos+1+l]))
 			pos += 1 + l
@@ -171,9 +176,6 @@ func DecodeName(msg []byte, off int) (string, int, error) {
 			pos = ptr
 		default:
 			return "", 0, fmt.Errorf("%w: unknown label type 0x%02x", ErrBadPointer, l&0xC0)
-		}
-		if len(labels) > 127 {
-			return "", 0, ErrNameTooLong
 		}
 	}
 }

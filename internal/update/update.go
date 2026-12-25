@@ -115,8 +115,34 @@ func (m *Message) Require(text string) error {
 	return nil
 }
 
+// cut splits s at its first blank and leaves the rest as it is: data between
+// quotes may have blanks of its own.
+func cut(s string) (word, rest string) {
+	i := strings.IndexAny(s, " \t")
+	if i < 0 {
+		return s, ""
+	}
+	return s[:i], strings.TrimSpace(s[i:])
+}
+
+// bare drops the TTL and the class after the name. nsupdate allows them where
+// they make no difference.
+func bare(s string) string {
+	name, rest := cut(s)
+	for rest != "" {
+		w, after := cut(rest)
+		_, terr := dnsmsg.ParsePeriod(w)
+		if _, isClass := dnsmsg.ClassByName(strings.ToUpper(w)); !isClass && terr != nil {
+			break
+		}
+		rest = after
+	}
+	return strings.TrimSpace(name + " " + rest)
+}
+
 // Script reads the commands of nsupdate that describe updates: prereq, update
-// (or just add and delete), ttl and send, which starts another message.
+// (or just add and delete), ttl and send, which starts another message. An
+// empty line is the same as send.
 func Script(zone string, lines []string, ttl uint32) ([]*Message, error) {
 	cur := &Message{Zone: zone}
 	var out []*Message
@@ -128,15 +154,18 @@ func Script(zone string, lines []string, ttl uint32) ([]*Message, error) {
 	}
 	for i, line := range lines {
 		line = strings.TrimSpace(line)
-		if line == "" || line[0] == ';' || line[0] == '#' {
+		if line == "" {
+			flush()
+			continue
+		}
+		if line[0] == ';' || line[0] == '#' {
 			continue
 		}
 		word := func() string {
-			w, rest, _ := strings.Cut(line, " ")
-			line = strings.TrimSpace(rest)
+			w, rest := cut(line)
+			line = rest
 			return strings.ToLower(w)
 		}
-		line = strings.ReplaceAll(line, "\t", " ")
 		cmd := word()
 		if cmd == "update" {
 			cmd = word()
@@ -146,22 +175,13 @@ func Script(zone string, lines []string, ttl uint32) ([]*Message, error) {
 		case "add":
 			err = cur.Add(line, ttl)
 		case "delete", "del":
-			// nsupdate allows, and ignores, a TTL and the class here.
-			f := strings.Fields(line)
-			for len(f) > 1 {
-				_, terr := dnsmsg.ParsePeriod(f[1])
-				if _, isClass := dnsmsg.ClassByName(strings.ToUpper(f[1])); !isClass && terr != nil {
-					break
-				}
-				f = append(f[:1], f[2:]...)
-			}
-			err = cur.Delete(strings.Join(f, " "))
+			err = cur.Delete(bare(line))
 		case "prereq":
 			switch kind := word(); kind {
 			case "yxdomain", "yxrrset":
-				err = cur.Require(line)
+				err = cur.Require(bare(line))
 			case "nxdomain", "nxrrset":
-				err = cur.Require("!" + line)
+				err = cur.Require("!" + bare(line))
 			default:
 				err = fmt.Errorf("unknown prerequisite %q", kind)
 			}

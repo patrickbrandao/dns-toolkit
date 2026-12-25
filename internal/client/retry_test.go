@@ -1,7 +1,10 @@
 package client
 
 import (
+	"crypto/x509"
+	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,5 +48,16 @@ func TestUDPRetries(t *testing.T) {
 		if tc.ok && lat >= 200*time.Millisecond {
 			t.Errorf("%+v: the latency %s includes the lost query", tc, lat)
 		}
+	}
+}
+
+// Certificates and HTTP status lines are the server's text.
+func TestDescribeErrIsSafeToPrint(t *testing.T) {
+	if got := DescribeErr(errors.New("a\x1b]0;x\x07b\nc é")); got != "a?]0;x?b?c é" {
+		t.Errorf("%q", got)
+	}
+	cert := &x509.Certificate{DNSNames: []string{"\x1b[2Jx.test"}, Raw: []byte{1}}
+	if got := DescribeErr(x509.HostnameError{Certificate: cert, Host: "a.test"}); got == "" || strings.ContainsRune(got, '\x1b') {
+		t.Errorf("%q", got)
 	}
 }

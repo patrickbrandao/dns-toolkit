@@ -252,6 +252,90 @@ func TestStats(t *testing.T) {
 	}
 }
 
+// Which end is the client is only known when the message can be read.
+func TestMask(t *testing.T) {
+	c6, s6 := netip.MustParseAddrPort("[2001:db8:1:2::1]:40000"), netip.MustParseAddrPort("[2001:db8:3:4::53]:53")
+	s := &Stats{Mask: true, Timeout: time.Second}
+	for _, tc := range []struct {
+		src, dst         netip.AddrPort
+		wantSrc, wantDst string
+	}{
+		{client, srvAddr, "192.0.2.0/24", "198.51.100.0/24"},
+		{srvAddr, client, "198.51.100.0/24", "192.0.2.0/24"},
+		{s6, c6, "2001:db8:3::/48", "2001:db8:1::/48"},
+	} {
+		l := s.Describe(Event{Src: tc.src, Dst: tc.dst, Proto: "udp", Err: dnsmsg.ErrTruncated})
+		if l.Kind != "malformed" || l.Src != tc.wantSrc || l.Dst != tc.wantDst {
+			t.Errorf("%+v", l)
+		}
+	}
+	// Servers are not clients: two in the same /24 stay apart.
+	second := netip.MustParseAddrPort("198.51.100.54:53")
+	for i, srv := range []netip.AddrPort{srvAddr, second} {
+		m, err := dnsmsg.Unpack(message(t, uint16(i), "www.example.com", dnsmsg.TypeA, false, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Add(Event{Time: epoch, Src: client, Dst: srv, Proto: "udp", Msg: m})
+	}
+	v := s.View(0)
+	if len(v.Tables["servers"]) != 2 || len(v.Slowest) != 2 || v.Tables["clients"][0].Key != "192.0.2.0/24" {
+		t.Errorf("servers %+v, clients %+v", v.Tables["servers"], v.Tables["clients"])
+	}
+}
+
+func TestLateAnswers(t *testing.T) {
+	question, err := dnsmsg.Unpack(message(t, 1, "www.example.com", dnsmsg.TypeA, false, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := dnsmsg.Unpack(message(t, 1, "www.example.com", dnsmsg.TypeA, true, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(ms int) time.Time { return epoch.Add(time.Duration(ms) * time.Millisecond) }
+	s := &Stats{Timeout: time.Second}
+	s.Add(Event{Time: at(0), Src: client, Dst: srvAddr, Proto: "udp", Msg: question})
+	s.Add(Event{Time: at(1500), Src: srvAddr, Dst: client, Proto: "udp", Msg: reply})
+	if v := s.View(0); v.Unanswered != 1 || v.Unmatched != 1 || len(v.Latency) != 0 || v.Slowest[0].Lost != 1 || v.Slowest[0].Answers != 0 {
+		t.Errorf("late answer: %+v", v)
+	}
+	s = &Stats{Timeout: time.Second}
+	s.Add(Event{Time: at(0), Src: client, Dst: srvAddr, Proto: "udp", Msg: question})
+	s.Add(Event{Time: at(5000), Src: client, Dst: srvAddr, Proto: "udp", Msg: question})
+	s.Add(Event{Time: at(5010), Src: srvAddr, Dst: client, Proto: "udp", Msg: reply})
+	if v := s.View(0); v.Repeated != 0 || v.Unanswered != 1 || len(v.Latency) != 1 || v.Latency[0].MaxMS != 10 {
+		t.Errorf("asked again later: %+v", v)
+	}
+}
+
+// With the table full, each query must not cost a pass over all of it.
+func TestFullTable(t *testing.T) {
+	m, err := dnsmsg.Unpack(message(t, 1, "www.example.com", dnsmsg.TypeA, false, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Stats{Timeout: time.Second}
+	add := func(i int, at time.Time) {
+		src := netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), 40000)
+		s.Add(Event{Time: at, Src: src, Dst: srvAddr, Proto: "udp", Msg: m})
+	}
+	for i := 0; i < maxKeys; i++ {
+		add(i, epoch)
+	}
+	start := time.Now()
+	for i := 0; i < 20000; i++ {
+		add(maxKeys+i, epoch.Add(-time.Duration(i%3)*time.Microsecond)) // slightly out of order
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("20000 queries took %s", d)
+	}
+	add(maxKeys+20000, epoch.Add(2*time.Second))
+	if len(s.waiting) != 1 || s.unanswered != maxKeys {
+		t.Errorf("%d waiting, %d unanswered", len(s.waiting), s.unanswered)
+	}
+}
+
 func TestSelect(t *testing.T) {
 	ev := func(name string, typ uint16, response bool, rcode int) Event {
 		m, err := dnsmsg.Unpack(message(t, 1, name, typ, response, rcode))

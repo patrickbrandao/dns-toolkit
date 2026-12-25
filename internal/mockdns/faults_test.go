@@ -1,7 +1,11 @@
 package mockdns
 
 import (
+	"bytes"
+	"crypto/tls"
+	"io"
 	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -112,5 +116,65 @@ func TestMessageFaults(t *testing.T) {
 	}
 	if m, _, err := ask("no-edns", www); err != nil || len(m.Answers) != 1 || len(m.Additionals) != 0 {
 		t.Errorf("no-edns: %v, %v", m, err)
+	}
+}
+
+// Answering an answer would let two servers talk forever.
+func TestAnswersAreIgnored(t *testing.T) {
+	a, err := NewAuthority(Zone{Name: "example.test", Records: "@ SOA ns.example.test h.example.test 1 2 1 9 1\nwww.example.test A 192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, handler := range map[string]func(*dnsmsg.Message) *dnsmsg.Message{"mock": nil, "zones": a.Handle} {
+		s, err := Start(Options{UDP: true, TCP: true, DoH: true, Handler: handler})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Stop)
+		m, err := dnsmsg.NewQuery(7, "www.example.test", dnsmsg.TypeA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		question, _ := m.Pack()
+		m.Flags |= dnsmsg.FlagQR
+		reply, _ := m.Pack()
+
+		conn, err := net.Dial("udp", s.UDPAddr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		buf := make([]byte, 1500)
+		for _, tc := range []struct {
+			raw    []byte
+			answer bool
+		}{{reply, false}, {question, true}} {
+			_ = conn.SetDeadline(time.Now().Add(300 * time.Millisecond))
+			_, _ = conn.Write(tc.raw)
+			if _, err := conn.Read(buf); (err == nil) != tc.answer {
+				t.Errorf("%s, UDP: answered %v, want %v", name, err == nil, tc.answer)
+			}
+		}
+
+		stream, err := net.Dial("tcp", s.TCPAddr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		_ = stream.SetDeadline(time.Now().Add(3 * time.Second))
+		_, _ = stream.Write(append([]byte{0, byte(len(reply))}, reply...))
+		if n, err := stream.Read(buf); err != io.EOF {
+			t.Errorf("%s, TCP: %d octets, %v, want the end", name, n, err)
+		}
+
+		https := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+		resp, err := https.Post("https://"+s.DoHAddr+"/dns-query", "application/dns-message", bytes.NewReader(reply))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s, DoH: %s", name, resp.Status)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -145,5 +146,78 @@ func TestCheckIDsAreUnique(t *testing.T) {
 			t.Errorf("bad or duplicate check %+v", ck)
 		}
 		seen[ck.ID] = true
+	}
+}
+
+// exchange answers from authorities by address. Others do not exist.
+func exchange(t *testing.T, servers map[string][]mockdns.Zone) iterate.Exchanger {
+	t.Helper()
+	byAddr := map[string]*mockdns.Authority{}
+	for addr, zones := range servers {
+		a, err := mockdns.NewAuthority(zones...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byAddr[addr] = a
+	}
+	return func(addr netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		a := byAddr[addr.String()]
+		if a == nil {
+			return nil, 0, errors.New("no server at " + addr.String())
+		}
+		return a.Exchange(spec)
+	}
+}
+
+const soa = "@ SOA ns.test h.test 1 7200 3600 1209600 60\n"
+
+// One server of the parent without the delegation, wherever it comes in the
+// order, is a disagreement and not the absence of the zone.
+func TestStaleParentServer(t *testing.T) {
+	root := mockdns.Zone{Name: ".", Records: soa + "@ NS a.root\na.root A 127.0.0.1\n" +
+		"test NS ns1.test\ntest NS ns2.test\nns1.test A 127.0.1.1\nns2.test A 127.0.1.2"}
+	apex := soa + "@ NS ns1.test\n@ NS ns2.test\nns1.test A 127.0.1.1\nns2.test A 127.0.1.2\n"
+	stale := mockdns.Zone{Name: "test", Records: apex}
+	current := mockdns.Zone{Name: "test", Records: apex + "new.test NS ns1.new.test\nns1.new.test A 127.0.2.1"}
+	child := mockdns.Zone{Name: "new.test", Records: soa + "@ NS ns1.new.test\nns1.new.test A 127.0.2.1"}
+	for name, zones := range map[string][2]mockdns.Zone{"stale first": {stale, current}, "stale last": {current, stale}} {
+		cfg := labConfig("new.test")
+		cfg.Exchange = exchange(t, map[string][]mockdns.Zone{
+			mockdns.LabRoot: {root}, "127.0.1.1": {zones[0]}, "127.0.1.2": {zones[1]}, "127.0.2.1": {child}})
+		r := Run(cfg)
+		if res := find(r, "delegation.parent", ""); res == nil || res.Status != report.StatusPass {
+			t.Errorf("%s: %+v", name, res)
+		}
+		if res := find(r, "delegation.parent-consistent", ""); res == nil || res.Status != report.StatusWarn {
+			t.Errorf("%s: %+v", name, res)
+		}
+		if r.ExitCode(false) != 0 {
+			t.Errorf("%s: exit code %d", name, r.ExitCode(false))
+		}
+	}
+}
+
+// Nothing was tested, so nothing can be said to be right.
+func TestOnlyIPv6Servers(t *testing.T) {
+	glue := "ns1.six.test AAAA 2001:db8::1\n"
+	run := func(extra string, ipv6 bool) *report.Report {
+		servers := map[string][]mockdns.Zone{
+			mockdns.LabRoot: {{Name: ".", Records: soa + "@ NS a.root\na.root A 127.0.0.1\ntest NS ns.test\nns.test A 127.0.1.1"}},
+			"127.0.1.1":     {{Name: "test", Records: soa + "@ NS ns.test\nns.test A 127.0.1.1\nsix.test NS ns1.six.test\n" + glue + extra}},
+		}
+		zone := []mockdns.Zone{{Name: "six.test", Records: soa + "@ NS ns1.six.test\n" + glue + extra}}
+		servers["2001:db8::1"], servers["127.0.2.1"] = zone, zone
+		cfg := labConfig("six.test")
+		cfg.IPv6, cfg.Exchange = ipv6, exchange(t, servers)
+		return Run(cfg)
+	}
+	if r := run("", false); r.Verdict() != report.VerdictInconclusive { // the program exits with 1
+		t.Errorf("without IPv6: %s", r.Verdict())
+	}
+	if r := run("", true); r.Inconclusive != "" || r.ExitCode(false) != 0 {
+		t.Errorf("with IPv6: %s, exit code %d", r.Verdict(), r.ExitCode(false))
+	}
+	if r := run("six.test NS ns2.six.test\nns2.six.test A 127.0.2.1", false); r.Inconclusive != "" || r.ExitCode(false) != 0 {
+		t.Errorf("one server with IPv4: %s, exit code %d", r.Verdict(), r.ExitCode(false))
 	}
 }

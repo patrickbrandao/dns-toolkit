@@ -24,6 +24,10 @@ discordam ficam visíveis lado a lado.
 | `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
 | `-version` | — | Versão |
 
+Para não ficar preso em uma zona hostil, o programa não segue listas com mais de 64 servidores,
+usa no máximo 32 endereços por servidor e desiste de achar o endereço de um servidor depois de
+100 buscas encadeadas ou 1 minuto.
+
 Códigos de saída: `0` = chegou a uma resposta autoritativa, mesmo negativa; `1` = não
 chegou; `2` = erro de uso. Para julgar a delegação em si, use o
 [`dns-delegation`](DNS-DELEGATION.md).

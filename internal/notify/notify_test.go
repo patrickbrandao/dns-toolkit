@@ -210,6 +210,34 @@ func TestWebhook(t *testing.T) {
 	}
 }
 
+// Only 307 and 308 repeat the POST. After the others the event would be lost,
+// and the answer to the GET would look like a delivery.
+func TestWebhookRedirects(t *testing.T) {
+	for status, delivered := range map[int]bool{301: false, 302: false, 303: false, 307: true, 308: true} {
+		var calls atomic.Int32
+		mux := http.NewServeMux()
+		mux.HandleFunc("/hook", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/ok", status) })
+		mux.HandleFunc("/ok", func(_ http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			var got map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&got); r.Method != http.MethodPost || err != nil || got["event"] != "failure" {
+				t.Errorf("%d: %s with %v, %v", status, r.Method, got, err)
+			}
+		})
+		srv := httptest.NewServer(mux)
+		w, err := NewWebhook(WebhookConfig{URL: srv.URL + "/hook"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.backoff = time.Millisecond
+		err = w.Notify(context.Background(), event(monitor.Failure))
+		srv.Close()
+		if delivered != (err == nil) || delivered != (calls.Load() == 1) {
+			t.Errorf("%d: %v after %d deliveries", status, err, calls.Load())
+		}
+	}
+}
+
 func TestWebhookErrorHidesURL(t *testing.T) {
 	w, err := NewWebhook(WebhookConfig{URL: "http://127.0.0.1:1/secret-token"})
 	if err != nil {

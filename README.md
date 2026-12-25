@@ -139,8 +139,8 @@ docker run --rm -v "$PWD:/data:ro" tmsoftbrasil/dns-capture /data/trafego.pcap
 # 16. dns-mdns — descobre serviços mDNS na rede local (--network host necessário no Linux)
 docker run --rm --network host tmsoftbrasil/dns-mdns
 
-# 17. dns-mock — sobe servidor DNS de laboratório (UDP/TCP/DoT/DoH; encerre com Ctrl-C)
-docker run --rm -p 5533:5533/udp -p 5533:5533/tcp -p 8853:8853 -p 8443:8443 tmsoftbrasil/dns-mock
+# 17. dns-mock — sobe servidor DNS de laboratório, só para este computador (UDP/TCP/DoT/DoH; encerre com Ctrl-C)
+docker run --rm -p 127.0.0.1:5533:5533/udp -p 127.0.0.1:5533:5533/tcp -p 127.0.0.1:8853:8853 -p 127.0.0.1:8443:8443 tmsoftbrasil/dns-mock
 ```
 
 ## Contêiner Docker via shell
@@ -312,8 +312,8 @@ em [docs/RFC-CHECKLIST.md](docs/RFC-CHECKLIST.md).
 
 O campo `verdict` resume a execução: `compliant`, `compliant-core` (só itens
 opcionais falharam), `inconclusive` (o servidor não responde pelo nome testado,
-por exemplo com REFUSED) ou `non-compliant`. Um resultado inconclusivo sai com
-código `0`, ou `1` com `-strict`.
+por exemplo com REFUSED, ou só indica outros servidores) ou `non-compliant`. Um
+resultado inconclusivo sai com código `0`, ou `1` com `-strict`.
 
 O relatório termina com uma nota de 0 a 100 e até três achados principais (`score` e
 `top_findings` no JSON). A nota é a parte das verificações que passaram: um aviso vale metade,

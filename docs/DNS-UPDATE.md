@@ -16,6 +16,8 @@ dns-update -file mudancas.txt 192.0.2.53 example.com           # prereq, update 
   chave, confere também se a mesma atualização **sem** a chave é recusada.
 - **`-add`, `-delete`, `-require`, `-file`** alteram a zona de verdade. Os nomes são
   escritos inteiros.
+- Em `-file`, uma linha em branco envia a mensagem, como `send` e como no `nsupdate`. Se uma
+  mensagem for recusada, as seguintes não são enviadas.
 
 Uma atualização não é repetida por UDP: o servidor pode ter aplicado a que ficou sem
 resposta.

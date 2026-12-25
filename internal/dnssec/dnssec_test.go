@@ -162,9 +162,17 @@ func TestDenial(t *testing.T) {
 		if err := ProveExpansion(ds, "x.wild.example.test", "*.wild.example.test"); err != nil {
 			t.Error(zone, err)
 		}
-		if err := ProveExpansion(ds, "www.example.test", "*.example.test"); err == nil {
-			t.Error(zone, "accepted a wildcard for a name that exists")
+		for _, name := range []string{"www.example.test", "x.www.example.test", "x.y.wild.example.test", "nonterminal.example.test"} {
+			if err := ProveExpansion(ds, name, "*.example.test"); err == nil {
+				t.Error(zone, name, "accepted a wildcard that does not apply")
+			}
 		}
+	}
+}
+
+func TestParseDenialAtTheRoot(t *testing.T) {
+	if _, err := ParseDenial(dnsmsg.TypeNSEC3, ".", []byte{1, 0, 0, 0, 0, 1, 0xAA}); err == nil {
+		t.Error("the root is not a hash")
 	}
 }
 

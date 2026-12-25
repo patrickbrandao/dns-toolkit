@@ -173,7 +173,7 @@ func describeTLS(s *tls.ConnectionState) *TLS {
 	cert := s.PeerCertificates[0]
 	return &TLS{
 		Version: tls.VersionName(s.Version), Cipher: tls.CipherSuiteName(s.CipherSuite), ALPN: s.NegotiatedProtocol,
-		Subject: cert.Subject.String(), Expires: cert.NotAfter.UTC().Format("2006-01-02"),
+		Subject: client.Clean(cert.Subject.String()), Expires: cert.NotAfter.UTC().Format("2006-01-02"),
 		Pin: base64.StdEncoding.EncodeToString(client.KeyPin(cert)),
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"strings"
 
 	"dnstoolkit/internal/bench"
 	"dnstoolkit/internal/client"
@@ -76,31 +77,53 @@ func checkExposure(r *report.Report, c *client.Client, cfg Config) {
 // checkAXFR verifies that the server refuses zone transfers for the target
 // name. A public resolver or authoritative server should not allow anonymous
 // AXFR (RFC 5936 defines the transfer; access control is deployment policy).
+// Only whole zones are transferred, so the zone that holds the name is asked for.
 func checkAXFR(r *report.Report, c *client.Client, name string) {
-	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeAXFR, RD: false}
+	zone, about := transferZone(c, name), ""
+	if !dnsmsg.EqualName(zone, name) {
+		about = " (zone " + zone + ")"
+	}
+	spec := client.QuerySpec{Name: zone, Type: dnsmsg.TypeAXFR, RD: false}
 	m, raw, lat, err := c.ExchangeTCP(spec)
 	if err != nil {
 		add(r, chkAXFR, name, report.StatusWarn,
-			client.DescribeErr(err), "RFC 5936", lat)
+			client.DescribeErr(err)+about, "RFC 5936", lat)
 		return
 	}
 	switch rc := m.ExtRcode(); rc {
 	case dnsmsg.RcodeNoError:
 		if len(m.Answers) > 0 {
 			add(r, chkAXFR, name, report.StatusFail,
-				fmt.Sprintf("AXFR accepted: %d record(s) returned in first message (%dB) — zone data exposed",
-					len(m.Answers), len(raw)), "RFC 5936", lat)
+				fmt.Sprintf("AXFR accepted: %d record(s) returned in first message (%dB) — zone data exposed%s",
+					len(m.Answers), len(raw), about), "RFC 5936", lat)
 			return
 		}
 		add(r, chkAXFR, name, report.StatusWarn,
-			"AXFR answered NOERROR without records", "RFC 5936", lat)
+			"AXFR answered NOERROR without records"+about, "RFC 5936", lat)
 	case dnsmsg.RcodeRefused, dnsmsg.RcodeNotAuth, dnsmsg.RcodeNotImp, dnsmsg.RcodeFormErr:
 		add(r, chkAXFR, name, report.StatusPass,
-			"zone transfer refused with "+m.ExtendedRcodeName(), "RFC 5936", lat)
+			"zone transfer refused with "+m.ExtendedRcodeName()+about, "RFC 5936", lat)
 	default:
 		add(r, chkAXFR, name, report.StatusWarn,
-			"AXFR answered with "+m.ExtendedRcodeName(), "RFC 5936", lat)
+			"AXFR answered with "+m.ExtendedRcodeName()+about, "RFC 5936", lat)
 	}
+}
+
+// transferZone returns the zone of the server that holds name, from the SOA
+// records it gives, or name when the server is not authoritative for it.
+func transferZone(c *client.Client, name string) string {
+	for labels := dnsmsg.Labels(name); len(labels) > 0; labels = labels[1:] {
+		m, _, _, err := c.ExchangeUDP(client.QuerySpec{Name: strings.Join(labels, "."), Type: dnsmsg.TypeSOA, EDNS: true})
+		if err != nil || !m.AA() {
+			break
+		}
+		for _, rr := range append(m.Answers, m.Authorities...) {
+			if rr.Type == dnsmsg.TypeSOA && dnsmsg.SubdomainOf(name, rr.Name) {
+				return rr.Name
+			}
+		}
+	}
+	return name
 }
 
 // checkVersionBind looks for the conventional CHAOS TXT version.bind record.

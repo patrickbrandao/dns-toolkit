@@ -138,7 +138,7 @@ func (m *Message) RRText(rr RR) string {
 			tagLen := int(rr.Data[1])
 			if 2+tagLen <= len(rr.Data) {
 				return fmt.Sprintf("%d %s %q", rr.Data[0],
-					string(rr.Data[2:2+tagLen]), string(rr.Data[2+tagLen:]))
+					escapeLabel(rr.Data[2:2+tagLen]), string(rr.Data[2+tagLen:]))
 			}
 		}
 	case TypeNAPTR:

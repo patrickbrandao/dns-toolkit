@@ -21,6 +21,9 @@ docker run --rm tmsoftbrasil/dns-propagation www.example.com
 - **Com `-expect`**, a resposta precisa conter todos os valores informados (repita a flag
   para mais de um).
 
+O tipo precisa ser de um registro: `ANY`, `AXFR` e outros tipos que só existem em consultas são
+recusados, porque a resposta deles não pode ser comparada.
+
 ## Estados
 
 | Estado | Significado |

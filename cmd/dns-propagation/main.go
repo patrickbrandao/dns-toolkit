@@ -15,6 +15,7 @@ import (
 
 	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/cli"
+	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/propagation"
 	"dnstoolkit/internal/report"
@@ -125,6 +126,9 @@ Flags:
 		return fail("invalid port %d", *port)
 	}
 	q := questions[0]
+	if t, _ := dnsmsg.TypeByName(q.Type); t == dnsmsg.TypeOPT || t >= 128 && t <= 255 {
+		return fail("%s is not the type of a record: ask for one type, such as A or MX", q.Type)
+	}
 
 	lines := propagation.PublicResolvers
 	if *resolvers != "" {

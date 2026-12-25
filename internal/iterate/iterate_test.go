@@ -2,11 +2,15 @@ package iterate
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 )
 
@@ -102,5 +106,103 @@ func TestAnyAnswers(t *testing.T) {
 	}
 	if !anyAnswers([]string{"2001:db8::1", mockdns.LabRoot}, ex) {
 		t.Error("the answer of one server is enough")
+	}
+}
+
+// maze is a TLD with zones z0, z1... that all have the same nameservers, one in
+// each of them and without glue.
+func maze(t *testing.T, zones int) (*Walker, *int) {
+	t.Helper()
+	records := "@ SOA ns.test h.test 1 2 1 9 1\n@ NS ns.test\nns.test A 127.0.0.2\n"
+	for i := 0; i < zones; i++ {
+		for j := 0; j < zones; j++ {
+			records += fmt.Sprintf("z%d.test NS ns.z%d.test\n", i, j)
+		}
+	}
+	a, err := mockdns.NewAuthority(
+		mockdns.Zone{Name: ".", Records: "@ SOA a.root h.root 1 2 1 9 1\n@ NS a.root\na.root A 127.0.0.1\ntest NS ns.test\nns.test A 127.0.0.2"},
+		mockdns.Zone{Name: "test", Records: records})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := new(int)
+	return &Walker{
+		Roots: []Server{{"root", netip.MustParseAddr("127.0.0.1")}},
+		Exchange: func(_ netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+			*queries++
+			return a.Exchange(spec)
+		},
+	}, queries
+}
+
+// Without a limit this takes N^8 steps, all of them without a query.
+func TestMazeOfDelegationsEnds(t *testing.T) {
+	w, queries := maze(t, 20)
+	cut, err := w.Find("z0.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err := w.Servers(cut, 0); err == nil {
+		t.Error("found addresses that do not exist")
+	}
+	if d := time.Since(start); d > 5*time.Second || *queries > 1000 {
+		t.Errorf("took %s and %d queries", d, *queries)
+	}
+}
+
+func TestSlowServersEnd(t *testing.T) {
+	w, _ := maze(t, 5)
+	if _, err := w.Find("z0.test"); err != nil {
+		t.Fatal(err)
+	}
+	w.busy["outer.test"], w.started = true, time.Now().Add(-2*maxLookupTime)
+	if _, err := w.Addresses("ns.z1.test"); err == nil || !strings.Contains(err.Error(), "gave up") {
+		t.Errorf("err = %v", err)
+	}
+	if _, _, err := w.walk("z4.test"); err == nil || !strings.Contains(err.Error(), "gave up") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestReferralLimits(t *testing.T) {
+	w, _ := maze(t, MaxNS+1)
+	if _, err := w.Find("z0.test"); err == nil || !strings.Contains(err.Error(), "65 nameservers listed") {
+		t.Errorf("err = %v", err)
+	}
+	m := &dnsmsg.Message{}
+	for i := 0; i < 100; i++ {
+		m.Additionals = append(m.Additionals, dnsmsg.RR{Name: "ns.x.test", Type: dnsmsg.TypeA, Data: []byte{192, 0, 2, 1}})
+	}
+	if g := Glue(m, "test", []string{"ns.x.test"}); len(g["ns.x.test"]) != 1 {
+		t.Errorf("glue = %v", g)
+	}
+	for i := range m.Additionals {
+		m.Additionals[i].Data = []byte{192, 0, 2, byte(i)}
+	}
+	if g := Glue(m, "test", []string{"ns.x.test"}); len(g["ns.x.test"]) != maxAddrs {
+		t.Errorf("%d addresses", len(g["ns.x.test"]))
+	}
+}
+
+// A server that is not authoritative cannot say that a name does not exist.
+func TestNXDomainWithoutAuthority(t *testing.T) {
+	w := labWalker(t)
+	ask := w.Exchange
+	lame := Server{"lame", netip.MustParseAddr("127.0.9.8")}
+	w.Exchange = func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		if addr != lame.Addr {
+			return ask(addr, transport, spec)
+		}
+		m, err := dnsmsg.NewQuery(1, spec.Name, spec.Type)
+		if err == nil {
+			m.Flags |= dnsmsg.FlagQR
+			m.SetRcode(dnsmsg.RcodeNXDomain)
+		}
+		return m, 0, err
+	}
+	w.Roots = append([]Server{lame}, w.Roots...)
+	if cut, err := w.Find("good.test"); err != nil || cut.Zone != "good.test" {
+		t.Errorf("%+v, %v", cut, err)
 	}
 }

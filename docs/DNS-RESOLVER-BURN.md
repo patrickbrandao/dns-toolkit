@@ -102,7 +102,7 @@ Requer `-qps > 0`. Ajuda a avaliar como defesas dinâmicas (RRL, `ratelimit` do 
 | `-workers` | CPUs | Workers concorrentes (1..1024) |
 | `-sockets` | `1` | Soquetes UDP persistentes por worker (1..64) |
 | `-socket-buf` | `0` | Tamanho de `SO_SNDBUF`/`SO_RCVBUF` em bytes |
-| `-in-flight` | `4096` | Tamanho da tabela de pendentes no modo medido |
+| `-in-flight` | `4096` | Consultas UDP pendentes no modo medido, divididas entre os soquetes (1.024 a 65.536 posições em cada um; cresce sozinho conforme `-qps` e `-timeout`). Se a tabela encher, o relatório avisa que a perda está superestimada |
 | `-no-recv` | `false` | Modo *fire-and-forget* UDP (não lê respostas) |
 | `-file` | — | Arquivo de domínios (um por linha; `-` é stdin) |
 | `-prefix-file` | — | Arquivo de prefixos (expande `prefixo.domínio`) |
@@ -127,7 +127,7 @@ Requer `-qps > 0`. Ajuda a avaliar como defesas dinâmicas (RRL, `ratelimit` do 
 | `-interval` | `0` | Telemetria periódica (`stderr` em texto, `line=interval` em `-jsonl`) |
 | `-canary`, `-canary-name` | `0`, 1º nome | Sonda canário independente para medir saúde real sob carga extrema |
 | `-max-loss` | `100` | Sai com 1 se a perda (%) passar deste valor |
-| `-stop-on-loss`, `-stop-on-servfail`, `-stop-on-latency` | `0` | Disjuntores de parada automática |
+| `-stop-on-loss`, `-stop-on-servfail`, `-stop-on-latency` | `0` | Disjuntores de parada automática. Com `-no-recv`, só `-stop-on-latency`, e ele exige `-canary` |
 | `-timeout`, `-insecure`, `-tls-server-name`, `-ca`, `-pin`, `-source`, `-4`, `-6` | — | Opções de conexão comuns |
 | `-tsig`, `-tsig-file` | — | Assinatura TSIG |
 | `-yes` | `false` | Confirma estresse fora de redes privadas |

@@ -199,7 +199,13 @@ func complianceAXFR(c *C) {
 		c.check(r.Verdict == "compliant-core", "verdict %q", r.Verdict)
 	}
 	c.exit(c.run("dns-compliance", append([]string{"-strict"}, args...)...), 1)
-	c.note("AXFR aberto detectado")
+	// A name inside the zone must show the same: the whole zone is asked for.
+	o = c.run("dns-compliance", complianceArgs(c.t.a, "-insecure", c.t.a.host, "www.open.test")...)
+	var inside report
+	if c.exit(o, 0); c.decode(o, &inside) {
+		c.want(inside, "FAIL", "", "security.axfr")
+	}
+	c.note("AXFR aberto detectado, também por um nome dentro da zona")
 }
 
 var ports int64 = 15400

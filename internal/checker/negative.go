@@ -43,9 +43,12 @@ func checkNXDomain(r *report.Report, c *client.Client, name string) {
 				"RFC 2308 §3", 0)
 		}
 	case dnsmsg.RcodeNoError:
-		detail := fmt.Sprintf("%s -> NOERROR with %d answer(s) (wildcard or catch-all)", probe, len(m.Answers))
-		add(r, chkNXDomain, name, report.StatusFail,
-			detail, "RFC 2308 §2", lat)
+		// Correct when the zone has a wildcard or name is delegated, which
+		// cannot be told apart from a server that invents answers.
+		detail := fmt.Sprintf("%s -> NOERROR with %d answer(s) (wildcard, catch-all or delegation); NXDOMAIN not exercised",
+			probe, len(m.Answers))
+		add(r, chkNXDomain, name, report.StatusInfo,
+			detail, "RFC 2308 §2, RFC 4592", lat)
 	default:
 		add(r, chkNXDomain, name, report.StatusWarn,
 			fmt.Sprintf("%s -> %s", probe, m.ExtendedRcodeName()), "RFC 2308 §2", lat)
@@ -61,6 +64,11 @@ func checkNoData(r *report.Report, c *client.Client, name string) {
 	}
 	switch rc := m.ExtRcode(); rc {
 	case dnsmsg.RcodeNoError:
+		if isReferral(m) {
+			add(r, chkNoData, name, report.StatusInfo,
+				"referral to other servers; NODATA not exercised", "RFC 2308 §2.2", lat)
+			return
+		}
 		if len(m.Answers) == 0 {
 			detail := "NOERROR with empty answer section (NODATA)"
 			if hasSOA(m.Authorities) || hasNSEC(m.Authorities) {

@@ -11,7 +11,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | UDP query answered | RFC 1035 §4.2.1 | yes |
 | TCP query answered | RFC 1035 §4.2.2; RFC 7766 | yes |
 | Response header QR/opcode/question echo/RCODE | RFC 1035 §4.1.1 | yes |
-| Server answers for the test name (NOERROR/NXDOMAIN); otherwise the verdict is inconclusive | RFC 1035 §4.1.1 | no |
+| Server answers for the test name (NOERROR/NXDOMAIN, and not only a referral to other servers); otherwise the verdict is inconclusive | RFC 1035 §4.1.1 | no |
 | TCP connection reuse (2 queries, 1 connection) | RFC 7766 §6.2.1 | no |
 | DoT handshake + query | RFC 7858 | no |
 | DoT ALPN `dot` | RFC 7858 §3.1 | no |
@@ -48,13 +48,13 @@ default exit code; optional findings are reported but do not fail a run unless
 | Check | RFC | Req |
 |---|---|---|
 | Per-type query/response (A, AAAA, CNAME, MX, NS, SOA, TXT, SRV, CAA, NAPTR, TLSA, DS, DNSKEY, SVCB, HTTPS) | RFC 1035 §3.2.2 and the type's own RFC | no |
-| NODATA is NOERROR + empty answer | RFC 2308 §2.2 | no |
+| NODATA is NOERROR + empty answer; a referral is INFO | RFC 2308 §2.2 | no |
 
 ## Negative answers
 
 | Check | RFC | Req |
 |---|---|---|
-| NXDOMAIN for nonexistent name | RFC 2308 §2 | no |
+| NXDOMAIN for nonexistent name; INFO when the answer is NOERROR, which is correct with a wildcard | RFC 2308 §2, RFC 4592 | no |
 | SOA/NSEC in authority for NXDOMAIN | RFC 2308 §3, RFC 4035 §3.1.3 | no |
 | NODATA semantics | RFC 2308 §2.2 | no |
 | CNAME chain handling | RFC 1034 §4.3.2 | no |
@@ -72,7 +72,7 @@ default exit code; optional findings are reported but do not fail a run unless
 
 | Check | RFC | Req |
 |---|---|---|
-| AXFR refused | RFC 5936 (policy) | no (FAIL if exposed) |
+| AXFR of the zone that holds the name refused | RFC 5936 (policy) | no (FAIL if exposed) |
 | version.bind disclosure | RFC 1035 §3.2.3 (informational) | no |
 | Resolves names that are not its own (WARN on a public address, INFO on a private one) | RFC 5358 | no |
 | Measured size of the UDP answers against the question | RFC 5358 | no |

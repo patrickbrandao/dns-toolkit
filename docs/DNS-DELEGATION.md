@@ -24,13 +24,14 @@ docker run --rm tmsoftbrasil/dns-delegation example.com
 | `-version` | — | Versão |
 
 Códigos de saída: `0` = nenhuma falha obrigatória; `1` = alguma falha obrigatória, ou não
-foi possível consultar o pai; `2` = erro de uso.
+foi possível consultar o pai, ou nenhum servidor da zona pôde ser testado (todos só têm IPv6
+e não há IPv6 aqui); `2` = erro de uso.
 
 ## Verificações
 
 | ID | Verifica | RFC | Obrigatória |
 |---|---|---|---|
-| `delegation.parent` | O pai delega a zona | RFC 1034 §4.2.1 | sim |
+| `delegation.parent` | O pai delega a zona (basta um servidor dele; a divergência aparece na linha seguinte) | RFC 1034 §4.2.1 | sim |
 | `delegation.parent-consistent` | Todos os servidores do pai dão a mesma delegação | RFC 1034 §4.2.2 | não |
 | `delegation.ns-count` | Pelo menos dois servidores | RFC 1034 §4.1 | não |
 | `delegation.glue` | O pai envia o endereço dos servidores com nome dentro da zona | RFC 9471 §3.1 | sim |
@@ -56,6 +57,9 @@ foi possível consultar o pai; `2` = erro de uso.
 - As assinaturas não são validadas criptograficamente.
 - Sem IPv6 funcionando no computador (ou no Docker, por padrão), os endereços IPv6 aparecem
   como não testados. Ter um endereço IPv6 não basta: um servidor raiz precisa responder.
+- Listas com mais de 64 servidores não são seguidas, só 32 endereços por servidor são usados, e
+  a busca do endereço de um servidor para depois de 100 buscas encadeadas ou 1 minuto. Isso
+  impede que uma zona hostil prenda o programa.
 - `ns.recursion` olha só o bit RA; não tenta resolver nomes de terceiros.
 - Quando o servidor do pai também serve a zona, a delegação não pode ser vista
   separadamente, e as comparações entre pai e zona são puladas.

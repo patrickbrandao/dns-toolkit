@@ -240,6 +240,9 @@ func classify(m *dnsmsg.Message, err error, zone string, cfg Config) Response {
 			return Response{Outcome: Lame, Detail: "sent us back to the servers of " + child}
 		}
 		ns := iterate.Hosts(m, m.Authorities, child)
+		if len(ns) > iterate.MaxNS {
+			return Response{Outcome: Failed, Detail: fmt.Sprintf("%d nameservers listed; more than %d are not followed", len(ns), iterate.MaxNS)}
+		}
 		return Response{Outcome: Referral, Zone: child, NS: ns, glue: iterate.Glue(m, zone, ns), key: Referral + child + strings.Join(ns, " ")}
 	}
 	return Response{Outcome: Lame, Detail: "neither authority nor a referral"}

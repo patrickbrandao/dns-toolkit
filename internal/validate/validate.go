@@ -390,6 +390,7 @@ func (v *Validator) verifyWith(set *dnssec.RRset, zone string, keys []dnssec.Key
 		return dnssec.Sig{}, errors.New("not signed")
 	}
 	var last error
+	tries := 0
 	for _, sig := range set.Sigs {
 		if sig.Signer != zone {
 			if last == nil {
@@ -405,6 +406,9 @@ func (v *Validator) verifyWith(set *dnssec.RRset, zone string, keys []dnssec.Key
 			matched = true
 			err := sig.CheckTime(v.now())
 			if err == nil {
+				if tries++; tries > dnssec.MaxVerify {
+					return dnssec.Sig{}, dnssec.ErrTooMany
+				}
 				err = set.Verify(sig, k)
 			}
 			if err == nil {
@@ -552,7 +556,9 @@ func (v *Validator) hop(z *Zone, name string, typ uint16) *Hop {
 	switch nx := m.Rcode() == dnsmsg.RcodeNXDomain; {
 	case err != nil:
 		return set(Bogus, "the absence of the records is not proved: %v", err)
-	case nx && !proof.NoName:
+	// With opt-out, the proof about a DS does not say whether the name exists
+	// (RFC 5155 section 6), so NXDOMAIN does not contradict it.
+	case nx && !proof.NoName && !(typ == dnsmsg.TypeDS && proof.OptOut):
 		return set(Bogus, "the server says NXDOMAIN but the proof (%s) says that the name exists", proof.Text)
 	case proof.OptOut:
 		return set(Insecure, "the proof (%s) allows unsigned names, so it does not settle it", proof.Text)

@@ -170,7 +170,12 @@ func (c *run) load() bool {
 			outside.add("%s:%d: %s", r.File, r.Line, rr.Name)
 			continue
 		}
-		canon, err := dnsmsg.CanonicalRDATA(rr.Type, rr.Data)
+		// Empty RDATA, only valid in updates, may come in a transfer.
+		err := dnsmsg.CheckRDATA(rr.Type, rr.Data)
+		var canon []byte
+		if err == nil {
+			canon, err = dnsmsg.CanonicalRDATA(rr.Type, rr.Data)
+		}
 		if err != nil {
 			bad.add("%s:%d: %s: %v", r.File, r.Line, rr.Name, err)
 			continue
@@ -332,7 +337,7 @@ func (c *run) address(name string) (problem string, known bool) {
 		}
 		return "has no address"
 	}
-	if p := look(name); p != "has no address" || c.at[name] != nil {
+	if p := look(name); p != "has no address" || c.exists(name) {
 		return p, true
 	}
 	labels := dnsmsg.Labels(name)
@@ -347,8 +352,18 @@ func (c *run) address(name string) (problem string, known bool) {
 		if c.at["*."+parent] != nil {
 			return look("*." + parent), true
 		}
+		if c.exists(parent) {
+			break // the closest encloser: wildcards above it do not apply (RFC 4592 section 3.3.1)
+		}
 	}
 	return "does not exist", true
+}
+
+// exists reports whether name has records or is an empty non-terminal. In
+// canonical order, what is below a name comes right after it.
+func (c *run) exists(name string) bool {
+	i := sort.Search(len(c.names), func(i int) bool { return dnssec.Compare(c.names[i], name) >= 0 })
+	return i < len(c.names) && dnsmsg.SubdomainOf(c.names[i], name)
 }
 
 func hostname(name string) bool {

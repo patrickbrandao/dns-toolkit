@@ -307,7 +307,7 @@ func (d Dane) report(records [][]byte, v *Validator, add func(name string, st re
 				text = text[:24] + "…"
 			}
 			if err := d.check(rr, certs); err != nil {
-				why = append(why, text+": "+err.Error())
+				why = append(why, text+": "+client.Clean(err.Error())) // it may quote the certificate
 			} else {
 				matched = text
 				break

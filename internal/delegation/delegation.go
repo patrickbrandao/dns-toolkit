@@ -74,7 +74,7 @@ func Run(cfg Config) *report.Report {
 }
 
 func (c *run) checkAll() {
-	cut, err := c.w.Find(c.zone)
+	cut, err := c.w.FindAny(c.zone)
 	var nd *iterate.NotDelegatedError
 	switch {
 	case errors.As(err, &nd):
@@ -281,6 +281,9 @@ func (c *run) reportHosts(hosts map[string]host) {
 		add(c.r, chkIPv6, "", report.StatusInfo, "no nameserver has an IPv6 address", 0)
 	case !c.cfg.IPv6:
 		add(c.r, chkIPv6, "", report.StatusSkip, fmt.Sprintf("%d IPv6 address(es) not tested: this computer does not reach servers over IPv6, or -4 was given", v6), 0)
+		if len(c.probes) == 0 {
+			c.r.Inconclusive = "no nameserver was tested: they only have IPv6 addresses"
+		}
 	default:
 		add(c.r, chkIPv6, "", report.StatusPass, fmt.Sprintf("%d IPv6 address(es), tested below", v6), 0)
 	}

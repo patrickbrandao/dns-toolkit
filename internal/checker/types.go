@@ -38,6 +38,11 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 			rc := m.ExtRcode()
 			switch rc {
 			case dnsmsg.RcodeNoError:
+				if isReferral(m) {
+					add(r, typeCheck(t), name, report.StatusInfo,
+						note+"referral to other servers; type not exercised", "RFC 2308 §2.2", lat)
+					continue
+				}
 				if len(m.Answers) == 0 {
 					det := note + fmt.Sprintf("NODATA (NOERROR, 0 answers), %dB", len(raw))
 					if hasSOA(m.Authorities) {
@@ -69,6 +74,20 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 			}
 		}
 	}
+}
+
+// isReferral reports whether m only points to the servers of a zone below: NS
+// without SOA in the authority section (RFC 2308 §2.2). It is not an answer.
+func isReferral(m *dnsmsg.Message) bool {
+	if m.ExtRcode() != dnsmsg.RcodeNoError || m.AA() || len(m.Answers) > 0 || hasSOA(m.Authorities) {
+		return false
+	}
+	for _, rr := range m.Authorities {
+		if rr.Type == dnsmsg.TypeNS {
+			return true
+		}
+	}
+	return false
 }
 
 func hasSOA(rrs []dnsmsg.RR) bool {
