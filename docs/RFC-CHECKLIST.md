@@ -59,8 +59,8 @@ with the same error: nothing about them was exercised, and `edns.support` alread
 | Check | RFC | Req |
 |---|---|---|
 | NXDOMAIN for nonexistent name; INFO when the answer is NOERROR, which is correct with a wildcard | RFC 2308 §2, RFC 4592 | no |
-| SOA/NSEC in authority for NXDOMAIN | RFC 2308 §3, RFC 4035 §3.1.3 | no |
-| NODATA semantics | RFC 2308 §2.2 | no |
+| SOA/NSEC in authority for NXDOMAIN (TCP retry when TC=1) | RFC 2308 §3, RFC 4035 §3.1.3 | no |
+| NODATA semantics (TCP retry when TC=1) | RFC 2308 §2.2 | no |
 | CNAME chain handling | RFC 1034 §4.3.2 | no |
 
 ## DNSSEC (informational)

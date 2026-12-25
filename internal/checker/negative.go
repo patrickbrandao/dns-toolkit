@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"time"
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
@@ -25,7 +26,7 @@ func checkNXDomain(r *report.Report, c *client.Client, name string, edns bool) {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	probe := fmt.Sprintf("nx-%s.%s", hex.EncodeToString(b[:]), dnsmsg.Fqdn(name))
-	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: probe, Type: dnsmsg.TypeA, RD: true, EDNS: edns})
+	m, lat, err := whole(c, client.QuerySpec{Name: probe, Type: dnsmsg.TypeA, RD: true, EDNS: edns})
 	if err != nil {
 		add(r, chkNXDomain, name, report.StatusFail,
 			client.DescribeErr(err), report.None("RFC 2308 §2"), lat)
@@ -38,6 +39,9 @@ func checkNXDomain(r *report.Report, c *client.Client, name string, edns bool) {
 		if hasSOA(m.Authorities) || hasNSEC(m.Authorities) {
 			add(r, chkNXDomainSOA, name, report.StatusPass,
 				"authority section allows negative caching", report.Must("RFC 2308 §3, RFC 4035 §3.1.3"), 0)
+		} else if m.TC() {
+			add(r, chkNXDomainSOA, name, report.StatusInfo,
+				"truncated answer, and none over TCP: the authority section was not seen", report.Must("RFC 2308 §3"), 0)
 		} else {
 			add(r, chkNXDomainSOA, name, report.StatusWarn,
 				"NXDOMAIN without SOA (or NSEC/NSEC3) in authority: negative caching impossible",
@@ -57,7 +61,7 @@ func checkNXDomain(r *report.Report, c *client.Client, name string, edns bool) {
 }
 
 func checkNoData(r *report.Report, c *client.Client, name string, edns bool) {
-	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeNAPTR, RD: true, EDNS: edns})
+	m, lat, err := whole(c, client.QuerySpec{Name: name, Type: dnsmsg.TypeNAPTR, RD: true, EDNS: edns})
 	if err != nil {
 		add(r, chkNoData, name, report.StatusWarn,
 			client.DescribeErr(err), report.None("RFC 2308 §2.2"), lat)
@@ -68,6 +72,11 @@ func checkNoData(r *report.Report, c *client.Client, name string, edns bool) {
 		if isReferral(m) {
 			add(r, chkNoData, name, report.StatusInfo,
 				"referral to other servers; NODATA not exercised", report.None("RFC 2308 §2.2"), lat)
+			return
+		}
+		if m.TC() {
+			add(r, chkNoData, name, report.StatusInfo,
+				"truncated answer, and none over TCP; NODATA not exercised", report.None("RFC 2308 §2.2"), lat)
 			return
 		}
 		if len(m.Answers) == 0 {
@@ -134,6 +143,18 @@ func checkCNAME(r *report.Report, c *client.Client, name string, edns bool) {
 	}
 	add(r, chkCNAME, name, status,
 		detail, report.None("RFC 1034 §4.3.2"), lat)
+}
+
+// whole asks over UDP and, when the answer is truncated, again over TCP. If that
+// fails, it returns the truncated answer, with TC=1.
+func whole(c *client.Client, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+	m, _, lat, err := c.ExchangeUDP(spec)
+	if err == nil && m.TC() {
+		if tm, _, tlat, terr := c.ExchangeTCP(spec); terr == nil {
+			m, lat = tm, lat+tlat
+		}
+	}
+	return m, lat, err
 }
 
 func hasNSEC(rrs []dnsmsg.RR) bool {

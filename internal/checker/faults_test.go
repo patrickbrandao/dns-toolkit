@@ -31,6 +31,7 @@ func TestFaultsAreFound(t *testing.T) {
 			"transport.tcp-reuse": pass, "types.a": pass, "negative.nxdomain": pass, "protocol.any": pass, "edns.support": warn,
 			"edns.badvers": info, "edns.unknown-option": info, "edns.unknown-flag": info, "edns.no-opt": pass}, 0},
 		{"oversize", map[string]report.Status{"protocol.truncation": fail}, 0},
+		{"truncate", map[string]report.Status{"negative.nxdomain-soa": pass, "negative.nodata": pass}, 0},
 		{"badvers", map[string]report.Status{"edns.support": warn, "edns.unknown-flag": info, "edns.unknown-option": info, "edns.no-opt": pass}, 0},
 		{"servfail", map[string]report.Status{"transport.rcode": warn}, 0},
 		{"open-resolver", map[string]report.Status{"security.open-resolver": info, "security.amplification-response": info}, 0},
@@ -93,6 +94,42 @@ func TestServerThatDropsEDNS(t *testing.T) {
 		}
 		if res := rep.Find("edns.support"); res == nil || res.Status != report.StatusWarn {
 			t.Errorf("silent %v: %+v", silent, res)
+		}
+	}
+}
+
+// A truncated answer says nothing about what it lacks: the checks ask again over
+// TCP, and without it they do not judge.
+func TestNegativeWithTruncatedAnswers(t *testing.T) {
+	soa := []byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1}
+	for _, tcp := range []bool{true, false} {
+		srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: tcp, Faults: mockdns.Faults{Truncate: true}, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+			resp := &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | dnsmsg.FlagRA, Questions: req.Questions}
+			if q := req.Questions[0]; strings.HasPrefix(q.Name, "nx-") {
+				resp.Flags |= dnsmsg.RcodeNXDomain
+				resp.Authorities = []dnsmsg.RR{{Name: "example.test", Type: dnsmsg.TypeSOA, Class: 1, TTL: 60, Data: soa}}
+			} else if q.Type == dnsmsg.TypeNAPTR {
+				resp.Answers = []dnsmsg.RR{{Name: q.Name, Type: q.Type, Class: 1, TTL: 60, Data: []byte{0, 1, 0, 1, 0, 0, 0, 0}}}
+			}
+			return resp
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, port := splitHostPort(t, srv.UDPAddr)
+		c := &client.Client{Server: host, Port: port, Timeout: time.Second}
+		rep := &report.Report{}
+		checkNXDomain(rep, c, "example.test", true)
+		checkNoData(rep, c, "example.test", true)
+		srv.Stop()
+		want := map[string]string{"negative.nxdomain": "PASS nx-", "negative.nxdomain-soa": "PASS authority", "negative.nodata": "INFO NAPTR has 1"}
+		if !tcp {
+			want["negative.nxdomain-soa"], want["negative.nodata"] = "INFO truncated", "INFO truncated"
+		}
+		for id, w := range want {
+			if res := rep.Find(id); res == nil || !strings.HasPrefix(string(res.Status)+" "+res.Detail, w) {
+				t.Errorf("TCP %v: %s = %+v, want %s", tcp, id, res, w)
+			}
 		}
 	}
 }
