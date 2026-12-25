@@ -979,3 +979,48 @@ func TestBreakersSeeTheLastSeconds(t *testing.T) {
 		t.Errorf("stopped by %q after %.1f s, %v", res.StopReason, res.Seconds, err)
 	}
 }
+
+// Without the persistent UDP sockets, the report must not count them nor stay
+// silent about the flags that configure them.
+func TestFlagsOnlyForUDP(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	key, err := tsig.ParseKey("burn.key:c2VjcmV0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		server  string
+		key     *tsig.Key
+		noRecv  bool
+		sockets int
+		note    string
+	}{
+		{srv.UDPAddr, nil, false, 6, ""},
+		{srv.UDPAddr, key, true, 6, ""},
+		{srv.UDPAddr, key, false, 2, "-sockets, -socket-buf, -in-flight had no effect"},
+		{"tcp://" + srv.TCPAddr, nil, false, 2, "-sockets, -socket-buf, -in-flight had no effect"},
+	} {
+		target, err := answer.ParseServer(tc.server, time.Second, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := Config{Server: target, Plan: compiled(t, &Plan{Key: tc.key}, "example.test"), NoRecv: tc.noRecv, Count: 10, Workers: 2,
+			Sockets: 3, SocketBuf: 65536, InFlight: 100}
+		res, err := Run(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes := strings.Join(res.Notes, "\n")
+		if res.Client.Sockets != tc.sockets || tc.note == "" && strings.Contains(notes, "no effect") || !strings.Contains(notes, tc.note) {
+			t.Errorf("%s, key %v: %d sockets, notes %q", tc.server, tc.key != nil, res.Client.Sockets, notes)
+		}
+		cfg.Sockets, cfg.SocketBuf, cfg.InFlight = 1, 0, 0
+		if res, err = Run(context.Background(), cfg); err != nil || strings.Contains(strings.Join(res.Notes, "\n"), "no effect") {
+			t.Errorf("%s with the defaults: %q, %v", tc.server, res.Notes, err)
+		}
+	}
+}

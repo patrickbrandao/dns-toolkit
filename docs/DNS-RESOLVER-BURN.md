@@ -102,7 +102,7 @@ Requer `-qps > 0`. Ajuda a avaliar como defesas dinâmicas (RRL, `ratelimit` do 
 | `-count` | `0` | Número exato de consultas DNS a enviar |
 | `-forever` | `false` | Envia até Ctrl-C / SIGTERM (equivale ao `-k` do `dns-stress`) |
 | `-workers` | CPUs | Workers concorrentes (1..1024) |
-| `-sockets` | `1` | Soquetes UDP persistentes por worker (1..64) |
+| `-sockets` | `1` | Soquetes UDP persistentes por worker (1..64). Como `-socket-buf` e `-in-flight`, só vale em UDP sem TSIG ou com `-no-recv`; nos outros casos cada worker faz uma consulta por vez, e o relatório avisa que a flag não teve efeito |
 | `-socket-buf` | `0` | Tamanho de `SO_SNDBUF`/`SO_RCVBUF` em bytes |
 | `-in-flight` | `4096` | Consultas UDP pendentes no modo medido, divididas entre os soquetes (1.024 a 65.536 posições em cada um; cresce sozinho conforme `-qps` e `-timeout`). Se a tabela encher, o relatório avisa que a perda está superestimada |
 | `-no-recv` | `false` | Modo *fire-and-forget* UDP (não lê respostas) |

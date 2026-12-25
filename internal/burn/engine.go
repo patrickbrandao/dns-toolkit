@@ -49,7 +49,7 @@ type Config struct {
 	Workers   int           // default runtime.NumCPU()
 	Sockets   int           // UDP sockets per worker, default 1
 	SocketBuf int           // optional SO_SNDBUF / SO_RCVBUF in bytes
-	InFlight  int           // pending table size / TCP concurrency, default 4096
+	InFlight  int           // pending UDP queries, default 4096
 	NoRecv    bool          // fire-and-forget UDP mode (no response reads)
 	Seed      int64         // 0 = cryptographic random seed
 
@@ -108,7 +108,7 @@ func (c *Config) Validate() error {
 		return errors.New("-socket-buf cannot be negative")
 	}
 	if c.InFlight <= 0 {
-		c.InFlight = 4096
+		c.InFlight = defaultInFlight
 	}
 	if c.NoRecv && c.Server.Transport != "udp" {
 		return errors.New("-no-recv (fire-and-forget) is only supported over UDP")
@@ -660,7 +660,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	// Execute transport-specific high-efficiency engine.
 	var sendElapsed time.Duration
 	var runErr error
-	if cfg.Server.Transport == "udp" && (cfg.Plan.Key == nil || cfg.NoRecv) { // signed answers need the MAC of the query
+	if cfg.PersistentUDP() {
 		sendElapsed, runErr = runUDP(runCtx, ctx, cfg, start, baseSeed, &remaining, counters)
 	} else {
 		sendElapsed, runErr = runGeneric(runCtx, cfg, start, baseSeed, &remaining, counters)
@@ -682,6 +682,32 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 
 	res := finalizeResult(cfg, counters, canarySum, sendElapsed, ctx.Err() != nil, stopReason.Load(), peakMB, sysMB)
 	return res, nil
+}
+
+const defaultInFlight = 4096
+
+// PersistentUDP reports whether the queries go through -sockets for each worker.
+// Otherwise each worker has one exchange at a time: over a connection, or because
+// signed answers need the MAC of the query.
+func (c *Config) PersistentUDP() bool {
+	return c.Server.Transport == "udp" && (c.Plan.Key == nil || c.NoRecv)
+}
+
+// unused lists the flags that were given and do nothing without PersistentUDP.
+func (c *Config) unused() (flags []string) {
+	if c.PersistentUDP() {
+		return nil
+	}
+	if c.Sockets > 1 {
+		flags = append(flags, "-sockets")
+	}
+	if c.SocketBuf > 0 {
+		flags = append(flags, "-socket-buf")
+	}
+	if c.InFlight != defaultInFlight {
+		flags = append(flags, "-in-flight")
+	}
+	return flags
 }
 
 // runUDP runs the zero-allocation persistent multi-socket UDP engine.
@@ -1046,7 +1072,7 @@ func runGeneric(ctx context.Context, cfg Config, start time.Time, baseSeed uint6
 	c := cfg.Server.Client
 	var stopDoH func()
 	if cfg.Server.Transport == "doh" {
-		stopDoH = c.KeepDoHAlive(cfg.Workers * cfg.Sockets)
+		stopDoH = c.KeepDoHAlive(cfg.Workers)
 		defer stopDoH()
 	}
 
@@ -1492,6 +1518,9 @@ func finalizeResult(
 			Goroutines: runtime.NumGoroutine(),
 		},
 	}
+	if !cfg.PersistentUDP() {
+		res.Client.Sockets = cfg.Workers
+	}
 	if s, ok := stopReasonAny.(string); ok && s != "" {
 		res.StopReason = s
 	}
@@ -1565,7 +1594,14 @@ func buildNotes(cfg Config, r Result) []string {
 		}
 	}
 	if !r.NoRecv && !r.Interrupted && r.StopReason == "" && cfg.QPS > 0 && cfg.Wave == WaveFlat && r.SentQPS < 0.90*float64(cfg.QPS) {
-		notes = append(notes, fmt.Sprintf("this client reached %.1f/s of target %d/s; increase -workers/-sockets or run multiple containers with -shard", r.SentQPS, cfg.QPS))
+		more := "-workers"
+		if cfg.PersistentUDP() {
+			more = "-workers/-sockets"
+		}
+		notes = append(notes, fmt.Sprintf("this client reached %.1f/s of target %d/s; increase %s or run multiple containers with -shard", r.SentQPS, cfg.QPS, more))
+	}
+	if flags := cfg.unused(); len(flags) > 0 {
+		notes = append(notes, strings.Join(flags, ", ")+" had no effect: only for UDP without TSIG, or with -no-recv; here each worker makes one query at a time")
 	}
 	if r.Truncated > 0 {
 		notes = append(notes, fmt.Sprintf("%d truncated UDP responses (TC=1); resolver may be applying RRL slip or answers exceed EDNS size", r.Truncated))

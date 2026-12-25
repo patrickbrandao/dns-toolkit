@@ -85,7 +85,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		count     = a.Uint64("count", 0, "exact number of DNS queries to send (0 = use -duration)")
 		forever   = a.Bool("forever", false, "send continuously until Ctrl-C / SIGTERM (like dns-stress -k)")
 		workers   = a.Int("workers", runtime.NumCPU(), fmt.Sprintf("concurrent sender workers, 1..%d", burn.MaxWorkers))
-		sockets   = a.Int("sockets", 1, fmt.Sprintf("persistent UDP sockets per worker, 1..%d (spreads source ports across server queues)", burn.MaxSockets))
+		sockets   = a.Int("sockets", 1, fmt.Sprintf("persistent UDP sockets per worker, 1..%d (spreads source ports across server queues); only for UDP without TSIG, or with -no-recv", burn.MaxSockets))
 		socketBuf = a.Int("socket-buf", 0, "UDP SO_SNDBUF/SO_RCVBUF size in bytes (0 = OS default)")
 		inFlight  = a.Int("in-flight", 4096, "pending query table size for measured mode")
 		noRecv    = a.Bool("no-recv", false, "fire-and-forget UDP mode: do not read responses (maximum PPS, lowest CPU/RAM)")
@@ -319,8 +319,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case cfg.Count > 0:
 		spanText = fmt.Sprintf("%d queries", cfg.Count)
 	}
-	fmt.Fprintf(stderr, "Burning %s (%s, profile=%s, %s, %d workers x %d sockets) %s; Ctrl-C to stop\n",
-		serverArg, rateText, plan.Profile, modeText, cfg.Workers, cfg.Sockets, spanText)
+	workersText := fmt.Sprintf("%d workers", cfg.Workers)
+	if cfg.PersistentUDP() {
+		workersText += fmt.Sprintf(" x %d sockets", cfg.Sockets)
+	}
+	fmt.Fprintf(stderr, "Burning %s (%s, profile=%s, %s, %s) %s; Ctrl-C to stop\n",
+		serverArg, rateText, plan.Profile, modeText, workersText, spanText)
 
 	res, err := burn.Run(ctx, cfg)
 	if err != nil {
