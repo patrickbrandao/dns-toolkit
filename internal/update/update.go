@@ -205,13 +205,26 @@ func Script(zone string, lines []string, ttl uint32) ([]*Message, error) {
 		case "delete", "del":
 			err = cur.Delete(bare(line))
 		case "prereq":
-			switch kind := word(); kind {
-			case "yxdomain", "yxrrset":
-				err = cur.Require(bare(line))
-			case "nxdomain", "nxrrset":
-				err = cur.Require("!" + bare(line))
+			kind := word()
+			what := bare(line)
+			_, rest := cut(what) // the type and the data
+			switch kind {
+			case "yxdomain", "nxdomain":
+				if rest != "" {
+					err = fmt.Errorf("prereq %s takes only a name; for one type use %srrset", kind, kind[:2])
+				}
+			case "yxrrset", "nxrrset":
+				if rest == "" {
+					err = fmt.Errorf("prereq %s needs a name and a type; for the whole name use %sdomain", kind, kind[:2])
+				}
 			default:
 				err = fmt.Errorf("unknown prerequisite %q", kind)
+			}
+			if err == nil {
+				if kind[0] == 'n' {
+					what = "!" + what
+				}
+				err = cur.Require(what)
 			}
 		case "ttl":
 			ttl, err = dnsmsg.ParsePeriod(line)

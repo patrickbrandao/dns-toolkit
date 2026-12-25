@@ -96,7 +96,13 @@ del www.u.test A`, "\n"), 300)
 			t.Errorf("%s: %+v", q, a)
 		}
 	}
-	for _, bad := range []string{"add www A 192.0.2.1", "add x.other.test A 192.0.2.1", "zone x", "nope", "add x.u.test A 1", "prereq nxrrset www.u.test A 192.0.2.1", "delete"} {
+	for _, good := range []string{"prereq nxdomain www.u.test", "prereq yxdomain www.u.test 0 IN", "prereq yxrrset www.u.test IN A", "prereq yxrrset www.u.test A 192.0.2.1", "prereq nxrrset www.u.test A"} {
+		if msgs, err := Script("u.test", []string{good}, 1); err != nil || len(msgs) != 1 || len(msgs[0].Requires) != 1 {
+			t.Errorf("%q: %+v, %v", good, msgs, err)
+		}
+	}
+	for _, bad := range []string{"prereq nxdomain www.u.test A", "prereq yxdomain www.u.test A", "prereq yxrrset www.u.test", "prereq nxrrset www.u.test IN",
+		"prereq nxdomain", "prereq", "prereq other www.u.test", "add www A 192.0.2.1", "add x.other.test A 192.0.2.1", "zone x", "nope", "add x.u.test A 1", "prereq nxrrset www.u.test A 192.0.2.1", "delete"} {
 		if _, err := Script("u.test", []string{bad}, 1); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
