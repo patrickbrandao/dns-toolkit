@@ -19,6 +19,10 @@ dns-update -file mudancas.txt 192.0.2.53 example.com           # prereq, update 
   chave, confere também se a mesma atualização **sem** a chave é recusada.
 - **`-add`, `-delete`, `-require`, `-file`** alteram a zona de verdade. Os nomes são
   escritos inteiros.
+- Texto com `;` ou espaços vai entre aspas dentro do registro:
+  `-add '_dmarc.example.com 300 TXT "v=DMARC1; p=reject"'`. Um `;` fora das aspas é erro, e nada é
+  enviado. Em `-file`, comentário só em linha própria, começada por `;` ou `#`, e não no fim de um
+  comando.
 - Em `-file`, uma linha em branco envia a mensagem, como `send` e como no `nsupdate`. Se uma
   mensagem for recusada, as seguintes não são enviadas.
 

@@ -41,8 +41,33 @@ func (m *Message) inside(name string) (string, error) {
 	return name, nil
 }
 
+// errComment refuses what a zone file would take as a comment: the rest of the
+// record would be lost without a word.
+var errComment = errors.New(`a ";" outside quotes starts a comment; write the data between quotes, or \; for the character`)
+
+// hasComment reports whether s has a ";" outside quotes and not escaped.
+func hasComment(s string) bool {
+	quoted := false
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++ // the next character is not special
+		case '"':
+			quoted = !quoted
+		case ';':
+			if !quoted {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Add adds "name [ttl] TYPE data" to the changes.
 func (m *Message) Add(text string, ttl uint32) error {
+	if hasComment(text) {
+		return fmt.Errorf("add %q: %w", text, errComment)
+	}
 	rr, err := zonefile.ParseRecord(text, ".", ttl)
 	if err != nil {
 		return fmt.Errorf("add %q: %w", text, err)
@@ -56,6 +81,9 @@ func (m *Message) Add(text string, ttl uint32) error {
 
 // target reads "name [TYPE [data]]".
 func (m *Message) target(text string) (name string, typ uint16, data []byte, err error) {
+	if hasComment(text) {
+		return "", 0, nil, errComment
+	}
 	f := strings.Fields(text)
 	if len(f) == 0 {
 		return "", 0, nil, errors.New("missing name")

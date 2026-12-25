@@ -22,7 +22,7 @@ func TestUsageErrors(t *testing.T) {
 		{"-add", "www A 1.2.3.4", "127.0.0.1", "x.test"}, {"-add", "www.x.test A nope", "127.0.0.1", "x.test"},
 		{"-delete", "x.other", "127.0.0.1", "x.test"}, {"-require", "!www.x.test A 1.2.3.4", "127.0.0.1", "x.test"},
 		{"-test", "-delete", "www.x.test", "127.0.0.1", "x.test"}, {"-file", "/nonexistent", "127.0.0.1", "x.test"},
-		{"-tsig", "x", "127.0.0.1", "x.test"}, {"-nope"}} {
+		{"-add", "x.test TXT v=DMARC1; p=reject", "127.0.0.1", "x.test"}, {"-tsig", "x", "127.0.0.1", "x.test"}, {"-nope"}} {
 		if code, out, errOut := exec(args...); code != 2 || errOut == "" || out != "" {
 			t.Errorf("run(%q) = %d, stdout %q, stderr %q", args, code, out, errOut)
 		}

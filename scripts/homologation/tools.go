@@ -249,7 +249,7 @@ func updateNsupdate(c *C) {
 		return fmt.Sprintf("prereq nxdomain %[1]s\nupdate add %[1]s 60 A 192.0.2.7\nupdate add %[1]s 60 TXT \"two words\"\nupdate add %[1]s 60 MX 10 mail.example.\nsend\n"+
 			"prereq yxrrset %[1]s MX\nupdate delete %[1]s MX\nupdate add %[1]s 60 A 192.0.2.8\nsend\n"+
 			// An empty line sends too, and blanks between quotes count.
-			"prereq yxrrset %[1]s IN A\nupdate add %[1]s 60 TXT \"a  b\"\nupdate add %[1]s 60 TXT \"a b\"\n\n"+
+			"prereq yxrrset %[1]s IN A\nupdate add %[1]s 60 TXT \"a  b\"\nupdate add %[1]s 60 TXT \"a b\"\nupdate add %[1]s 60 TXT \"v=DMARC1; p=reject\"\n\n"+
 			"prereq yxrrset %[1]s IN TXT\nupdate delete %[1]s TXT \"a  b\"\nsend\n", n)
 	}
 	_, theirs := c.share(o, "theirs.txt", "server b\nzone keyed.test\n"+script("theirs"))
@@ -268,7 +268,7 @@ func updateNsupdate(c *C) {
 		}
 	}
 	c.same("zone after the updates", sides[0], sides[1])
-	c.check(len(sides[0]) == 4, "%d records", len(sides[0]))
+	c.check(len(sides[0]) == 5, "%d records", len(sides[0]))
 	c.note("mesmo roteiro, mesmos registros")
 }
 

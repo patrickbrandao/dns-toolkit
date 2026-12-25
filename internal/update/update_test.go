@@ -1,6 +1,7 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -121,6 +122,40 @@ func TestScriptIsReadAsNsupdateDoes(t *testing.T) {
 	}
 	if a := srv.Ask(answer.Question{Name: "new.u.test", Type: "TXT"}); len(a.Records) != 1 || !strings.Contains(fmt.Sprint(a.Records), `"a b"`) {
 		t.Errorf("left: %+v", a)
+	}
+}
+
+// In a zone file ";" starts a comment. Here it would cut the data without a word.
+func TestSemicolon(t *testing.T) {
+	const cut = `n.u.test 60 TXT v=DMARC1; p=reject`
+	m := &Message{Zone: "u.test"}
+	_, script := Script("u.test", []string{"add " + cut}, 1)
+	_, prereq := Script("u.test", []string{"prereq yxrrset n.u.test TXT v=DMARC1; p=reject"}, 1)
+	for name, err := range map[string]error{"add": m.Add(cut, 1), "delete": m.Delete("n.u.test TXT v=DMARC1; p=reject"),
+		"require": m.Require("n.u.test TXT v=DMARC1; p=reject"), "add in a script": script, "prereq in a script": prereq,
+		"after quotes": m.Add(`n.u.test TXT "a;b" ;c`, 1)} {
+		if !errors.Is(err, errComment) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if !m.Empty() {
+		t.Errorf("something would be sent: %+v", m)
+	}
+	srv := start(t, true, nil)
+	for _, text := range []string{`n.u.test 60 TXT "v=DMARC1; p=reject"`, `n.u.test 60 TXT a\;b`, `n.u.test 60 TXT "q\";r"`} {
+		if err := m.Add(text, 1); err != nil {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+	if rc, _, err := Send(srv, m, nil); rc != "NOERROR" || err != nil {
+		t.Fatalf("%s, %v", rc, err)
+	}
+	a := srv.Ask(answer.Question{Name: "n.u.test", Type: "TXT"})
+	if got := fmt.Sprint(a.Records); len(a.Records) != 3 || !strings.Contains(got, `"v=DMARC1; p=reject"`) || !strings.Contains(got, "a;b") {
+		t.Errorf("stored: %s", got)
+	}
+	if msgs, err := Script("u.test", []string{"; add x", "  # a;b", "del n.u.test TXT"}, 1); err != nil || len(msgs) != 1 {
+		t.Errorf("comments: %+v, %v", msgs, err)
 	}
 }
 
