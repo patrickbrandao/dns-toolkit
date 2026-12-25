@@ -306,7 +306,19 @@ func (c *Client) dohClient(serverName string) *http.Client {
 		ForceAttemptHTTP2:   true,
 		MaxIdleConnsPerHost: 2,
 	}
-	return &http.Client{Timeout: c.timeout(), Transport: tr}
+	return &http.Client{Timeout: c.timeout(), Transport: tr, CheckRedirect: onlyTLS}
+}
+
+// onlyTLS follows redirects as net/http does, but never to an address without
+// TLS: DNS over HTTPS is only for https (RFC 8484 section 5).
+func onlyTLS(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return errors.New("redirected to an address without TLS")
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
 }
 
 // KeepDoHAlive makes DoH queries share connections, keeping up to n idle, and

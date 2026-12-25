@@ -20,6 +20,9 @@ dns-query -pipeline -file nomes.txt @tcp://192.0.2.53   # tudo em uma conexão
 
 O arquivo de nomes tem o formato do [`dns-compare`](DNS-COMPARE.md).
 
+Com DoH, redirecionamentos entre endereços `https://` são seguidos. Um redirecionamento para
+`http://` é erro: a consulta sairia sem TLS.
+
 ## Flags
 
 | Flag | Padrão | Descrição |
