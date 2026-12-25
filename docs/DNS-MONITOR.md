@@ -61,6 +61,10 @@ que não os definirem. O timeout padrão é 2s, ou o intervalo, se for menor.
 Campos desconhecidos são recusados, para que um erro de digitação não passe
 despercebido. Alvos repetidos em um sensor contam uma vez.
 
+Com `doh_url`, a conexão vai para `server`, na porta da URL, que precisa começar com `https://`. O
+nome da URL vale para o certificado, salvo se houver `tls_server_name`, e para o cabeçalho `Host`.
+Assim, dois sensores com a mesma URL vigiam dois nós. Se `port` for dada, deve ser a mesma da URL.
+
 Os valores de `expect` são comparados como dados, não como texto: `2001:DB8:0::1` vale por
 `2001:db8::1`, maiúsculas em nomes não importam e as aspas de um TXT podem ser omitidas. Um valor
 que não serve para o tipo é erro de configuração.

@@ -58,6 +58,10 @@ func exchange(s sensor.Sensor, target string) (*dnsmsg.Message, time.Duration, e
 	if s.Transport == "doh" && c.DoHURL == "" && s.Port != 0 {
 		c.DoHURL = client.DoHURL(s.Server, s.Port)
 	}
+	if s.DoHURL != "" {
+		// The sensor watches this server, wherever the name in the URL points to.
+		c.DoHAddr = s.Server
+	}
 	return c.Exchange(s.Transport, client.QuerySpec{
 		Name: target, Type: s.RecordType(), RD: s.Kind == sensor.Recursive, EDNS: true})
 }

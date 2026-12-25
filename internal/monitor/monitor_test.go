@@ -144,6 +144,21 @@ func TestProbeAgainstMock(t *testing.T) {
 	}
 }
 
+// The sensor watches its server, wherever the name in the URL points to.
+func TestDoHURLKeepsToTheServer(t *testing.T) {
+	_, mk := startMock(t)
+	s := mk(sensor.Recursive, "doh", "example.test")
+	s.DoHURL = "https://doh.invalid:" + strconv.Itoa(s.Port) + "/dns-query"
+	if r := Probe(s, "example.test"); !r.OK {
+		t.Errorf("a name that does not resolve: %+v", r)
+	}
+	s.DoHURL = client.DoHURL(s.Server, s.Port)
+	s.Server, s.Timeout = "127.0.0.2", sensor.Duration(300*time.Millisecond) // nobody listens there
+	if r := Probe(s, "example.test"); r.OK {
+		t.Errorf("another server answered for %s", s.Server)
+	}
+}
+
 // A continuous monitor must not accumulate idle DoH connections.
 func TestDoHProbesDoNotLeak(t *testing.T) {
 	_, mk := startMock(t)

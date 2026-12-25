@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -194,6 +196,11 @@ func (s *Sensor) normalize() error {
 	if s.DoHURL != "" && s.Transport != "doh" {
 		return errors.New(`"doh_url" requires transport "doh"`)
 	}
+	if s.DoHURL != "" {
+		if err := s.checkDoHURL(); err != nil {
+			return err
+		}
+	}
 	if s.Failures < 1 {
 		return errors.New(`"failures" must be at least 1`)
 	}
@@ -205,6 +212,25 @@ func (s *Sensor) normalize() error {
 	}
 	if s.Timeout > s.Interval {
 		return errors.New("timeout must not exceed interval")
+	}
+	return nil
+}
+
+// checkDoHURL refuses what a probe could not use. The probe connects to Server,
+// on the port of the URL, so a port given for the server must be the same.
+func (s *Sensor) checkDoHURL() error {
+	u, err := url.Parse(s.DoHURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return errors.New(`"doh_url" must start with https:// (RFC 8484 §5)`)
+	}
+	port := 443
+	if p := u.Port(); p != "" {
+		if port, err = strconv.Atoi(p); err != nil || port < 1 || port > 65535 {
+			return errors.New(`invalid port in "doh_url"`)
+		}
+	}
+	if s.Port != 0 && s.Port != port {
+		return fmt.Errorf(`port %d and "doh_url" disagree`, s.Port)
 	}
 	return nil
 }

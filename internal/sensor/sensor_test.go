@@ -60,6 +60,16 @@ func TestNormalizeRejects(t *testing.T) {
 		{"unknown record", rec(func(s *Sensor) { s.Record = "NOPE" })},
 		{"transport must be", rec(func(s *Sensor) { s.Transport = "doq" })},
 		{"requires transport", rec(func(s *Sensor) { s.DoHURL = "https://x/" })},
+		{"must start with https", rec(func(s *Sensor) { s.Transport = "doh"; s.DoHURL = "http://x/dns-query" })},
+		{"must start with https", rec(func(s *Sensor) { s.Transport = "doh"; s.DoHURL = "x/dns-query" })},
+		{"must start with https", rec(func(s *Sensor) { s.Transport = "doh"; s.DoHURL = "https:///dns-query" })},
+		{"invalid port in", rec(func(s *Sensor) { s.Transport = "doh"; s.DoHURL = "https://x:65999/dns-query" })},
+		{"disagree", rec(func(s *Sensor) { s.Transport = "doh"; s.DoHURL = "https://x/dns-query"; s.Port = 8443 })},
+		{"disagree", rec(func(s *Sensor) {
+			s.Transport = "doh"
+			s.DoHURL = "https://x:8443/dns-query"
+			s.Server = "192.0.2.1:443"
+		})},
 		{"at least 1s", rec(func(s *Sensor) { s.Interval = Duration(time.Millisecond) })},
 		{"must not exceed", rec(func(s *Sensor) { s.Timeout = Duration(time.Hour) })},
 		{"empty label", rec(func(s *Sensor) { s.Names = []string{"a..b"} })},
@@ -74,6 +84,12 @@ func TestNormalizeRejects(t *testing.T) {
 	ok := rec(func(*Sensor) {})
 	if err := (&Config{Sensors: []Sensor{ok, ok}}).Normalize(); err == nil {
 		t.Error("duplicate names accepted")
+	}
+	for port, url := range map[int]string{0: "https://x:8443/q", 443: "https://x/q", 8443: "https://x:8443/q"} {
+		s := rec(func(s *Sensor) { s.Transport, s.DoHURL, s.Port = "doh", url, port })
+		if err := (&Config{Sensors: []Sensor{s}}).Normalize(); err != nil {
+			t.Errorf("port %d and %s: %v", port, url, err)
+		}
 	}
 	if err := (&Config{}).Normalize(); err == nil {
 		t.Error("empty config accepted")
