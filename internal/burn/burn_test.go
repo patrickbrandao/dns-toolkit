@@ -699,6 +699,34 @@ func TestBreakersWithoutAnswers(t *testing.T) {
 	if err != nil || res.StopReason == "" {
 		t.Errorf("a canary without answer did not stop the run: %+v, %v", res, err)
 	}
+	// A server that is down may refuse at once, which looks fast.
+	base.Server, _ = answer.ParseServer("127.0.0.1:1", 2*time.Second, false)
+	base.StopOnLatency = time.Second
+	if res, err = Run(context.Background(), base); err != nil || !strings.Contains(res.StopReason, "canary probes in a row") {
+		t.Errorf("a canary that was refused did not stop the run: %+v, %v", res, err)
+	}
+}
+
+// One lost probe is not enough to stop the run.
+func TestOneLostCanary(t *testing.T) {
+	var probes atomic.Int64
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+		m := &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR, Questions: req.Questions}
+		if req.Questions[0].Name == "canary.test" && probes.Add(1)%2 == 0 {
+			m.Flags |= dnsmsg.FlagTC // there is no TCP, so the probe fails at once
+		}
+		return m
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	target, _ := answer.ParseServer(srv.UDPAddr, 2*time.Second, false)
+	res, err := Run(context.Background(), Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 100, Duration: time.Second, Workers: 1,
+		NoRecv: true, CanaryInterval: 40 * time.Millisecond, CanaryName: "canary.test", StopOnLatency: 2 * time.Second})
+	if err != nil || res.StopReason != "" || res.Canary.Failed == 0 {
+		t.Errorf("stopped by %q, canary %+v, %v", res.StopReason, res.Canary, err)
+	}
 }
 
 // Together, the workers ask for every name once before repeating any.

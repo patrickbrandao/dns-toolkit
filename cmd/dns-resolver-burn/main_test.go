@@ -51,6 +51,8 @@ func TestCLIUsageAndSafety(t *testing.T) {
 		{"-no-recv", "-stop-on-servfail", "5", "127.0.0.1", "example.test"},
 		{"-no-recv", "-stop-on-latency", "100ms", "127.0.0.1", "example.test"},
 		{"-stop-on-loss", "NaN", "127.0.0.1", "example.test"},
+		{"-stop-on-latency", "3s", "-timeout", "2s", "127.0.0.1", "example.test"},
+		{"-canary", "1s", "-canary-name", "a..b", "127.0.0.1", "example.test"},
 	} {
 		if code, _, _ := call(bad...); code != 2 {
 			t.Errorf("args %v: code=%d, want 2", bad, code)

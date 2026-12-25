@@ -148,6 +148,16 @@ func (c *Config) Validate() error {
 	if c.NoRecv && c.StopOnLatency > 0 && c.CanaryInterval == 0 {
 		return errors.New("-stop-on-latency needs -canary with -no-recv")
 	}
+	if t := c.Server.Client.Timeout; c.StopOnLatency > t && t > 0 && c.Server.Transport == "udp" {
+		return fmt.Errorf("-stop-on-latency %s would not be reached: after -timeout (%s) an answer counts as lost", c.StopOnLatency, t)
+	}
+	if c.CanaryName != "" {
+		name, err := dnsmsg.SanitizeName(c.CanaryName)
+		if err != nil {
+			return fmt.Errorf("invalid -canary-name %q: %w", c.CanaryName, err)
+		}
+		c.CanaryName = name
+	}
 	return nil
 }
 
@@ -176,7 +186,8 @@ type Snapshot struct {
 	Goroutines   int               `json:"client_goroutines"`
 	NoRecv       bool              `json:"no_recv,omitempty"`
 
-	loss float64 // not rounded
+	loss         float64 // not rounded
+	canaryMissed int     // probes in a row without an answer
 }
 
 // CanarySummary summarizes the independent health probe run during the burn.
@@ -634,6 +645,10 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 						}
 						if canary != nil && snap.CanaryLatMS > limitMS {
 							triggerStop(fmt.Sprintf("canary latency %.2f ms exceeded -stop-on-latency %s", snap.CanaryLatMS, cfg.StopOnLatency))
+							return
+						}
+						if canary != nil && snap.canaryMissed >= canaryMisses {
+							triggerStop(fmt.Sprintf("%d canary probes in a row had no answer, with -stop-on-latency %s", snap.canaryMissed, cfg.StopOnLatency))
 							return
 						}
 					}
@@ -1223,6 +1238,7 @@ type canaryRunner struct {
 	probes    uint64
 	answered  uint64
 	failed    uint64
+	missed    int // failed in a row
 	rcodes    map[string]uint64
 	hist      Histogram
 	lastLatMS float64
@@ -1256,12 +1272,14 @@ func startCanary(ctx context.Context, srv answer.Server, name string, interval t
 			cr.probes++
 			if err != nil {
 				cr.failed++
+				cr.missed++
 				cr.lastError = client.DescribeErr(err)
 				cr.lastRcode = "ERR"
 				cr.lastLatMS = report.Millis(lat)
 				return
 			}
 			cr.answered++
+			cr.missed = 0
 			rc := m.ExtendedRcodeName()
 			cr.rcodes[rc]++
 			cr.lastRcode = rc
@@ -1283,10 +1301,10 @@ func startCanary(ctx context.Context, srv answer.Server, name string, interval t
 	return cr
 }
 
-func (cr *canaryRunner) snapshot() (latMS float64, rcode string, failed uint64) {
+func (cr *canaryRunner) snapshot() (latMS float64, rcode string, failed uint64, missed int) {
 	cr.mu.Lock()
 	defer cr.mu.Unlock()
-	return cr.lastLatMS, cr.lastRcode, cr.failed
+	return cr.lastLatMS, cr.lastRcode, cr.failed, cr.missed
 }
 
 func (cr *canaryRunner) stop() *CanarySummary {
@@ -1312,6 +1330,9 @@ func (cr *canaryRunner) stop() *CanarySummary {
 
 // breakerPeriod is how often the breakers are looked at.
 const breakerPeriod = 250 * time.Millisecond
+
+// canaryMisses is how many failed canary probes in a row end the run.
+const canaryMisses = 2
 
 // breakerSample is how many queries are enough to judge.
 const breakerSample = 20
@@ -1430,7 +1451,7 @@ func collectSnapshot(
 		NoRecv:      cfg.NoRecv,
 	}
 	if canary != nil {
-		snap.CanaryLatMS, snap.CanaryRcode, snap.CanaryFailed = canary.snapshot()
+		snap.CanaryLatMS, snap.CanaryRcode, snap.CanaryFailed, snap.canaryMissed = canary.snapshot()
 	}
 	return snap
 }
