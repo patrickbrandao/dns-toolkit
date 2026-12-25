@@ -508,3 +508,35 @@ func runChecked(t *testing.T, cfg Config) (*report.Report, []Outcome) {
 	reporttest.Results(t, r.Results)
 	return r, out
 }
+
+// One signature may cover thousands of NSEC3, each with its own costly hashes
+// (CVE-2023-50868).
+func TestTooManyDenials(t *testing.T) {
+	now := time.Now()
+	signer := dnssec.NewSigner("zone", now.Add(-time.Hour), now.Add(time.Hour))
+	v := &Validator{}
+	z := &Zone{Name: "x.test", Status: Secure, Keys: []dnssec.Key{signer.Key}}
+	for _, tc := range []struct {
+		n    int
+		want bool
+	}{{maxDenials, true}, {maxDenials + 1, false}} {
+		set := &dnssec.RRset{Name: strings.Repeat("0", 32) + ".x.test", Type: dnsmsg.TypeNSEC3, Class: dnsmsg.ClassIN, TTL: 60}
+		m := &dnsmsg.Message{}
+		for i := 0; i < tc.n; i++ {
+			// SHA-1, no flags, no iterations, no salt, and another next hash each time.
+			data := append([]byte{1, 0, 0, 0, 0, 20}, make([]byte, 20)...)
+			data[len(data)-1] = byte(i)
+			set.Data = append(set.Data, data)
+			m.Authorities = append(m.Authorities, dnsmsg.RR{Name: set.Name, Type: set.Type, Class: set.Class, TTL: set.TTL, Data: data})
+		}
+		sig, err := signer.Sign(set, "x.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Authorities = append(m.Authorities, sig)
+		ds, _, err := v.denials(m, z)
+		if (err == nil) != tc.want || tc.want && len(ds) != tc.n {
+			t.Errorf("%d records: %d read, %v", tc.n, len(ds), err)
+		}
+	}
+}

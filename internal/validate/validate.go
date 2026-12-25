@@ -130,6 +130,10 @@ func (v *Validator) now() time.Time {
 
 const maxHops = 12
 
+// maxDenials bounds the NSEC and NSEC3 records of one answer. Real answers have a
+// few; a hostile zone can send thousands under one signature (CVE-2023-50868).
+const maxDenials = 64
+
 // Validate asks for name and type and proves the answer.
 func (v *Validator) Validate(name string, typ uint16) *Answer {
 	a := v.validate(name, typ)
@@ -510,6 +514,9 @@ func (v *Validator) denials(m *dnsmsg.Message, z *Zone) ([]dnssec.Denial, time.T
 			exp = t
 		}
 		for _, data := range set.Data {
+			if len(out) == maxDenials {
+				return nil, exp, fmt.Errorf("more than %d NSEC and NSEC3 records", maxDenials)
+			}
 			d, err := dnssec.ParseDenial(set.Type, set.Name, data)
 			if err != nil {
 				return nil, exp, fmt.Errorf("%s: %w", set, err)

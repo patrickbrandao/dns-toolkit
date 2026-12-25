@@ -1,6 +1,8 @@
 package dnssec
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,5 +217,35 @@ func TestNSEC3Hash(t *testing.T) {
 		if got := dnsmsg.Base32Hex(h); err != nil || !strings.EqualFold(got, tc.want) {
 			t.Errorf("%s: %s, %v", tc.name, got, err)
 		}
+	}
+}
+
+// A hostile zone chooses how many NSEC3 it sends and what each costs, so a name is
+// hashed once for each set of parameters, and there may be few of these
+// (CVE-2023-50868).
+func TestNSEC3Work(t *testing.T) {
+	var ds []Denial
+	for i := 0; i < 1000; i++ {
+		ds = append(ds, Denial{Algorithm: 1, Iterations: uint16(i % 2), Hash: []byte{1}, NextHash: []byte{2}})
+	}
+	h := hasher{}
+	for _, d := range ds {
+		h.hash("www.example.test", d)
+	}
+	if len(h) != 2 {
+		t.Errorf("%d hashes of one name, want 2", len(h))
+	}
+	if sum, want := h.hash("www.example.test", ds[1]), h[hashKey{"www.example.test", "", 1}]; len(sum) != 20 || !bytes.Equal(sum, want) {
+		t.Errorf("hash %x, want %x", sum, want)
+	}
+	if _, err := Prove(ds, "www.example.test", dnsmsg.TypeA); errors.Is(err, errParams) {
+		t.Error("two sets of parameters were refused")
+	}
+	ds = append(ds, Denial{Algorithm: 1, Salt: []byte{1}, Hash: []byte{1}, NextHash: []byte{2}})
+	if _, err := Prove(ds, "www.example.test", dnsmsg.TypeA); !errors.Is(err, errParams) {
+		t.Errorf("Prove: %v", err)
+	}
+	if _, err := ProveExpansion(ds, "www.example.test", "*.example.test"); !errors.Is(err, errParams) {
+		t.Errorf("ProveExpansion: %v", err)
 	}
 }

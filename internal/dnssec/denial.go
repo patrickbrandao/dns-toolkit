@@ -89,11 +89,46 @@ type Proof struct {
 var (
 	errNoProof = errors.New("the NSEC/NSEC3 records do not prove it")
 	errMixed   = errors.New("NSEC3 records with an unknown hash algorithm or too many iterations")
+	errParams  = errors.New("NSEC3 records with too many different parameters")
 )
 
 // MaxIterations is the highest NSEC3 iteration count this package computes;
 // validators refuse far lower values (RFC 9276 section 3.2).
 const MaxIterations = 2500
+
+// maxParams bounds the different NSEC3 parameters in one answer: a zone has one
+// chain, or two during a change, and each costs its own hashes.
+const maxParams = 2
+
+type hashKey struct {
+	name, salt string
+	iterations uint16
+}
+
+// hasher remembers the hashes made for one proof, so that the work does not grow
+// with the number of records, which a hostile zone chooses (CVE-2023-50868).
+type hasher map[hashKey][]byte
+
+// hash is nil for a name that cannot be encoded.
+func (h hasher) hash(name string, d Denial) []byte {
+	k := hashKey{name, string(d.Salt), d.Iterations}
+	sum, done := h[k]
+	if !done {
+		sum, _ = NSEC3Hash(name, d.Salt, d.Iterations)
+		h[k] = sum
+	}
+	return sum
+}
+
+func tooManyParams(ds []Denial) bool {
+	seen := map[hashKey]bool{}
+	for _, d := range ds {
+		if d.Hash != nil {
+			seen[hashKey{salt: string(d.Salt), iterations: d.Iterations}] = true
+		}
+	}
+	return len(seen) > maxParams
+}
 
 func ancestor(name string, labels int) string {
 	l := dnsmsg.Labels(name)
@@ -114,6 +149,9 @@ func child(label, parent string) string {
 // of qtype. Records of other zones must have been left out.
 func Prove(ds []Denial, name string, qtype uint16) (Proof, error) {
 	name = dnsmsg.LowerName(name)
+	if tooManyParams(ds) {
+		return Proof{}, errParams
+	}
 	var nsec, nsec3 []Denial
 	for _, d := range ds {
 		if d.Hash == nil {
@@ -212,9 +250,10 @@ func enclosing(name string, d Denial) string {
 }
 
 func proveNSEC3(ds []Denial, name string, qtype uint16) (Proof, error) {
+	hashes := hasher{}
 	match := func(n string) *Denial {
 		for i, d := range ds {
-			if h, err := NSEC3Hash(n, d.Salt, d.Iterations); err == nil && bytes.Equal(h, d.Hash) {
+			if h := hashes.hash(n, d); h != nil && bytes.Equal(h, d.Hash) {
 				return &ds[i]
 			}
 		}
@@ -222,7 +261,7 @@ func proveNSEC3(ds []Denial, name string, qtype uint16) (Proof, error) {
 	}
 	covering := func(n string) *Denial {
 		for i, d := range ds {
-			if h, err := NSEC3Hash(n, d.Salt, d.Iterations); err == nil && d.CoversHash(h) {
+			if h := hashes.hash(n, d); h != nil && d.CoversHash(h) {
 				return &ds[i]
 			}
 		}
@@ -270,6 +309,10 @@ func proveNSEC3(ds []Denial, name string, qtype uint16) (Proof, error) {
 // optOut the name may still be an unsigned delegation (RFC 5155 section 6), so the
 // answer is not secure (section 9.2).
 func ProveExpansion(ds []Denial, name, wildcard string) (optOut bool, err error) {
+	if tooManyParams(ds) {
+		return false, errParams
+	}
+	hashes := hasher{}
 	closest := strings.TrimPrefix(wildcard, "*.")
 	n := len(dnsmsg.Labels(closest))
 	if wildcard == "*" {
@@ -287,7 +330,7 @@ func ProveExpansion(ds []Denial, name, wildcard string) (optOut bool, err error)
 		if d.Iterations > MaxIterations {
 			return false, errMixed
 		}
-		if h, err := NSEC3Hash(ancestor(name, n+1), d.Salt, d.Iterations); err == nil && d.CoversHash(h) {
+		if h := hashes.hash(ancestor(name, n+1), d); h != nil && d.CoversHash(h) {
 			return d.OptOut, nil
 		}
 	}

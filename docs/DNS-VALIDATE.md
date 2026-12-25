@@ -46,6 +46,10 @@ GOST e Ed448 não existem na biblioteca padrão do Go e contam como sem suporte:
 o resultado é `indeterminate`, porque outro validador pode aceitar a resposta. Um DS com SHA-1 é
 ignorado quando há outro com SHA-256 (RFC 4509 §3) ou, pelo mesmo motivo, SHA-384.
 
+Para que uma zona hostil não prenda o programa, uma resposta com mais de 64 registros NSEC ou NSEC3,
+ou com mais de duas combinações de salt e iterações, é recusada, e o resultado é `bogus`
+(CVE-2023-50868).
+
 As âncoras da raiz são as da IANA e fazem parte do programa; `dns-keys .` avisa quando elas
 ficarem velhas.
 
