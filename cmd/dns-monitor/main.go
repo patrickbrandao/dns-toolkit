@@ -28,11 +28,12 @@ const prog = "dns-monitor"
 
 // closeGrace is how long pending notifications may take at exit. Docker kills a
 // container 10 seconds after asking it to stop, unless told otherwise.
-const closeGrace = 8 * time.Second
+var closeGrace = 8 * time.Second // shorter in the tests
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	context.AfterFunc(ctx, stop) // a second Ctrl-C ends the program at once
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 
@@ -157,14 +158,15 @@ Flags:
 
 	mon := &monitor.Monitor{Sensors: cfg.Sensors}
 	written := true
-	printResult := func(r monitor.Result) {
-		var err error
+	writeResult := func(r monitor.Result) error {
 		if out.JSON() {
-			err = out.Object(r)
-		} else {
-			_, err = fmt.Fprintln(stdout, resultLine(p, r))
+			return out.Object(r)
 		}
-		if err != nil {
+		_, err := fmt.Fprintln(stdout, resultLine(p, r))
+		return err
+	}
+	printResult := func(r monitor.Result) {
+		if err := writeResult(r); err != nil {
 			written = false
 			fmt.Fprintln(stderr, "error: writing the results:", err)
 		}
@@ -207,7 +209,7 @@ Flags:
 
 	fmt.Fprintf(stderr, "Monitoring %d sensor(s), %d target(s); Ctrl-C to stop\n", len(cfg.Sensors), targets)
 	if o.verbose && !o.quiet {
-		mon.OnResult = printResult
+		mon.OnResult = func(r monitor.Result) { fanout.Print(func() error { return writeResult(r) }) }
 	}
 	mon.OnEvent = fanout.Send
 	mon.Run(ctx)

@@ -96,7 +96,9 @@ que não serve para o tipo é erro de configuração.
 Aqui `-json` quer dizer JSON Lines, e `-jsonl` é um arquivo. Com `-once -format json` sai um
 documento só. As cores seguem `-color` e `-no-color`; veja [Formatos de saída](SAIDA.md).
 
-Cada destino tem fila própria: um webhook lento não atrasa as verificações. O
+Cada destino tem fila própria, também a saída padrão: um webhook lento, ou um terminal parado com
+Ctrl-S, não atrasa as verificações. A fila guarda 1024 itens; os que não couberem são descartados, e
+stderr diz quantos foram. O
 arquivo de configuração pode conter segredos em `headers`; restrinja a leitura.
 
 Exemplo de evento:
@@ -128,6 +130,6 @@ usuário pode gravar, e com `-w` os caminhos relativos, como o do exemplo, ficam
 do volume usar um diretório seu, ele precisa aceitar gravação do usuário 65532.
 
 Ao encerrar, o programa espera até 8 segundos pelos avisos ainda não entregues e informa em stderr
-os que ficaram para trás. `--stop-timeout` impede que o Docker o mate antes disso.
+os que ficaram para trás. Um segundo Ctrl-C encerra na hora. `--stop-timeout` impede que o Docker o mate antes disso.
 
 Dentro de um contêiner não há soquete de syslog local; use um endereço remoto.

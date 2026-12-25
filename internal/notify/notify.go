@@ -9,7 +9,7 @@ import (
 	"io"
 	"os"
 	"strconv"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"dnstoolkit/internal/monitor"
@@ -148,14 +148,24 @@ func deliver(ctx context.Context, wait time.Duration, send func() (retry bool, e
 // queueSize is how many undelivered events a destination may accumulate.
 const queueSize = 1024
 
+// stuckGrace is how much longer Close waits for the destinations that do not obey
+// the end of the context, such as an output that nobody reads.
+const stuckGrace = time.Second
+
 // Fanout sends events to every notifier without blocking the caller: each has
 // its own queue, so a slow webhook does not delay probes or other outputs.
 type Fanout struct {
-	queues  []chan monitor.Event
-	names   []string
+	queues  []*queue
 	onError func(name string, err error)
 	cancel  context.CancelFunc
-	wg      sync.WaitGroup
+}
+
+// queue is what one destination has to deliver, in order.
+type queue struct {
+	Notifier
+	jobs    chan func(context.Context) error
+	dropped atomic.Int64 // since the last delivery
+	done    chan struct{}
 }
 
 // NewFanout starts delivery. onError may be called concurrently.
@@ -163,40 +173,75 @@ func NewFanout(notifiers []Notifier, onError func(name string, err error)) *Fano
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &Fanout{onError: onError, cancel: cancel}
 	for _, n := range notifiers {
-		q := make(chan monitor.Event, queueSize)
+		q := &queue{Notifier: n, jobs: make(chan func(context.Context) error, queueSize), done: make(chan struct{})}
 		f.queues = append(f.queues, q)
-		f.names = append(f.names, n.Name())
-		f.wg.Add(1)
-		go func(n Notifier) {
-			defer f.wg.Done()
-			for ev := range q {
-				if err := n.Notify(ctx, ev); err != nil {
-					onError(n.Name(), err)
+		go func() {
+			defer close(q.done)
+			for job := range q.jobs {
+				if err := job(ctx); err != nil {
+					onError(q.Name(), err)
+				}
+				if n := q.dropped.Swap(0); n > 0 {
+					onError(q.Name(), fmt.Errorf("%d item(s) dropped while the queue was full", n))
 				}
 			}
-		}(n)
+		}()
 	}
 	return f
 }
 
-// Send queues ev for every destination. It must not be called after Close.
-func (f *Fanout) Send(ev monitor.Event) {
-	for i, q := range f.queues {
-		select {
-		case q <- ev:
-		default:
-			f.onError(f.names[i], fmt.Errorf("queue full, event for sensor %q dropped", ev.Sensor))
+// add never waits, not even to say that the queue is full: the terminal that
+// shows the errors may be the output that is stopped.
+func (f *Fanout) add(q *queue, job func(context.Context) error) {
+	select {
+	case q.jobs <- job:
+	default:
+		if q.dropped.Add(1) == 1 {
+			go f.onError(q.Name(), fmt.Errorf("queue full, dropping what comes until it moves"))
 		}
 	}
 }
 
-// Close delivers what is queued, giving up on network destinations after grace.
+// Send queues ev for every destination. It must not be called after Close.
+func (f *Fanout) Send(ev monitor.Event) {
+	for _, q := range f.queues {
+		f.add(q, func(ctx context.Context) error { return q.Notify(ctx, ev) })
+	}
+}
+
+// Print queues write for the standard output, in order with the events that go
+// there. It must not be called after Close.
+func (f *Fanout) Print(write func() error) {
+	for _, q := range f.queues {
+		if _, ok := q.Notifier.(Stdout); ok {
+			f.add(q, func(context.Context) error { return write() })
+		}
+	}
+}
+
+// Close delivers what is queued, giving up on network destinations after grace
+// and on the others a little later.
 func (f *Fanout) Close(grace time.Duration) {
 	for _, q := range f.queues {
-		close(q)
+		close(q.jobs)
 	}
 	t := time.AfterFunc(grace, f.cancel)
-	f.wg.Wait()
-	t.Stop()
-	f.cancel()
+	defer t.Stop()
+	defer f.cancel()
+	limit := time.After(grace + stuckGrace)
+	for i, q := range f.queues {
+		select {
+		case <-q.done:
+			continue
+		case <-limit:
+		}
+		for _, q := range f.queues[i:] {
+			select {
+			case <-q.done:
+			default:
+				f.onError(q.Name(), fmt.Errorf("gave up with %d item(s) not delivered", int64(len(q.jobs))+1+q.dropped.Load()))
+			}
+		}
+		return
+	}
 }

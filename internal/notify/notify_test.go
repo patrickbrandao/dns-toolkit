@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -351,5 +352,47 @@ func TestFanoutIsolatesSlowDestination(t *testing.T) {
 	}
 	if errs.Load() != 3 {
 		t.Errorf("%d errors, want 3", errs.Load())
+	}
+}
+
+// An output that nobody reads must hold neither the caller nor the exit.
+func TestFanoutWithStuckOutput(t *testing.T) {
+	r, w := io.Pipe()
+	var mu sync.Mutex
+	var said []string
+	f := NewFanout([]Notifier{Stdout(func(ev monitor.Event) error { _, err := fmt.Fprintln(w, Text(ev)); return err })}, func(name string, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		said = append(said, name+": "+err.Error())
+	})
+	const extra = 10
+	start := time.Now()
+	f.Send(event(monitor.Failure))
+	for i := 0; i < queueSize+extra; i++ {
+		f.Print(func() error { _, err := fmt.Fprintln(w, "result"); return err })
+	}
+	f.Close(10 * time.Millisecond)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %s", d)
+	}
+	mu.Lock()
+	all := strings.Join(said, "\n")
+	mu.Unlock()
+	if want := fmt.Sprintf("stdout: gave up with %d item(s)", queueSize+extra+1); !strings.Contains(all, want) || strings.Count(all, "queue full") > 1 {
+		t.Errorf("want %q, got %q", want, all)
+	}
+	r.Close()
+}
+
+func TestPrintKeepsTheOrder(t *testing.T) {
+	var out bytes.Buffer
+	f := NewFanout([]Notifier{Stdout(func(monitor.Event) error { out.WriteString("e"); return nil })}, func(string, error) {})
+	for i := 0; i < 3; i++ {
+		f.Print(func() error { out.WriteString("r"); return nil })
+		f.Send(event(monitor.Failure))
+	}
+	f.Close(time.Second)
+	if out.String() != "rerere" {
+		t.Errorf("got %q", out.String())
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,5 +151,48 @@ func TestOutputErrors(t *testing.T) {
 		if code != 1 || !strings.Contains(stderr.String(), "no space left") {
 			t.Errorf("%s: code %d, stderr %q", format, code, stderr.String())
 		}
+	}
+}
+
+// With an output that nobody reads, the checks and the other destinations go
+// on, and the program still ends when asked.
+func TestStuckOutput(t *testing.T) {
+	was := closeGrace
+	closeGrace = 50 * time.Millisecond
+	t.Cleanup(func() { closeGrace = was })
+	srv := startMock(t, 0)
+	events := filepath.Join(t.TempDir(), "events.jsonl")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	for full := false; !full; { // so that the first line already waits
+		w.SetWriteDeadline(time.Now().Add(50 * time.Millisecond))
+		_, err := w.Write(make([]byte, 4096))
+		full = err != nil
+	}
+	w.SetWriteDeadline(time.Time{})
+	ended := make(chan int, 1)
+	go func() {
+		ended <- run(ctx, []string{"-verbose", "-interval", "1s", "-failures", "2", "-jsonl", events, srv.UDPAddr, "nope.example.test"}, w, io.Discard)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for b := []byte(nil); !bytes.Contains(b, []byte("NXDOMAIN")); time.Sleep(20 * time.Millisecond) {
+		if b, _ = os.ReadFile(events); time.Now().After(deadline) {
+			t.Fatal("the second check was not made")
+		}
+	}
+	cancel()
+	select {
+	case code := <-ended:
+		if code != 0 {
+			t.Errorf("code %d", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the program did not end")
 	}
 }
