@@ -159,6 +159,16 @@ func Run(cfg Config) *report.Report {
 	return c.r
 }
 
+// class is that of the SOA of the zone, or IN without one.
+func (c *run) class() uint16 {
+	for _, r := range c.cfg.Records {
+		if r.Type == dnsmsg.TypeSOA && dnsmsg.EqualName(r.Name, c.zone) {
+			return r.Class
+		}
+	}
+	return dnsmsg.ClassIN
+}
+
 // load indexes the records.
 func (c *run) load() bool {
 	var bad, outside, dup, ttl issues
@@ -166,11 +176,16 @@ func (c *run) load() bool {
 		bad.add("%s", e)
 	}
 	seen := map[string]bool{}
+	class := c.class()
 	for _, r := range c.cfg.Records {
 		rr := r.RR
 		rr.Name = dnsmsg.LowerName(rr.Name)
 		if !dnsmsg.SubdomainOf(rr.Name, c.zone) {
 			outside.add("%s:%d: %s", r.File, r.Line, rr.Name)
+			continue
+		}
+		if rr.Class != class {
+			bad.add("%s:%d: %s: class %s in a zone of class %s", r.File, r.Line, rr.Name, dnsmsg.ClassName(rr.Class), dnsmsg.ClassName(class))
 			continue
 		}
 		// Empty RDATA, only valid in updates, may come in a transfer.

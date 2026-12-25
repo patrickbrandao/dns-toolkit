@@ -18,7 +18,7 @@ confia, use `-no-include`.
 
 | ID | Verificação | Obrigatória |
 |---|---|---|
-| `zone.syntax`, `zone.soa`, `zone.ns` | Registros legíveis, um SOA e NS no topo | sim |
+| `zone.syntax`, `zone.soa`, `zone.ns` | Registros legíveis e da mesma classe, um SOA e NS no topo | sim |
 | `data.cname` | Apelido sem outros dados | sim |
 | `data.ns-target`, `data.glue` | Servidores da zona com endereço e delegações com glue | sim |
 | `zone.ns-count`, `zone.outside`, `zone.timers` | Dois servidores, nomes dentro da zona, tempos do SOA | não |

@@ -99,6 +99,25 @@ func TestData(t *testing.T) {
 	}
 }
 
+// The records of a zone have one class, which does not need to be IN.
+func TestClass(t *testing.T) {
+	zone := "$TTL 3600\n@ CH SOA ns1 h 1 7200 3600 1209600 3600\n@ CH NS ns1\n@ CH NS ns2\nns1 CH A 192.0.2.1\nns2 CH A 192.0.2.2\nwww %s A 192.0.2.3\n"
+	for class, want := range map[string]string{"CH": "", "IN": "zone.syntax=FAIL", "HS": "zone.syntax=FAIL"} {
+		records, errs := zonefile.Parse(strings.NewReader(fmt.Sprintf(zone, class)), "zone", "x.test", false)
+		r := runChecked(t, Config{Zone: "x.test", Records: records, Errors: errs})
+		if got := bad(r); got != want {
+			t.Errorf("%s: %q, want %q", class, got, want)
+		}
+		if res := r.Find("zone.syntax"); want != "" && !strings.Contains(res.Detail, "zone:7: www.x.test: class "+class+" in a zone of class CH") {
+			t.Errorf("%s: %s", class, res.Detail)
+		}
+	}
+	r := check1(t, good+"www2 CH A 192.0.2.9\n")
+	if got := bad(r); got != "zone.syntax=FAIL" || r.ExitCode(false) != 1 {
+		t.Errorf("CH in a zone of class IN: %q", got)
+	}
+}
+
 func signed(t *testing.T) []dnsmsg.RR {
 	t.Helper()
 	records, errs := zonefile.Parse(strings.NewReader(good), "zone", "x.test", false)
