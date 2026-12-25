@@ -65,6 +65,9 @@ Run against the built-in mock (offline):
   be compared. `internal/compare/` — differences and snapshots of `dns-compare`.
 - `internal/propagation/` — the current answer of a name and the state of each
   resolver, for `dns-propagation`. `internal/pool/` — bounded concurrency.
+- `internal/profile/` — the `-profile` rules: which checks run and what each problem is worth.
+  They are inspired by other suites and never claim to be them; the table in
+  `docs/PERFIS.md` is compared with the rules by a test.
 - `internal/query/` — queries with every option, for `dns-query`; `internal/transfer/` —
   AXFR and IXFR; `internal/tsig/` — TSIG; `internal/update/` — RFC 2136 updates.
 - `internal/zonefile/` — master file parser; `internal/zonecheck/` — checks of

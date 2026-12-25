@@ -53,6 +53,8 @@ func cases() []testCase {
 		testCase{tool: "dns-compliance", name: "servidor sem TCP, sem UDP e desligado", slow: true, run: complianceBroken},
 		testCase{tool: "dns-compliance", name: "um pacote UDP perdido", run: complianceLoss},
 		testCase{tool: "dns-compliance", name: "defeitos de EDNS, nota e achados", run: complianceFaults},
+		testCase{tool: "dns-compliance", name: "perfis zonemaster e icann-rst", run: complianceProfiles},
+		testCase{tool: "dns-delegation", name: "perfis zonemaster e icann-rst nas zonas do BIND", only: "docker", why: noContainer, run: delegationProfiles},
 		testCase{tool: "dns-mock", name: "falhas simuladas conferidas com o dig", run: mockFaults},
 		testCase{tool: "dns-mock", name: "respostas conferidas com o dig", run: mockDig},
 		testCase{tool: "dns-mock", name: "encerramento e porta ocupada", run: mockStop},
@@ -106,6 +108,10 @@ func usage(c *C, tool string) {
 }
 
 type report struct {
+	Profile struct {
+		Name, Notice string
+		NotCovered   []string `json:"not_covered"`
+	}
 	Verdict      string
 	Inconclusive string
 	Results      []struct{ ID, Name, Status, Detail, Level string }
@@ -217,6 +223,61 @@ func complianceAXFR(c *C) {
 		c.want(inside, "FAIL", "", "security.axfr")
 	}
 	c.note("AXFR aberto detectado, também por um nome dentro da zona")
+}
+
+// complianceProfiles runs the same servers with each profile: only the severity,
+// the exit code and the choice of checks change.
+func complianceProfiles(c *C) {
+	for _, x := range []struct {
+		profile, flag, id, status string
+		exit                      int
+	}{
+		{"zonemaster", "", "transport.tcp", "PASS", 0}, {"icann-rst", "", "transport.tcp", "PASS", 0},
+		{"zonemaster", "-no-tcp", "transport.tcp", "WARN", 0}, {"icann-rst", "-no-tcp", "transport.tcp", "FAIL", 1},
+		{"zonemaster", "-fault=unknown-option", "edns.unknown-option", "WARN", 0}, {"icann-rst", "-fault=unknown-option", "edns.unknown-option", "FAIL", 1},
+	} {
+		args := []string{}
+		if x.flag != "" {
+			args = append(args, x.flag)
+		}
+		e, _, stop, _ := c.mock(args...)
+		o := c.run("dns-compliance", "-json", "-samples", "1", "-timeout", "500ms", "-port", strconv.Itoa(e.dns), "-profile", x.profile, e.host, "example.test")
+		stop()
+		var r report
+		c.exit(o, x.exit)
+		if c.decode(o, &r) {
+			c.want(r, x.status, "", x.id)
+			c.profile(r, x.profile)
+			c.check(r.status("transport.dot", "") == "missing", "DoT was tested: %s", o)
+		}
+	}
+	c.exit(c.run("dns-compliance", "-profile", "nope", c.t.a.host, "example.test"), 2)
+	c.note("sem TCP: aviso em zonemaster, falha em icann-rst")
+}
+
+// profile checks that the report says what the profile is not.
+func (c *C) profile(r report, name string) {
+	c.check(r.Profile.Name == name && strings.Contains(r.Profile.Notice, "certifies nothing") && len(r.Profile.NotCovered) > 0, "profile: %+v", r.Profile)
+}
+
+func delegationProfiles(c *C) {
+	root := net4 + "10," + net6 + "10"
+	for _, x := range []struct {
+		profile, zone, id, status string
+		exit                      int
+	}{
+		{"zonemaster", "homolog.test", "ns.authoritative", "PASS", 0}, {"icann-rst", "homolog.test", "ns.ipv6", "PASS", 0},
+		{"zonemaster", "drift.test", "consistency.serial", "WARN", 0}, {"zonemaster", "absent.test", "delegation.parent", "FAIL", 1},
+	} {
+		o := c.run("dns-delegation", "-json", "-root", root, "-profile", x.profile, x.zone)
+		var r report
+		c.exit(o, x.exit)
+		if c.decode(o, &r) {
+			c.want(r, x.status, "", x.id)
+			c.profile(r, x.profile)
+		}
+	}
+	c.note("zona assinada, com IPv6 e dois servidores iguais: sem erro nos dois perfis")
 }
 
 var ports int64 = 15400

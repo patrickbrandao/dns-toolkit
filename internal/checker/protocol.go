@@ -13,8 +13,12 @@ import (
 // transport: truncation (TC), ANY handling and DNS 0x20 case echo.
 func runProtocol(r *report.Report, c *client.Client, cfg Config) {
 	name := cfg.Names[0]
-	checkTruncation(r, c, name)
-	checkANY(r, c, name)
+	if cfg.Profile.Has(chkTruncation.ID) {
+		checkTruncation(r, c, name)
+	}
+	if cfg.Profile.Has(chkANY.ID) {
+		checkANY(r, c, name)
+	}
 	checkCaseEcho(r, c, name)
 }
 
@@ -129,6 +133,7 @@ func checkCaseEcho(r *report.Report, c *client.Client, name string) {
 		add(r, chkCaseEcho, name, report.StatusInfo,
 			"server normalises QNAME case (legal, 0x20 not supported)",
 			report.None("RFC 1035 §2.3.3"), lat)
+		variant(r, "changed")
 	}
 }
 

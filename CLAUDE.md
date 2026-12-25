@@ -20,7 +20,7 @@ first. Summary:
   Checks: `internal/checker` (`Run(Config) *report.Report`, IDs in `registry.go`).
   Results: `internal/report`. UI: `internal/ui`. Mock: `internal/mockdns`.
   Monitoring: `internal/sensor`, `internal/monitor`, `internal/notify`.
-  Delegation: `internal/iterate`, `internal/delegation`. Comparable answers: `internal/answer`,
+  Delegation: `internal/iterate`, `internal/delegation`. Profiles: `internal/profile`. Comparable answers: `internal/answer`,
   `internal/compare`, `internal/propagation`.
   DNSSEC: `internal/dnssec`, `internal/validate`, `internal/keys`. Zones: `internal/zonefile`,
   `internal/zonecheck`. Captures: `internal/capture`. Common flags: `internal/cli`.

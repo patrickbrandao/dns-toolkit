@@ -21,8 +21,12 @@ import (
 // use in amplification attacks.
 func runSecurity(r *report.Report, c *client.Client, cfg Config) {
 	name := cfg.Names[0]
-	checkAXFR(r, c, name)
-	checkVersionBind(r, c)
+	if cfg.Profile.Has(chkAXFR.ID) {
+		checkAXFR(r, c, name)
+	}
+	if cfg.Profile.Has(chkVersionBind.ID) {
+		checkVersionBind(r, c)
+	}
 	checkExposure(r, c, cfg)
 }
 
@@ -60,6 +64,12 @@ func checkExposure(r *report.Report, c *client.Client, cfg Config) {
 		detail += " with -open-resolver-name"
 	}
 	add(r, chkOpenResolver, name, status, detail, rfc, probe.Latency)
+	if kind == exposure.Open {
+		variant(r, "open")
+	}
+	if !cfg.Profile.Has(chkAmplification.ID) {
+		return
+	}
 
 	size := report.None("RFC 5358") // it sets no limit for the size of answers
 	name = cfg.Names[0]

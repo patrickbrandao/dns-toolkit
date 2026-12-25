@@ -15,6 +15,7 @@ import (
 
 	"dnstoolkit/internal/checker"
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/report"
 )
 
@@ -158,8 +159,10 @@ func TestReportsFollowTheSchema(t *testing.T) {
 	refused := run(mockdns.Faults{Rcode: 5})
 	reports := map[string]*report.Report{
 		"compliance": run(mockdns.Faults{}), "failing": run(mockdns.Faults{WrongID: true}), "refused": refused,
-		"empty": {Mode: "zone"},
+		"empty": {Mode: "zone"}, "profile": {Mode: "delegation", Results: []report.Result{{ID: "ns.tcp", Status: "WARN", Level: "MUST"}}},
 	}
+	profiles := profile.All()
+	profiles[0].Apply(reports["profile"], "dns-delegation", []string{"ns.tcp"})
 	for name, r := range reports {
 		out, err := r.JSON()
 		if err != nil {

@@ -301,6 +301,7 @@ detalhes, e a exceção do `dns-monitor`, estão em [docs/SAIDA.md](docs/SAIDA.m
 | `-types` | todos | Lista separada por vírgula (A,AAAA,MX,DS,...) |
 | `-open-resolver-name` | primeiro nome | Nome que o servidor não hospeda, para testar se ele resolve para qualquer um |
 | `-samples` | `5` | Amostras de latência por transporte |
+| `-profile` | — | Verificações e severidades inspiradas em outra suíte: `zonemaster` ou `icann-rst` ([docs/PERFIS.md](docs/PERFIS.md)) |
 | `-format` | `text` | `text`, `json` ou `jsonl` |
 | `-json` / `-jsonl` | — | Atalhos de `-format json` e `-format jsonl` |
 | `-no-color` / `-color` | auto | Desliga/força cores ANSI, em texto e em JSON |
@@ -405,6 +406,7 @@ internal/answer/     respostas em forma comparável
 internal/compare/    diferenças e arquivos de referência
 internal/propagation/  resposta atual e estado de cada resolvedor
 internal/pool/       concorrência limitada
+internal/profile/    perfis: escolha de verificações e severidade
 internal/exposure/   recursão aberta, fator de amplificação e mDNS exposto
 internal/bench/      carga a taxa fixa e medidas
 internal/burn/       motor de estresse de alto desempenho e baixo consumo
@@ -431,13 +433,14 @@ scripts/homologation/  casos de homologação
 scripts/fuzzcorpus/  grava pacotes do mock como entrada do fuzzing
 docs/SAIDA.md          formatos de saída
 docs/RFC-CHECKLIST.md  mapa verificação → RFC
+docs/PERFIS.md         perfis zonemaster e icann-rst, e o que não cobrem
 docs/FUZZING.md        entradas ao acaso nos leitores, local e toda noite no GitHub
 docs/report.schema.json  esquema do JSON dos relatórios
 ```
 
 ## Limitações
 
-- O `dns-compliance` não substitui ferramentas como `zonemaster`/`dnsviz`; é um smoke test de
+- O `dns-compliance` não substitui ferramentas como `zonemaster`/`dnsviz`, nem com `-profile`; é um smoke test de
   conformidade e interoperabilidade, não uma validação exaustiva de cada RFC.
 - O `dns-compliance` e o `dns-delegation` testam o que está publicado nos servidores. Para
   conferir o arquivo de zona, use o `dns-zonecheck`.

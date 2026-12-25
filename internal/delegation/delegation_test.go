@@ -2,6 +2,7 @@ package delegation
 
 import (
 	"errors"
+	"maps"
 	"net/netip"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/report/reporttest"
 )
@@ -105,6 +107,63 @@ func TestLab(t *testing.T) {
 				t.Errorf("exit code %d, want %d", got, tc.exit)
 			}
 		})
+	}
+}
+
+// TestProfiles checks the problems of the lab with the severities of the profiles.
+// What is not listed neither fails nor warns.
+func TestProfiles(t *testing.T) {
+	type problems = map[string]report.Status
+	const fail, warn, info = report.StatusFail, report.StatusWarn, report.StatusInfo
+	noIPv6 := problems{"ns.ipv6": fail} // the lab has no IPv6
+	and := func(p problems) problems { p["ns.ipv6"] = fail; return p }
+	unsigned := func(p problems) problems { p["dnssec.ds"] = fail; return and(p) }
+	for _, tc := range []struct {
+		zone           string
+		zonemaster     problems
+		zmExit         int
+		rst            problems
+		wantInfoOfZone string // a check that zonemaster lowers to INFO
+	}{
+		{"good.test", nil, 0, noIPv6, ""},
+		{"plain.test", nil, 0, unsigned(problems{}), "dnssec.ds"},
+		{"lame.test", problems{"ns.authoritative": fail}, 1, unsigned(problems{"ns.authoritative": fail}), ""},
+		{"dead.test", problems{"ns.udp": warn, "ns.tcp": warn}, 0, unsigned(problems{"ns.udp": fail, "ns.tcp": fail}), ""},
+		{"stale.test", problems{"consistency.serial": warn}, 0, unsigned(problems{}), ""},
+		{"mismatch.test", problems{"ns.recursion": warn}, 0, unsigned(problems{"ns.recursion": warn}), "consistency.parent-child"},
+		{"single.test", problems{"delegation.ns-count": fail, "delegation.diversity": warn, "soa.timers": warn}, 1, unsigned(problems{"delegation.ns-count": fail}), "soa.negative-ttl"},
+		{"badds.test", problems{"dnssec.ds": fail}, 1, and(problems{"dnssec.ds": fail}), ""},
+		{"expired.test", problems{"dnssec.signatures": fail}, 1, and(problems{"dnssec.signatures": fail}), ""},
+		{"alias.test", problems{"ns.cname": fail}, 1, unsigned(problems{"ns.cname": fail}), ""},
+	} {
+		for name, want := range map[string]problems{"zonemaster": tc.zonemaster, "icann-rst": tc.rst} {
+			p, err := profile.Find(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := labConfig(tc.zone)
+			cfg.Profile = p
+			r := runChecked(t, cfg)
+			got := problems{}
+			for _, res := range r.Results {
+				if res.Status == fail || res.Status == warn {
+					got[res.ID] = res.Status
+				}
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("%s, %s: %v, want %v", tc.zone, name, got, want)
+			}
+			exit := 1
+			if name == "zonemaster" {
+				exit = tc.zmExit
+				if tc.wantInfoOfZone != "" && find(r, tc.wantInfoOfZone, "").Status != info {
+					t.Errorf("%s: %s is not INFO", tc.zone, tc.wantInfoOfZone)
+				}
+			}
+			if r.ExitCode(false) != exit {
+				t.Errorf("%s, %s: exit code %d, want %d", tc.zone, name, r.ExitCode(false), exit)
+			}
+		}
 	}
 }
 

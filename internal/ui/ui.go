@@ -96,13 +96,18 @@ func fmtMS(d time.Duration) string {
 }
 
 func labels(r *report.Report) report.Labels {
-	if r.Labels != (report.Labels{}) {
-		return r.Labels
+	l := r.Labels
+	if l == (report.Labels{}) {
+		l = report.Labels{
+			Title: "DNS COMPLIANCE REPORT", Refs: "RFC 1035 · 6891 · 7766 · 7858 · 8484",
+			Pass: "COMPLIANT", Core: "COMPLIANT (core)", Fail: "NON-COMPLIANT",
+		}
 	}
-	return report.Labels{
-		Title: "DNS COMPLIANCE REPORT", Refs: "RFC 1035 · 6891 · 7766 · 7858 · 8484",
-		Pass: "COMPLIANT", Core: "COMPLIANT (core)", Fail: "NON-COMPLIANT",
+	if r.Profile != nil { // the other words would say more than the profile checks
+		l.Pass = "NO ERROR IN THE CHECKS OF THE PROFILE " + r.Profile.Name
+		l.Core, l.Fail = l.Pass, "ERRORS FOUND WITH THE PROFILE "+r.Profile.Name
 	}
+	return l
 }
 
 // PrintReport renders the whole report.
@@ -121,6 +126,9 @@ func (p *Printer) PrintReport(r *report.Report) {
 	fmt.Fprintf(w, "  %s %s\n", p.dim("Started: "), r.StartedAt.Format(time.RFC3339))
 	fmt.Fprintf(w, "  %s %.2fs  %s %s\n", p.dim("Duration:"), float64(r.Duration.Microseconds())/1e6,
 		p.dim("Mode:"), r.Mode)
+	if r.Profile != nil {
+		fmt.Fprintf(w, "  %s %s\n", p.dim("Profile: "), p.bold(r.Profile.Name))
+	}
 	fmt.Fprintln(w)
 
 	group := ""
@@ -153,12 +161,26 @@ func (p *Printer) PrintReport(r *report.Report) {
 			if res.Level != "" && res.Level != report.LevelNone {
 				rfc += " · " + string(res.Level)
 			}
+			if res.Case != "" {
+				rfc += " · compare with " + res.Case
+			}
 			fmt.Fprintf(w, "        %s %s\n", p.gray("§"), p.gray(rfc))
 		}
 	}
 	p.printStats(r)
 	p.printCapabilities(r)
+	p.printProfile(r)
 	p.printSummary(r)
+}
+
+func (p *Printer) printProfile(r *report.Report) {
+	if r.Profile == nil {
+		return
+	}
+	fmt.Fprintln(p.Out)
+	fmt.Fprintln(p.Out, p.bold("  PROFILE "+r.Profile.Name))
+	fmt.Fprintf(p.Out, "  %s\n", r.Profile.Notice)
+	fmt.Fprintf(p.Out, "  %s %s\n", p.yellow("Not covered:"), strings.Join(r.Profile.NotCovered, "; "))
 }
 
 func (p *Printer) printCapabilities(r *report.Report) {
@@ -232,7 +254,11 @@ func (p *Printer) printSummary(r *report.Report) {
 	}
 	switch r.Verdict() {
 	case report.VerdictNonCompliant:
-		fmt.Fprintln(p.Out, "  "+p.red(p.bold(fmt.Sprintf("RESULT: %s — %d mandatory check(s) failed", l.Fail, s.RequiredFailure))))
+		kind := "mandatory check(s)"
+		if r.Profile != nil {
+			kind = "check(s)"
+		}
+		fmt.Fprintln(p.Out, "  "+p.red(p.bold(fmt.Sprintf("RESULT: %s — %d %s failed", l.Fail, s.RequiredFailure, kind))))
 	case report.VerdictInconclusive:
 		fmt.Fprintln(p.Out, "  "+p.yellow(p.bold("RESULT: INCONCLUSIVE — "+r.Inconclusive)))
 	case report.VerdictCore:

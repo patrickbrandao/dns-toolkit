@@ -7,6 +7,7 @@ import (
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/report"
 )
 
@@ -94,6 +95,63 @@ func TestExposure(t *testing.T) {
 		size := r.Find("security.amplification-response")
 		if tc.fault == "" && (size == nil || !strings.Contains(size.Detail, "example.test. TXT: ")) {
 			t.Errorf("amplification: %+v", size)
+		}
+	}
+}
+
+// The profiles change the severity of the same behaviour, and the exit code with it.
+func TestProfiles(t *testing.T) {
+	const pass, fail, warn, info = report.StatusPass, report.StatusFail, report.StatusWarn, report.StatusInfo
+	for _, tc := range []struct {
+		profile, fault string
+		noTCP          bool
+		want           map[string]report.Status
+		exit           int
+	}{
+		{"zonemaster", "", false, map[string]report.Status{"transport.udp": pass, "types.aaaa": pass, "security.axfr": pass}, 0},
+		{"icann-rst", "", false, map[string]report.Status{"transport.udp": pass, "types.aaaa": pass}, 0},
+		{"zonemaster", "", true, map[string]report.Status{"transport.tcp": warn}, 0},
+		{"icann-rst", "", true, map[string]report.Status{"transport.tcp": fail}, 1},
+		{"zonemaster", "no-edns", false, map[string]report.Status{"edns.support": warn, "edns.unknown-flag": info}, 0},
+		{"icann-rst", "no-edns", false, map[string]report.Status{"edns.support": fail, "edns.unknown-flag": info}, 1},
+		{"zonemaster", "unknown-option", false, map[string]report.Status{"edns.unknown-option": warn}, 0},
+		{"zonemaster", "servfail", false, map[string]report.Status{"transport.rcode": fail, "types.aaaa": fail}, 1},
+		{"zonemaster", "open-resolver", false, map[string]report.Status{"security.open-resolver": fail}, 1},
+		{"zonemaster", "drop", false, map[string]report.Status{"transport.udp": fail}, 1},
+	} {
+		faults, err := mockdns.ParseFaults(tc.fault)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: !tc.noTCP, Faults: faults})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := profile.Find(tc.profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, port := splitHostPort(t, srv.UDPAddr)
+		timeout := 3 * time.Second
+		if faults.Drop > 0 {
+			timeout = 20 * time.Millisecond
+		}
+		rep := runChecked(t, Config{Server: host, Port: port, Timeout: timeout, Names: []string{"example.test"}, Samples: 1,
+			OpenResolverName: "other.example", Profile: p})
+		srv.Stop()
+		name := tc.profile + " " + tc.fault
+		for id, want := range tc.want {
+			if res := rep.Find(id); res == nil || res.Status != want {
+				t.Errorf("%s: %s = %+v, want %s", name, id, res, want)
+			}
+		}
+		for _, res := range rep.Results {
+			if !p.Has(res.ID) || res.Case == "" {
+				t.Errorf("%s: %+v is not of the profile", name, res)
+			}
+		}
+		if got := rep.ExitCode(false); got != tc.exit {
+			t.Errorf("%s: exit code %d, want %d", name, got, tc.exit)
 		}
 	}
 }

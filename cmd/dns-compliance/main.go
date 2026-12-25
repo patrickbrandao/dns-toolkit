@@ -16,6 +16,7 @@ import (
 	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/version"
 )
 
@@ -34,6 +35,7 @@ type options struct {
 	showVersion   bool
 	names         []string
 	resolverName  string
+	profile       string
 }
 
 const prog = "dns-compliance"
@@ -54,6 +56,7 @@ func run(args []string) int {
 	fs.StringVar(&o.types, "types", "", "comma-separated record types (default: all supported)")
 	fs.IntVar(&o.samples, "samples", 5, "latency samples per transport")
 	fs.StringVar(&o.resolverName, "open-resolver-name", "", "name that the server does not serve, to test whether it resolves for anyone (default: the first name)")
+	fs.StringVar(&o.profile, "profile", "", "use the checks and severities inspired by another suite: "+profile.Names()+" (it is not that suite; see docs/PERFIS.md)")
 	out := cli.OutputFlags(fs, os.Stdout)
 	fs.BoolVar(&o.strict, "strict", false, "exit 1 on warnings and optional failures too")
 	fs.BoolVar(&o.showVersion, "version", false, "print version and exit")
@@ -71,6 +74,7 @@ Examples:
   %[1]s -types A,AAAA,MX -timeout 3s 8.8.8.8 example.org example.net
   %[1]s -doh-url https://dns.google/dns-query dns.google example.com
   %[1]s -insecure -tls-server-name dns.example 192.0.2.53 example.test
+  %[1]s -profile zonemaster ns1.example.net example.net
 
 Flags:
 `, prog, version.Version)
@@ -102,6 +106,8 @@ Flags:
 		usage = "the timeout must be positive"
 	case o.samples < 1:
 		usage = "-samples must be at least 1"
+	case o.profile != "" && o.types != "":
+		usage = "-types does not go with -profile, which chooses the checks"
 	case o.dohURL != "":
 		if u, err := url.Parse(o.dohURL); err != nil || u.Scheme != "https" || u.Hostname() == "" {
 			usage = "-doh-url must start with https:// (RFC 8484 §5)"
@@ -109,6 +115,12 @@ Flags:
 	}
 	if usage != "" {
 		fmt.Fprintln(os.Stderr, "error:", usage)
+		return 2
+	}
+
+	prof, err := profile.Find(o.profile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
 	}
 
@@ -144,8 +156,12 @@ Flags:
 	}
 
 	if !out.JSON() {
-		fmt.Fprintf(os.Stderr, "Testing %s (%d name(s)) over UDP, TCP, DoT and DoH...\n",
-			net.JoinHostPort(o.server, strconv.Itoa(o.port)), len(o.names))
+		over := "UDP, TCP, DoT and DoH"
+		if prof != nil {
+			over = "UDP and TCP, with the profile " + prof.Name
+		}
+		fmt.Fprintf(os.Stderr, "Testing %s (%d name(s)) over %s...\n",
+			net.JoinHostPort(o.server, strconv.Itoa(o.port)), len(o.names), over)
 	}
 
 	cfg := checker.Config{
@@ -162,6 +178,7 @@ Flags:
 		Samples:       o.samples,
 
 		OpenResolverName: o.resolverName,
+		Profile:          prof,
 	}
 	report := checker.Run(cfg)
 

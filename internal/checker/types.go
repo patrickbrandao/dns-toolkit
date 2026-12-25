@@ -62,6 +62,7 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 				}
 				add(r, typeCheck(t), name, report.StatusWarn,
 					det, report.None("RFC 2308"), lat)
+				variant(r, "nxdomain")
 			case dnsmsg.RcodeFormErr, dnsmsg.RcodeNotImp:
 				add(r, typeCheck(t), name, report.StatusWarn,
 					fmt.Sprintf("type not supported (RCODE=%s)", m.ExtendedRcodeName()), report.None("RFC 1035 §3.2.2"), lat)

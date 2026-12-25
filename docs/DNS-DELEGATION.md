@@ -19,6 +19,7 @@ docker run --rm tmsoftbrasil/dns-delegation example.com
 | `-timeout` | `5s` | Limite por consulta; por UDP há uma segunda tentativa |
 | `-root` | raiz da Internet | Endereços de outra raiz, separados por vírgula |
 | `-port` | `53` | Porta de todos os servidores (laboratório) |
+| `-profile` | — | Verificações e severidades inspiradas em outra suíte: `zonemaster` ou `icann-rst` ([PERFIS.md](PERFIS.md)) |
 | `-strict` | `false` | Sai com 1 também para avisos e falhas opcionais |
 | `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
 | `-version` | — | Versão |

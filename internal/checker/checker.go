@@ -10,6 +10,7 @@ import (
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/version"
 )
@@ -31,6 +32,9 @@ type Config struct {
 	// OpenResolverName is a name that the server does not serve, to test whether
 	// it resolves names of others. Default: the first of Names.
 	OpenResolverName string
+
+	// Profile chooses the checks and their severity. Nil: every check, with its own.
+	Profile *profile.Profile
 }
 
 // Run executes all checks and returns the report. It never panics on network
@@ -45,6 +49,9 @@ func Run(cfg Config) *report.Report {
 	}
 	if len(cfg.Types) == 0 {
 		cfg.Types = DefaultTypes()
+	}
+	if cfg.Profile != nil {
+		cfg.Types = []uint16{dnsmsg.TypeAAAA}
 	}
 	c := &client.Client{
 		Server:        cfg.Server,
@@ -71,11 +78,14 @@ func Run(cfg Config) *report.Report {
 		Overview:       true,
 	}
 
-	collectLatency(r, c, cfg.Names[0], cfg.Samples)
+	collectLatency(r, c, cfg)
 	c.UDPRetries = 1 // one lost packet must not condemn a server
 	for _, g := range suite {
-		g.run(r, c, cfg)
+		if inProfile(cfg.Profile, g.group) {
+			g.run(r, c, cfg)
+		}
 	}
+	cfg.Profile.Apply(r, "dns-compliance", IDs())
 
 	r.Duration = time.Since(started)
 	r.Compute()
@@ -103,8 +113,9 @@ func DefaultTypes() []uint16 {
 // can show real latency distributions rather than a single sample. A transport
 // that fails its first attempt is not retried: unreachable transports would
 // otherwise cost one timeout per sample.
-func collectLatency(r *report.Report, c *client.Client, name string, n int) {
-	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
+func collectLatency(r *report.Report, c *client.Client, cfg Config) {
+	n := cfg.Samples
+	spec := client.QuerySpec{Name: cfg.Names[0], Type: dnsmsg.TypeA, RD: true, EDNS: true}
 
 	measure := func(transport string, once func() (time.Duration, error)) {
 		lat, err := once()
@@ -129,6 +140,9 @@ func collectLatency(r *report.Report, c *client.Client, name string, n int) {
 		_, _, lat, err := c.ExchangeTCP(spec)
 		return lat, err
 	})
+	if !cfg.Profile.Has(chkDoT.ID) {
+		return // the profiles have DoT and DoH, or neither
+	}
 	measure("DoT", func() (time.Duration, error) {
 		_, sess, err := c.ExchangeTLS(spec)
 		if err != nil {

@@ -28,6 +28,16 @@
         "optional_failure": { "$ref": "#/$defs/count" }
       }
     },
+    "profile": {
+      "type": "object",
+      "required": ["name", "notice", "not_covered"],
+      "description": "Only with -profile, in dns-compliance and dns-delegation: the checks and severities follow another suite, which this is not.",
+      "properties": {
+        "name": { "type": "string" },
+        "notice": { "type": "string" },
+        "not_covered": { "type": "array", "items": { "type": "string" }, "description": "Cases of that suite that no check of this report is about." }
+      }
+    },
     "inconclusive": { "type": "string", "description": "Why the server could not be judged; absent when it could." },
     "verdict": { "enum": ["compliant", "compliant-core", "inconclusive", "non-compliant"] },
     "score": {
@@ -60,6 +70,7 @@
           "enum": ["MUST", "SHOULD", "MAY", "NONE"],
           "description": "How strongly the cited RFC states what was checked; MUST includes MUST NOT and SHALL, and SHOULD includes SHOULD NOT and RECOMMENDED. NONE when the text does not use these words for it, as before RFC 2119, or the result only informs. Unrelated to \"required\". Always present from dns-toolkit 1.10.0 on."
         },
+        "case": { "type": "string", "description": "Only with -profile: the cases of the other suite that the check is compared with. It covers only part of them." },
         "latency_ms": { "$ref": "#/$defs/milliseconds" },
         "has_latency": { "type": "boolean" }
       }

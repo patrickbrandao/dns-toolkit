@@ -57,6 +57,18 @@ var checks = []check{
 	chkParentChild, chkNSSet, chkSerial, chkSOASame, chkTimers, chkMinimum, chkDS, chkSignatures,
 }
 
+// IDs lists every check.
+func IDs() []string {
+	ids := make([]string, len(checks))
+	for i, ck := range checks {
+		ids[i] = ck.ID
+	}
+	return ids
+}
+
+// variant names the kind of problem of the last result, for the profiles.
+func variant(r *report.Report, kind string) { r.Results[len(r.Results)-1].Variant = kind }
+
 // add records the outcome of ck; name is the nameserver it is about, if any.
 func add(r *report.Report, ck check, name string, status report.Status, detail string, lat time.Duration) {
 	r.Add(report.Result{

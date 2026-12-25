@@ -13,6 +13,7 @@ import (
 	"dnstoolkit/internal/delegation"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
+	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/version"
 )
 
@@ -27,12 +28,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	o := cli.OutputFlags(fs, stdout)
 	var (
-		roots   = fs.String("root", "", "comma-separated root server addresses (default: the Internet root)")
-		port    = fs.Int("port", 53, "port of every nameserver, for labs")
-		noIPv6  = fs.Bool("4", false, "do not query nameservers over IPv6")
-		timeout = fs.Duration("timeout", 5*time.Second, "timeout per DNS query")
-		strict  = fs.Bool("strict", false, "exit 1 on warnings and optional failures too")
-		showVer = fs.Bool("version", false, "print version and exit")
+		roots    = fs.String("root", "", "comma-separated root server addresses (default: the Internet root)")
+		port     = fs.Int("port", 53, "port of every nameserver, for labs")
+		noIPv6   = fs.Bool("4", false, "do not query nameservers over IPv6")
+		timeout  = fs.Duration("timeout", 5*time.Second, "timeout per DNS query")
+		profName = fs.String("profile", "", "use the checks and severities inspired by another suite: "+profile.Names()+" (it is not that suite; see docs/PERFIS.md)")
+		strict   = fs.Bool("strict", false, "exit 1 on warnings and optional failures too")
+		showVer  = fs.Bool("version", false, "print version and exit")
 	)
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, `%[1]s %[2]s — DNS delegation checker
@@ -45,6 +47,7 @@ Follows the delegation from the root servers; no resolver is used.
 Examples:
   %[1]s example.com
   %[1]s -json example.com > delegation.json
+  %[1]s -profile zonemaster example.com
   %[1]s -root 127.0.0.1 -port 5533 good.test    # lab: dns-mock -lab -port 5533
 
 Flags:
@@ -81,6 +84,10 @@ Flags:
 	if *timeout <= 0 {
 		return fail("the timeout must be positive")
 	}
+	prof, err := profile.Find(*profName)
+	if err != nil {
+		return fail("%v", err)
+	}
 	rootServers, err := iterate.ParseRoots(*roots)
 	if err != nil {
 		return fail("%v", err)
@@ -93,6 +100,7 @@ Flags:
 		Zone: zone, Roots: rootServers,
 		Exchange: iterate.NetExchanger(*port, *timeout),
 		IPv6:     !*noIPv6 && iterate.UseIPv6(*roots),
+		Profile:  prof,
 	})
 	if err := o.Report(r, nil); err != nil {
 		fmt.Fprintln(stderr, "error: writing the report:", err)

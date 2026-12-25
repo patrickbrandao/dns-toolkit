@@ -42,6 +42,20 @@ type Result struct {
 	// Untested says that the check could not be made, so that a warning about it
 	// is not taken as something that the server lacks.
 	Untested bool `json:"-"`
+
+	// Variant tells apart the kinds of problem of a check that a profile may give
+	// different severities to. Most checks have only one, and leave it empty.
+	Variant string `json:"-"`
+
+	// Case is what a profile compares the check with: a case of another suite.
+	Case string `json:"case,omitempty"`
+}
+
+// Profile says that the checks and their severities were chosen by a profile.
+type Profile struct {
+	Name       string   `json:"name"`
+	Notice     string   `json:"notice"`      // what the profile is not
+	NotCovered []string `json:"not_covered"` // of the suite that inspired it
 }
 
 // Latency samples for one transport.
@@ -84,6 +98,9 @@ type Report struct {
 	// Inconclusive explains why the run could not judge the server; empty
 	// when it could.
 	Inconclusive string `json:"inconclusive,omitempty"`
+
+	// Profile is set when the run used one.
+	Profile *Profile `json:"profile,omitempty"`
 
 	// Labels is the wording of the printed report.
 	Labels Labels `json:"-"`

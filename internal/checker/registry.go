@@ -2,11 +2,13 @@ package checker
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/report"
 )
 
@@ -131,3 +133,29 @@ func add(r *report.Report, ck check, name string, status report.Status, detail s
 
 // untested marks the last result: what the server does was not seen.
 func untested(r *report.Report) { r.Results[len(r.Results)-1].Untested = true }
+
+// variant names the kind of problem of the last result, for the profiles.
+func variant(r *report.Report, kind string) { r.Results[len(r.Results)-1].Variant = kind }
+
+// IDs lists the registered checks and the one of the type that profiles use.
+func IDs() []string {
+	ids := []string{typeCheck(dnsmsg.TypeAAAA).ID}
+	for id := range registry {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// inProfile reports whether the profile has a check of the group.
+func inProfile(p *profile.Profile, group string) bool {
+	if group == groupTypes {
+		return p.Has(typeCheck(dnsmsg.TypeAAAA).ID)
+	}
+	for id, ck := range registry {
+		if ck.Group == group && p.Has(id) {
+			return true
+		}
+	}
+	return false
+}

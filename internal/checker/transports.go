@@ -105,15 +105,19 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 	}
 
 	// --- TCP connection reuse (recommended, RFC 7766 §6.2.1) --------------
-	if tcpOK {
+	if tcpOK && cfg.Profile.Has(chkTCPReuse.ID) {
 		checkTCPReuse(r, c, name)
 	}
 
 	// --- DNS-over-TLS ------------------------------------------------------
-	checkDoT(r, c, name)
+	if cfg.Profile.Has(chkDoT.ID) {
+		checkDoT(r, c, name)
+	}
 
 	// --- DNS-over-HTTPS ----------------------------------------------------
-	checkDoH(r, c, name)
+	if cfg.Profile.Has(chkDoHPost.ID) {
+		checkDoH(r, c, name)
+	}
 
 	// --- Recursion flag behaviour -----------------------------------------
 	noRD := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: false, EDNS: true}

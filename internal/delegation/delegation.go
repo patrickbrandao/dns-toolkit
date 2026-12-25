@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/pool"
+	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/version"
 )
@@ -28,6 +30,9 @@ type Config struct {
 	Roots    []iterate.Server
 	Exchange iterate.Exchanger
 	IPv6     bool // query nameservers over IPv6 too
+
+	// Profile chooses the checks and their severity. Nil: every check, with its own.
+	Profile *profile.Profile
 }
 
 // probe is what one nameserver address answered.
@@ -68,6 +73,7 @@ func Run(cfg Config) *report.Report {
 		},
 	}
 	c.checkAll()
+	cfg.Profile.Apply(c.r, "dns-delegation", IDs())
 	c.r.Duration = time.Since(started)
 	c.r.Compute()
 	return c.r
@@ -130,12 +136,14 @@ func (c *run) checkParents() []iterate.Server {
 	})
 	want := strings.Join(c.cut.NS, ", ")
 	agree := 0
+	absent := false
 	var differ, failed []string
 	for i, ref := range refs {
 		switch {
 		case errs[i] != nil:
 			failed = append(failed, fmt.Sprintf("%s: %v", parents[i], errs[i]))
 		case ref == nil:
+			absent = true
 			differ = append(differ, fmt.Sprintf("%s has no delegation", parents[i]))
 		case strings.Join(ref.NS, ", ") != want:
 			differ = append(differ, fmt.Sprintf("%s lists %s", parents[i], strings.Join(ref.NS, ", ")))
@@ -146,6 +154,9 @@ func (c *run) checkParents() []iterate.Server {
 	switch {
 	case len(differ) > 0:
 		add(c.r, chkParentSame, "", report.StatusWarn, strings.Join(differ, "; "), 0)
+		if absent {
+			variant(c.r, "missing")
+		}
 	case len(failed) > 0:
 		add(c.r, chkParentSame, "", report.StatusInfo, fmt.Sprintf("%d of %d parent servers agree; no usable answer from %s",
 			agree, len(parents), strings.Join(failed, "; ")), 0)
@@ -189,6 +200,7 @@ func (c *run) checkGlue(hosts map[string]host) {
 		return
 	}
 	var inside, missing, differ, compared []string
+	onlyExtra := true // every address in the parent is also in the zone
 	for _, ns := range c.cut.NS {
 		if !dnsmsg.SubdomainOf(ns, c.zone) {
 			continue
@@ -203,6 +215,9 @@ func (c *run) checkGlue(hosts map[string]host) {
 			compared = append(compared, ns)
 			if g, own := addrList(glue), addrList(h.Addrs); g != own {
 				differ = append(differ, fmt.Sprintf("%s: parent has %s, zone has %s", ns, g, own))
+				for _, a := range glue {
+					onlyExtra = onlyExtra && slices.Contains(h.Addrs, a)
+				}
 			}
 		}
 	}
@@ -218,6 +233,9 @@ func (c *run) checkGlue(hosts map[string]host) {
 	switch {
 	case len(differ) > 0:
 		add(c.r, chkGlueMatch, "", report.StatusWarn, strings.Join(differ, "; "), 0)
+		if onlyExtra {
+			variant(c.r, "extra")
+		}
 	case len(compared) == 0:
 		add(c.r, chkGlueMatch, "", report.StatusSkip, "no address in the zone to compare with", 0)
 	default:
@@ -265,6 +283,7 @@ func (c *run) reportHosts(hosts map[string]host) {
 			add(c.r, chkAddress, name, report.StatusSkip, fmt.Sprintf("%s from the parent's glue; not confirmed: %v", addrList(h.Addrs), h.err), 0)
 		case h.fromGlue:
 			add(c.r, chkAddress, name, report.StatusFail, fmt.Sprintf("only the parent's glue has it (%s); its own zone does not", addrList(h.Addrs)), 0)
+			variant(c.r, "glue-only")
 		case h.err != nil:
 			add(c.r, chkAddress, name, report.StatusFail, h.err.Error(), 0)
 		case len(h.Addrs) == 0:
@@ -279,6 +298,7 @@ func (c *run) reportHosts(hosts map[string]host) {
 	switch {
 	case v6 == 0:
 		add(c.r, chkIPv6, "", report.StatusInfo, "no nameserver has an IPv6 address", 0)
+		variant(c.r, "none")
 	case !c.cfg.IPv6:
 		add(c.r, chkIPv6, "", report.StatusSkip, fmt.Sprintf("%d IPv6 address(es) not tested: this computer does not reach servers over IPv6, or -4 was given", v6), 0)
 		if len(c.probes) == 0 {
@@ -420,6 +440,9 @@ func (c *run) checkConsistency() {
 		}
 		if len(parts) > 0 {
 			add(c.r, chkParentChild, "", report.StatusWarn, strings.Join(parts, "; "), 0)
+			if len(minus(c.cut.NS, child)) == 0 {
+				variant(c.r, "extra")
+			}
 		} else {
 			add(c.r, chkParentChild, "", report.StatusPass, strings.Join(child, ", "), 0)
 		}
@@ -476,6 +499,9 @@ func (c *run) checkSOA() {
 	detail := fmt.Sprintf("refresh %d, retry %d, expire %d", s.Refresh, s.Retry, s.Expire)
 	if len(issues) > 0 {
 		add(c.r, chkTimers, "", report.StatusWarn, detail+": "+strings.Join(issues, "; "), 0)
+		if s.Expire > s.Refresh+s.Retry {
+			variant(c.r, "retry")
+		}
 	} else {
 		add(c.r, chkTimers, "", report.StatusPass, detail, 0)
 	}
@@ -510,9 +536,11 @@ func (c *run) checkDNSSEC(parents []iterate.Server) {
 	switch {
 	case len(dss) == 0 && len(keys) == 0:
 		add(c.r, chkDS, "", report.StatusInfo, "the zone is not signed", 0)
+		variant(c.r, "unsigned")
 		return
 	case len(dss) == 0:
 		add(c.r, chkDS, "", report.StatusInfo, "the zone has keys but the parent has no DS, so nobody validates it", 0)
+		variant(c.r, "no-ds")
 	case len(keys) == 0:
 		add(c.r, chkDS, "", report.StatusFail, "the parent has a DS but the zone has no DNSKEY: validating resolvers reject it", 0)
 		return
