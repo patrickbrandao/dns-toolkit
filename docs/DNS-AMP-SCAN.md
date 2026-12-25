@@ -37,7 +37,7 @@ resposta dividido pelo da pergunta, em bytes de dados UDP, sem os cabeçalhos de
 | `open-resolver` | FAIL | Resolveu para este computador um nome que não é dele |
 | `amplifier` | FAIL | Não resolve, mas deu resposta de pelo menos `-min-factor` vezes a pergunta |
 | `mdns-exposed` | FAIL | O mDNS responde a perguntas de fora do enlace; em rede privada é WARN |
-| `inconclusive` | WARN | Resposta inválida, ou que não prova nem descarta recursão |
+| `inconclusive` | WARN | Resposta inválida, ou que não prova nem descarta recursão; ou pergunta sobre `-zone` sem resposta |
 | `protected` | PASS | Responde, sem recursão e sem respostas grandes |
 | `closed`, `no-answer` | SKIP | Porta fechada, ou nada respondeu; só aparecem com `-all` |
 
@@ -74,6 +74,9 @@ interrompida; `2` = erro de uso ou falta de `-yes`.
   mas isso não é testado.
 - **Autoritativo sem `-zone`.** O programa não adivinha as zonas. Sem `-zone`, um autoritativo
   com respostas grandes pode sair como `protected`.
+- **Respostas perdidas no caminho.** Algumas redes descartam respostas UDP fragmentadas. Se uma
+  pergunta sobre `-zone` fica sem resposta, o tamanho não foi medido e o resultado é
+  `inconclusive`. Teste de outra rede.
 - **Zonas assinadas.** Quase todo autoritativo com DNSSEC passa de 10 vezes. A correção usual é
   RRL e limitar a resposta UDP a 1232 bytes, não desligar o DNSSEC.
 - **Encaminhadores transparentes.** Se a resposta vem de outro endereço que não o perguntado,

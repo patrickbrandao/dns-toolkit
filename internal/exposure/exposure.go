@@ -274,12 +274,15 @@ func scanDNS(ctx context.Context, p *Prober, cfg Config) Finding {
 	if rec != Silent {
 		ask(".", dnsmsg.TypeNS, true) // some servers send the list of the root servers to anyone
 	}
+	var lost []Probe // about the zones, without answer: a large one may be lost on the way
 	for i, z := range zones {
 		if slices.ContainsFunc(zones[:i], func(s string) bool { return dnsmsg.EqualName(s, z) }) {
 			continue
 		}
 		for _, typ := range []uint16{dnsmsg.TypeANY, dnsmsg.TypeDNSKEY, dnsmsg.TypeTXT} {
-			ask(z, typ, true)
+			if x := ask(z, typ, true); !x.Answered() {
+				lost = append(lost, x)
+			}
 		}
 	}
 
@@ -294,6 +297,9 @@ func scanDNS(ctx context.Context, p *Prober, cfg Config) Finding {
 	}
 	f.Factor, f.Largest = largest.Factor, largest.Question
 	dig := func(x Probe) { f.Check = append(f.Check, x.Dig(f.Address, f.Port)) }
+	if rec == Silent {
+		detail = "it did not answer for " + dnsmsg.Dotted(cfg.Name)
+	}
 	switch {
 	case rec == Open:
 		f.Status, f.State, f.Detail = report.StatusFail, StateOpenResolver, detail
@@ -302,15 +308,17 @@ func scanDNS(ctx context.Context, p *Prober, cfg Config) Finding {
 			dig(*largest)
 		}
 	case largest.Factor >= cfg.MinFactor:
-		if rec == Silent {
-			detail = "it did not answer for " + dnsmsg.Dotted(cfg.Name)
-		}
 		f.Status, f.State = report.StatusFail, StateAmplifier
 		f.Detail = "its answers are much larger than the questions; about recursion: " + detail
 		dig(*largest)
 	case rec == Unclear || rec == Authoritative:
 		f.Status, f.State, f.Detail = report.StatusWarn, StateInconclusive, detail
 		dig(first)
+	case len(lost) > 0:
+		f.Status, f.State = report.StatusWarn, StateInconclusive
+		f.Detail = fmt.Sprintf("not measured: %d question(s) about the zones got no answer, such as %s; a large answer may be lost on the way; about recursion: %s",
+			len(lost), lost[0].Question, detail)
+		dig(lost[0])
 	default:
 		f.Status, f.State, f.Detail = report.StatusPass, StateProtected, detail
 		if rec == Silent {

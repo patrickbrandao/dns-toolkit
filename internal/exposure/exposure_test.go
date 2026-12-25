@@ -3,6 +3,7 @@ package exposure
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,17 @@ func reply(flags uint16, n int) mockdns.Options {
 			resp.Answers = append(resp.Answers, dnsmsg.RR{Name: req.Questions[0].Name, Type: dnsmsg.TypeA, Class: 1, TTL: 1, Data: []byte{192, 0, 2, byte(i)}})
 		}
 		return resp
+	}}
+}
+
+// losing refuses everything, and does not answer questions of these types about
+// example.test, as when a large answer is lost on the way.
+func losing(types ...uint16) mockdns.Options {
+	return mockdns.Options{Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+		if q := &req.Questions[0]; dnsmsg.EqualName(q.Name, "example.test") && slices.Contains(types, q.Type) {
+			q.Name = strings.Repeat("a", 64) // cannot be packed, so nothing is sent
+		}
+		return reply(dnsmsg.RcodeRefused, 0).Handler(req)
 	}}
 }
 
@@ -83,6 +95,19 @@ func TestScanDNS(t *testing.T) {
 		{"SERVFAIL", reply(ra|dnsmsg.RcodeServFail, 0), "", StateInconclusive, report.StatusWarn, "SERVFAIL"},
 		{"wrong ID", faults(t, "wrong-id"), "", StateInconclusive, report.StatusWarn, "invalid answer"},
 		{"silent", faults(t, "drop"), "", StateSilent, report.StatusSkip, "no answer"},
+		{"zone without answer", losing(dnsmsg.TypeANY, dnsmsg.TypeDNSKEY, dnsmsg.TypeTXT), "example.test", StateInconclusive, report.StatusWarn, "not measured: 3 question"},
+		{"large answers lost", losing(dnsmsg.TypeANY, dnsmsg.TypeDNSKEY), "example.test", StateInconclusive, report.StatusWarn, "example.test. ANY"},
+		{"one lost, another large", func() mockdns.Options {
+			o := losing(dnsmsg.TypeDNSKEY)
+			lost := o.Handler
+			o.Handler = func(req *dnsmsg.Message) *dnsmsg.Message {
+				if req.Questions[0].Type == dnsmsg.TypeTXT {
+					return reply(0, 40).Handler(req)
+				}
+				return lost(req)
+			}
+			return o
+		}(), "example.test", StateAmplifier, report.StatusFail, "larger"},
 	} {
 		cfg := config(serve(t, c.server))
 		if c.zone != "" {
@@ -94,6 +119,9 @@ func TestScanDNS(t *testing.T) {
 		}
 		if f.Vulnerable() != (len(f.Check) > 0 && f.Status == report.StatusFail) {
 			t.Errorf("%s: no command to repeat it", c.name)
+		}
+		if c.want == StateInconclusive && c.zone != "" && (len(f.Check) != 1 || !strings.Contains(f.Check[0], "example.test. ANY") && !strings.Contains(f.Check[0], "-t ANY")) {
+			t.Errorf("%s: %q does not repeat the lost question", c.name, f.Check)
 		}
 		if c.zone != "" && len(f.Probes) != 5 { // A, root NS and three about the zone
 			t.Errorf("%s: %d questions", c.name, len(f.Probes))
