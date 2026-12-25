@@ -166,7 +166,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if a.JSON() {
-		a.WriteJSON(out, "answers", "services", "conflicts", "malformed")
+		if !a.WriteJSON(out, "answers", "services", "conflicts", "malformed") {
+			return 1
+		}
 	} else {
 		p := a.UI()
 		for _, l := range out.Answers {

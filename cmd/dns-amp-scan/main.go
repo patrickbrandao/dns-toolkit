@@ -128,7 +128,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		out.Findings = answered(res.Findings)
 	}
 	if a.JSON() {
-		a.WriteJSON(out, "results")
+		if !a.WriteJSON(out, "results") {
+			return 1
+		}
 	} else {
 		printText(a, out, *all)
 	}

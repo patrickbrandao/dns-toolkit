@@ -50,7 +50,7 @@ type options struct {
 
 // run returns 0 when there were DNS messages, 1 when there were none or the
 // capture could not be read to the end, and 2 on usage errors.
-func run(args []string, stdout, stderr io.Writer) int {
+func run(args []string, stdout, stderr io.Writer) (code int) {
 	a := cli.New(prog, "DNS traffic from captures", usage, stdout, stderr)
 	var ids, filters []string
 	for _, t := range capture.Tables {
@@ -140,7 +140,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		defer stop()
 	}
 	flush := a.Buffer()
-	defer func() { _ = flush() }()
+	defer func() {
+		if err := flush(); err != nil { // also what failed before
+			fmt.Fprintln(stderr, "error: writing the output:", err)
+			code = 1
+		}
+	}()
 	if o.list && a.JSON() {
 		a.Format = cli.JSONL // a list has no end when the traffic is live
 	}

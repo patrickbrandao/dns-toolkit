@@ -330,7 +330,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	out := output{Tool: version.Version, Plan: plan.Summary(cfg), Result: res}
 
 	if a.JSON() {
-		a.WriteJSON(out)
+		if !a.WriteJSON(out) {
+			return 1
+		}
 	} else {
 		printText(a.UI(), stdout, out, *maxLoss)
 	}

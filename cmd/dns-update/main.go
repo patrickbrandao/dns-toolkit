@@ -159,13 +159,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if a.Lines() {
 			results = nil // already written
 		}
-		a.WriteJSON(struct {
+		ok := a.WriteJSON(struct {
 			Tool     string    `json:"tool_version"`
 			Server   string    `json:"server"`
 			Zone     string    `json:"zone"`
 			Messages int       `json:"messages"`
 			Results  []outcome `json:"results"`
 		}{version.Version, srv.String(), zone, len(msgs), results}, "results")
+		if !ok {
+			code = 1
+		}
 	}
 	return code
 }

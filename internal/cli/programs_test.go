@@ -129,6 +129,43 @@ func TestEveryProgramHasEveryFormat(t *testing.T) {
 	}
 }
 
+// A program that cannot write its result does not end with 0, or a script would
+// trust a file that is empty or cut, as when the disk is full.
+func TestEveryProgramNoticesThatItCannotWrite(t *testing.T) {
+	bin := t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", bin+string(filepath.Separator), "dnstoolkit/cmd/...").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for name, calls := range invocations(t) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, args := range calls {
+				if slices.Contains(args, "-verbose") {
+					continue // it does not end
+				}
+				formats := []string{"json", "jsonl"}
+				if name == "dns-capture" || slices.Contains(args, "AXFR") {
+					formats = append(formats, "text")
+				}
+				for _, format := range formats {
+					stdout, err := os.Open(os.DevNull) // only for reading, so each write fails
+					if err != nil {
+						t.Fatal(err)
+					}
+					var errOut bytes.Buffer
+					cmd := exec.Command(filepath.Join(bin, name), append([]string{"-format", format}, args...)...)
+					cmd.Stdout, cmd.Stderr = stdout, &errOut
+					_ = cmd.Run()
+					stdout.Close()
+					if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(errOut.String(), "writing") {
+						t.Errorf("-format %s %q = %d: %s", format, args, code, errOut.String())
+					}
+				}
+			}
+		})
+	}
+}
+
 // withLevel counts the results of checks in JSON or JSON Lines, all of which must
 // say how strongly the RFC states the requirement.
 func withLevel(t *testing.T, out string) int {

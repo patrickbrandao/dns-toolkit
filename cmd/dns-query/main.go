@@ -237,12 +237,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if a.JSON() {
-		a.WriteJSON(struct {
+		ok := a.WriteJSON(struct {
 			Tool    string        `json:"tool_version"`
 			Failed  int           `json:"failed"`
 			Order   []int         `json:"pipeline_order,omitempty"`
 			Results []*query.View `json:"results"`
 		}{version.Version, failed, order, views}, "results")
+		if !ok {
+			return 1
+		}
 	} else {
 		p := a.UI()
 		for i, v := range views {
@@ -372,7 +375,7 @@ func ednsOptions(raw []string, subnet, cookie string, nsid, expire, keepalive bo
 	return out, nil
 }
 
-func axfr(a *cli.App, srv answer.Server, q question, key *tsig.Key, short bool) int {
+func axfr(a *cli.App, srv answer.Server, q question, key *tsig.Key, short bool) (code int) {
 	res, err := transfer.Run(srv, q.name, q.typ, q.serial, key)
 	if err != nil {
 		if a.JSON() {
@@ -382,7 +385,12 @@ func axfr(a *cli.App, srv answer.Server, q question, key *tsig.Key, short bool) 
 		return 1
 	}
 	flush := a.Buffer()
-	defer func() { _ = flush() }()
+	defer func() {
+		if err := flush(); err != nil { // also what failed before
+			fmt.Fprintln(a.Err, "error: writing the records:", err)
+			code = 1
+		}
+	}()
 	lines := make([]string, len(res.Records))
 	for i, rr := range res.Records {
 		lines[i] = zonefile.Format(rr)

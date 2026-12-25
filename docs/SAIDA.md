@@ -9,7 +9,8 @@ Todos os programas escrevem o resultado em stdout em três formatos, com ou sem 
 | `-jsonl`, ou `-format jsonl` | JSON Lines: um objeto por linha, sem indentação |
 
 Erros e andamento saem em stderr, então stdout pode ir direto para outro programa. Se houver
-mais de uma dessas flags, vale a última.
+mais de uma dessas flags, vale a última. Se o JSON não puder ser gravado, por exemplo com o
+disco cheio, o programa avisa em stderr e sai com 1.
 
 ## Cores
 

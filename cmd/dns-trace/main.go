@@ -76,10 +76,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Exchange: iterate.NetExchanger(*port, *timeout), IPv6: !*noIPv6 && iterate.UseIPv6(*roots),
 	})
 	if a.JSON() {
-		a.WriteJSON(struct {
+		ok := a.WriteJSON(struct {
 			Tool string `json:"tool_version"`
 			*trace.Result
 		}{version.Version, res}, "steps")
+		if !ok {
+			return 1
+		}
 	} else {
 		printText(a.UI(), stdout, res)
 	}

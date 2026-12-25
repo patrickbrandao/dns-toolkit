@@ -70,11 +70,14 @@ func (a *App) Fail(format string, args ...any) int {
 	return 2
 }
 
-// WriteJSON writes v to stdout; see Output.WriteJSON.
-func (a *App) WriteJSON(v any, lists ...string) {
-	if err := a.Output.WriteJSON(v, lists...); err != nil {
+// WriteJSON writes v to stdout; see Output.WriteJSON. When it is not ok, the
+// error is already on stderr and the program must end with 1.
+func (a *App) WriteJSON(v any, lists ...string) (ok bool) {
+	err := a.Output.WriteJSON(v, lists...)
+	if err != nil {
 		fmt.Fprintln(a.Err, "error: writing JSON:", err)
 	}
+	return err == nil
 }
 
 // Report prints r and returns the exit code. A run that could not judge

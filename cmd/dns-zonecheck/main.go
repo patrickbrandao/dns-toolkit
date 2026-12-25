@@ -159,7 +159,9 @@ func checkRecord(a *cli.App, text string) int {
 	}
 	generic := fmt.Sprintf(`\# %d %s`, len(rr.Data), strings.ToUpper(hex.EncodeToString(rr.Data)))
 	if a.JSON() {
-		a.WriteJSON(map[string]any{"tool_version": version.Version, "record": zonefile.Format(rr), "type": dnsmsg.TypeName(rr.Type), "code": rr.Type, "generic": generic})
+		if !a.WriteJSON(map[string]any{"tool_version": version.Version, "record": zonefile.Format(rr), "type": dnsmsg.TypeName(rr.Type), "code": rr.Type, "generic": generic}) {
+			return 1
+		}
 		return 0
 	}
 	p := a.UI()

@@ -237,7 +237,9 @@ func describe(a *cli.App, paths []string, digests []uint8) int {
 	}
 	views := fileViews(all, digests...)
 	if a.JSON() {
-		a.WriteJSON(map[string]any{"tool_version": version.Version, "files": views}, "files")
+		if !a.WriteJSON(map[string]any{"tool_version": version.Version, "files": views}, "files") {
+			return 1
+		}
 		return 0
 	}
 	for _, f := range views {
@@ -270,7 +272,9 @@ func hashes(a *cli.App, params string) int {
 		out = append(out, hash{dnsmsg.Dotted(dnsmsg.LowerName(name)), dnsmsg.Base32Hex(h)})
 	}
 	if a.JSON() {
-		a.WriteJSON(map[string]any{"tool_version": version.Version, "salt": f[0], "iterations": n, "hashes": out}, "hashes")
+		if !a.WriteJSON(map[string]any{"tool_version": version.Version, "salt": f[0], "iterations": n, "hashes": out}, "hashes") {
+			return 1
+		}
 		return 0
 	}
 	for _, h := range out {
