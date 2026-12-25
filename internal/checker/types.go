@@ -21,6 +21,9 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 			if err != nil {
 				add(r, typeCheck(t), name, report.StatusWarn,
 					"no response: "+client.DescribeErr(err), report.None("RFC 1035 §3.2.2"), lat)
+				if udp := r.Find(chkUDP.ID); udp != nil && udp.Status == report.StatusFail {
+					untested(r) // it is silent for every type
+				}
 				continue
 			}
 			note := ""

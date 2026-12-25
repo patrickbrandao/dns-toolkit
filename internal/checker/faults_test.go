@@ -117,7 +117,9 @@ func TestProfiles(t *testing.T) {
 		{"zonemaster", "unknown-option", false, map[string]report.Status{"edns.unknown-option": warn}, 0},
 		{"zonemaster", "servfail", false, map[string]report.Status{"transport.rcode": fail, "types.aaaa": fail}, 1},
 		{"zonemaster", "open-resolver", false, map[string]report.Status{"security.open-resolver": fail}, 1},
-		{"zonemaster", "drop", false, map[string]report.Status{"transport.udp": fail}, 1},
+		{"zonemaster", "drop", false, map[string]report.Status{"transport.udp": fail, "types.aaaa": warn}, 1},
+		{"icann-rst", "drop", false, map[string]report.Status{"transport.udp": fail, "types.aaaa": warn, "edns.support": warn, "edns.badvers": warn,
+			"edns.unknown-option": warn, "edns.unknown-flag": warn}, 1},
 	} {
 		faults, err := mockdns.ParseFaults(tc.fault)
 		if err != nil {

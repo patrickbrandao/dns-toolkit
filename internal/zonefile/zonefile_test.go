@@ -1,6 +1,7 @@
 package zonefile
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"os"
@@ -222,4 +223,33 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 	})
+}
+
+// What came from the network is written so that it reads back, even when the format of
+// the type has no way to write it.
+func TestTextOfMalformedRDATA(t *testing.T) {
+	svc := func(params ...byte) []byte { return append([]byte{0, 1, 0}, params...) }
+	for _, tc := range []struct {
+		typ     uint16
+		data    []byte
+		generic bool
+	}{
+		{dnsmsg.TypeCAA, append([]byte{0, 5}, "issueca.example"...), false},
+		{dnsmsg.TypeCAA, []byte{0, 0, 'x'}, true},                           // empty tag
+		{dnsmsg.TypeCAA, append([]byte{0, 3}, "a bx"...), true},             // tag with a space
+		{dnsmsg.TypeSVCB, svc(0, 1, 0, 3, 2, 'h', '2'), false},              // alpn=h2
+		{dnsmsg.TypeSVCB, svc(0, 1, 0, 2, '0', '0'), true},                  // malformed alpn
+		{dnsmsg.TypeHTTPS, svc(0, 3, 0, 2, 0, 1, 0, 1, 0, 2, 1, 'a'), true}, // keys out of order
+		{dnsmsg.TypeHTTPS, svc(0, 0, 0, 4, 0, 3, 0, 1), true},               // mandatory out of order
+		{dnsmsg.TypeHTTPS, svc(0, 9, 0, 2, 0xFF, '"', 0, 10, 0, 0), false},  // keys without a name
+	} {
+		text := dnsmsg.RDATAText(tc.typ, tc.data)
+		if generic := strings.HasPrefix(text, `\#`); generic != tc.generic {
+			t.Errorf("%s %x: %s", dnsmsg.TypeName(tc.typ), tc.data, text)
+		}
+		rr, err := ParseRecord("a.test. 60 IN "+dnsmsg.TypeName(tc.typ)+" "+text, "test", 60)
+		if err != nil || !bytes.Equal(rr.Data, tc.data) {
+			t.Errorf("%s: read as %x, %v", text, rr.Data, err)
+		}
+	}
 }

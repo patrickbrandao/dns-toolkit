@@ -44,13 +44,19 @@ jobs:
       - name: find the folder of the inputs already found
         run: echo "FUZZCACHE=$(go env GOCACHE)/fuzz" >> "$GITHUB_ENV"
       # What one night finds is where the next one starts.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: ${{ env.FUZZCACHE }}
-          key: fuzz-${{ matrix.target }}-${{ github.run_id }}
+          key: fuzz-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: fuzz-${{ matrix.target }}-
       - name: fuzz
         run: go test -run '^$' -fuzz "^$TARGET\$" -fuzztime "${MINUTES}m" "./$PACKAGE"
+      # Also after a failure: what the night found is not lost.
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ${{ env.FUZZCACHE }}
+          key: fuzz-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: keep the input that failed
         if: failure()
         uses: actions/upload-artifact@v4

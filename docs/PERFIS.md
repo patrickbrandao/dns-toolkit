@@ -27,7 +27,8 @@ Sem `-profile`, nada muda: nem as verificações, nem a saída, nem o código de
 - **Código de saída:** é `1` quando há algum `FAIL`, porque nas duas suítes só esses níveis reprovam. Por isso o
   resultado pode ser mais brando ou mais rígido que o normal: sem TCP, o `dns-compliance` sai com `1`; com
   `-profile zonemaster`, só avisa; com `-profile icann-rst`, volta a sair com `1`.
-- **O que não foi visto não piora:** se uma verificação não pôde ser feita, ela não vira `FAIL`.
+- **O que não foi visto não piora:** se uma verificação não pôde ser feita, ela não vira `FAIL`. O
+  silêncio só diante da consulta fora do comum, de um servidor que responde à comum, é um problema visto.
 - **Relatório:** cada resultado diz com que caso se compara (`case` no JSON), e o objeto `profile` traz
   o aviso e a lista `not_covered`.
 - **Verificações:** só as da tabela abaixo. No `dns-compliance`, DoT, DoH, cookies, NSID e outras ficam de fora, e

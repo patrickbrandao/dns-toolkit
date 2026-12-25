@@ -495,7 +495,9 @@ func (c *run) data() {
 	case mail.count > 0:
 		c.settle(chkMail, report.StatusWarn, mail, "")
 	case len(c.get(c.zone, dnsmsg.TypeMX)) == 0:
-		c.add(chkMail, "", report.StatusInfo, "%s has no MX record: mail goes to its address, if any", dnsmsg.Dotted(c.zone))
+		none := chkMail
+		none.Ref = report.None("RFC 5321 §5.1")
+		c.add(none, "", report.StatusInfo, "%s has no MX record: mail goes to its address, if any", dnsmsg.Dotted(c.zone))
 	default:
 		c.add(chkMail, "", report.StatusPass, "")
 	}

@@ -28,8 +28,12 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 			"could not evaluate EDNS0: "+client.DescribeErr(err), report.None("RFC 6891"), lat)
 		untested(r)
 	} else if rejected(plain) {
+		level := report.Must("RFC 6891 §6.1.1, §7")
+		if _, opt := m.OPT(); !opt && plain == dnsmsg.RcodeFormErr {
+			level = report.None("RFC 6891 §7") // what a server without EDNS must answer
+		}
 		add(r, chkEDNS, name, report.StatusWarn,
-			"EDNS0 query rejected with "+dnsmsg.RcodeName(plain), report.Must("RFC 6891 §6.1.1, §7"), lat)
+			"EDNS0 query rejected with "+dnsmsg.RcodeName(plain), level, lat)
 	} else if info, ok := optInfo(m); ok {
 		detail := fmt.Sprintf("OPT present: udp-size=%d, version=%d, DO=%v", info.UDPSize, info.Version, info.DO)
 		if info.Version != 0 {
@@ -55,6 +59,7 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 	if err != nil {
 		add(r, chkBadVers, name, report.StatusWarn,
 			client.DescribeErr(err), report.Must("RFC 6891 §6.1.3"), lat)
+		silent(r, plain)
 	} else {
 		rc := m.ExtRcode()
 		got := dnsmsg.RcodeName(rc)
@@ -79,6 +84,7 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 	if err != nil {
 		add(r, chkUnknownOption, name, report.StatusWarn,
 			client.DescribeErr(err), report.Must("RFC 6891 §6.1.2"), lat)
+		silent(r, plain)
 	} else {
 		rc := m.ExtRcode()
 		if rc == dnsmsg.RcodeFormErr || rc == dnsmsg.RcodeNotImp {
@@ -100,6 +106,14 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 	checkNoOPT(r, c, name, plain)
 	checkNSID(r, c, name)
 	checkCookie(r, c, name)
+}
+
+// silent marks the last result when the server did not answer the ordinary query
+// either, so its silence is not about what was unusual in this one.
+func silent(r *report.Report, plain int) {
+	if plain < 0 {
+		untested(r)
+	}
 }
 
 // rejected reports whether the RCODE says that the server did not understand the
@@ -135,6 +149,7 @@ func checkUnknownFlag(r *report.Report, c *client.Client, name string, plain int
 	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true, Z: unknownFlag})
 	if err != nil {
 		add(r, chkUnknownFlag, name, report.StatusWarn, client.DescribeErr(err), rfc, lat)
+		silent(r, plain)
 		return
 	}
 	rcode := m.ExtendedRcodeName()
@@ -164,7 +179,7 @@ func checkNoOPT(r *report.Report, c *client.Client, name string, plain int) {
 	rfc := report.Must("RFC 6891 §7")
 	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true})
 	if err != nil {
-		add(r, chkNoOPT, name, report.StatusWarn, client.DescribeErr(err), rfc, lat)
+		add(r, chkNoOPT, name, report.StatusWarn, client.DescribeErr(err), report.None("RFC 6891 §7"), lat)
 		return
 	}
 	rcode := m.ExtendedRcodeName()

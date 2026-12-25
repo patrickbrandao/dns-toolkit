@@ -21,6 +21,11 @@ dns-monitor -config monitor.json
 
 O arquivo de exemplo está em [examples/dns-monitor.json](examples/dns-monitor.json).
 
+Sem `-config`, as flags descrevem os servidores da linha de comando com as mesmas opções do arquivo:
+`-kind`, `-transport`, `-record`, `-max-latency`, `-failures`, `-tls-server-name`,
+`-doh-url` e `-insecure` ([Configuração](#configuração)). `expect` só existe no arquivo. `-verbose` escreve também cada
+verificação, não só as mudanças de estado.
+
 ## O que conta como falha
 
 | Tipo | Consulta | Falha quando |

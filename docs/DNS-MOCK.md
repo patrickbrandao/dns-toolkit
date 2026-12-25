@@ -11,6 +11,21 @@ dns-mock -lab                                   # raiz, TLD e zonas certas e que
 
 O laboratório de `-lab` está descrito em [DNS-DELEGATION.md](DNS-DELEGATION.md#laboratório-sem-internet).
 
+## Flags
+
+| Flag | Padrão | Descrição |
+|---|---|---|
+| `-host` | `127.0.0.1` | Endereço em que escuta |
+| `-port`, `-tcp-port` | uma porta livre | Portas UDP e TCP; o TCP usa a de `-port` se `-tcp-port` não for dada |
+| `-tls-port`, `-doh-port` | uma porta livre | Portas DoT e DoH |
+| `-no-udp`, `-no-tcp`, `-no-dot`, `-no-doh` | `false` | Desliga o transporte |
+| `-zone` | `example.test` | Zona servida |
+| `-fault` | — | Falhas simuladas, abaixo |
+| `-lab` | `false` | Serve o laboratório de delegação no lugar da zona |
+| `-cert-out`, `-key-out` | — | Grava o certificado de teste e a chave dele, em PEM |
+| `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
+| `-version` | — | Versão |
+
 ## Falhas simuladas
 
 `-fault` recebe uma lista separada por vírgulas. As falhas valem para todos os transportes,

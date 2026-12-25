@@ -38,7 +38,7 @@ Regras:
 | `dns-monitor` | Monitoramento único ou contínuo | objetivo; relatório §6.1 | pronto |
 | `dns-delegation` | Delegação e consistência entre os NS de uma zona | relatório §4.1 e §7.1.2 | pronto |
 | `dns-compare` | Diferenças entre servidores, antes e depois de mudanças | relatório §7.2.3, e §7.3.3, só a partir deste computador | pronto |
-| `dns-propagation` | Propagação de um registro em vários resolvedores | relatório §4.6 | pronto |
+| `dns-propagation` | Propagação de um registro em vários resolvedores, também nos das sondas do RIPE Atlas | relatório §4.6 e §7.3.3 | pronto |
 | `dns-bench` | Carga medida, com limite de taxa e duração | relatório §7.2.1 | pronto |
 | `dns-resolver-burn` | Estresse de alto desempenho e baixo consumo para endurecer resolvedores | antigo `dns-stress`, relatórios `tmp/DNS-STRESS*.md` | pronto |
 | `dns-amp-scan` | Servidores que amplificam ataques | relatório `tmp/AMPSCAN-DNS.md`, também local | pronto |
@@ -83,7 +83,8 @@ O que já está definido:
 
 Recomendações do relatório ainda não atendidas, ou só em parte:
 
-- DNS sobre QUIC (§7.2.2): inviável só com a biblioteca padrão do Go.
+- DNS sobre QUIC (§7.2.2): inviável só com a biblioteca padrão do Go. Conferido no Go 1.27: o
+  `crypto/tls` faz só o aperto de mãos, e o transporte existe apenas como pacote interno.
 
 ## Fases
 
@@ -111,4 +112,10 @@ Recomendações do relatório ainda não atendidas, ou só em parte:
    porque não é conformidade de um servidor DNS.
 10. Estresse de alto desempenho para endurecimento de resolvedores, a partir do `dns-stress` e
     dos relatórios `tmp/DNS-STRESS*.md`: `dns-resolver-burn` e `internal/burn`. **Concluída.**
-11. Desktop e mobile, só quando o responsável do projeto pedir.
+11. Pendências restantes do relatório: nível da RFC em cada resultado (§7.1.1), prova de
+    inexistência defeituosa no laboratório (§7.2.4), fuzzing toda noite (§7.2.5), perfis
+    `zonemaster` e `icann-rst` (§7.3.1), reenvio de uma captura (§7.2.3), ferramentas externas
+    (§7.3.2) e sondas do RIPE Atlas (§7.3.3). **Concluída** nas versões 1.10.0 a 1.15.2, homologadas
+    em 25/12/2026; falta a aprovação do responsável do projeto. Criar uma medição no RIPE Atlas, que
+    precisa de chave e gasta créditos, só foi testado com um servidor local.
+12. Desktop e mobile, só quando o responsável do projeto pedir.

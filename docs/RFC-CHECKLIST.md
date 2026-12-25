@@ -161,12 +161,12 @@ the result goes against the cited section.
 | `protocol.truncation-tcp` | MUST | RFC 1035 §4.2.1, RFC 7766 §5 | authoritative servers MUST support TCP, so as not to limit the size of responses |
 | `protocol.any` | MAY, NONE | RFC 8482 §4.1 | the server MAY answer with a subset; NONE for answers without records |
 | `protocol.case-echo` | NONE | draft-vixie-dnsext-dns0x20 | only informs |
-| `edns.support` | MUST, NONE | RFC 6891 §6.1.1 | responders MUST include an OPT record when the query has one; NONE when there was no answer to judge |
+| `edns.support` | MUST, NONE | RFC 6891 §6.1.1 | responders MUST include an OPT record when the query has one; NONE when there was no answer to judge, or a FORMERR without OPT, which §7 asks of servers without EDNS |
 | `edns.udp-size` | NONE | RFC 6891 §6.2.5 | the MUST is for who receives a value below 512, not for who sends it |
 | `edns.badvers` | MUST | RFC 6891 §6.1.3 | MUST respond with BADVERS |
 | `edns.unknown-option` | MUST | RFC 6891 §6.1.2 | unknown options MUST be ignored |
 | `edns.unknown-flag` | NONE | RFC 6891 §6.1.4 | "set to zero by senders and ignored by receivers", without a keyword |
-| `edns.no-opt` | MUST | RFC 6891 §7 | the responder MUST NOT include an OPT record |
+| `edns.no-opt` | MUST, NONE | RFC 6891 §7 | the responder MUST NOT include an OPT record; NONE when there was no answer |
 | `edns.nsid` | NONE | RFC 5001 | the server chooses whether to answer |
 | `edns.cookies` | MUST, NONE | RFC 7873 §5.2.3, §5.3 | a wrong length or client cookie MUST be discarded; NONE when cookies are not used |
 | `types.any` | NONE, MUST | RFC 1035 §3.2.2 | stands for every `types.<type>`; MUST only when an answer with TC cannot be had over TCP (RFC 7766 §5) |
@@ -268,7 +268,7 @@ the result goes against the cited section.
 | `data.ttl-range` | NONE | RFC 1912 §2.2 | before RFC 2119 |
 | `data.hostnames` | NONE | RFC 1123 §2.1 | the MUST is for the software that reads names |
 | `data.wildcards` | NONE | RFC 4592 §4 | "discouraged, but not barred" |
-| `data.mail` | MUST | RFC 7208 §3.1, §3.2 | a name MUST NOT have several SPF records, which MUST be TXT |
+| `data.mail` | MUST, NONE | RFC 7208 §3.1, §3.2 | a name MUST NOT have several SPF records, which MUST be TXT; NONE for a zone without MX (RFC 5321 §5.1) |
 | `dnssec.signed` | NONE | RFC 4035 §2 | signing is optional |
 | `dnssec.keys` | MUST | RFC 4034 §2.1.1, §2.1.2 | the protocol MUST be 3, and the owner MUST be a zone |
 | `dnssec.algorithms` | MUST, NONE | RFC 9904 §3, RFC 9905 §2 | algorithms marked MUST NOT for signing; NONE when only the key is short (RFC 6781 §3.4.2) |
@@ -305,6 +305,6 @@ These are about `dns-compliance`; other programs cover some of them, as shown in
 
 - No QNAME minimisation, 0x20 enforcement, DNS64, EDNS Client Subnet,
   keepalive (RFC 7828), or padding (RFC 7830) probes.
-- No DNS over QUIC (RFC 9250): Go's standard library has no QUIC.
+- No DNS over QUIC (RFC 9250): Go's standard library (1.27) has no public QUIC transport.
 - No multi-message AXFR analysis (only the first message is inspected).
 - DoH/DoT availability depends on the deployment and is therefore optional.

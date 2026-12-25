@@ -242,6 +242,7 @@ func rdataText(typ uint16, data []byte, dots bool) (string, bool) {
 			add(escapeValue(raw[1:]))
 		case fTag:
 			add(escapeLabel(raw[1:])) // only letters and digits are valid, but it came from the network
+			valid = valid && validTag(raw[1:])
 		case fStrs:
 			for p := 0; p < len(raw); p += 1 + int(raw[p]) {
 				add(escapeValue(raw[p+1 : p+1+int(raw[p])]))
@@ -268,6 +269,7 @@ func rdataText(typ uint16, data []byte, dots bool) (string, bool) {
 		case fSvc:
 			text, _ := svcParams(raw)
 			add(strings.TrimSpace(text))
+			valid = valid && svcReadable(raw)
 		case fEUI48, fEUI64, fNode64:
 			sep, size := "-", 1
 			if f == fNode64 {
@@ -285,6 +287,16 @@ func rdataText(typ uint16, data []byte, dots bool) (string, bool) {
 		}
 	})
 	return strings.TrimSpace(strings.Join(out, " ")), err == nil && valid
+}
+
+// validTag reports whether a CAA tag has only letters and digits (RFC 8659 section 4.1).
+func validTag(tag []byte) bool {
+	for _, c := range tag {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+			return false
+		}
+	}
+	return len(tag) > 0
 }
 
 const sigTime = "20060102150405"

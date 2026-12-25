@@ -405,7 +405,9 @@ internal/delegation/ verificações de delegação
 internal/answer/     respostas em forma comparável
 internal/compare/    diferenças e arquivos de referência
 internal/propagation/  resposta atual e estado de cada resolvedor
-internal/atlas/       sondas do RIPE Atlas
+internal/atlas/      sondas do RIPE Atlas
+internal/replay/     reenvio das consultas de uma captura
+internal/external/   ferramentas de outros projetos instaladas na máquina
 internal/pool/       concorrência limitada
 internal/profile/    perfis: escolha de verificações e severidade
 internal/exposure/   recursão aberta, fator de amplificação e mDNS exposto
@@ -441,11 +443,13 @@ docs/report.schema.json  esquema do JSON dos relatórios
 
 ## Limitações
 
-- O `dns-compliance` não substitui ferramentas como `zonemaster`/`dnsviz`, nem com `-profile`; o `dns-delegation -external` pode chamá-las, se instaladas; é um smoke test de
-  conformidade e interoperabilidade, não uma validação exaustiva de cada RFC.
+- O `dns-compliance` é um smoke test de conformidade e interoperabilidade, não uma validação
+  exaustiva de cada RFC. Não substitui ferramentas como `zonemaster` e `dnsviz`, nem com `-profile`;
+  o `dns-delegation -external` pode chamá-las, se instaladas.
 - O `dns-compliance` e o `dns-delegation` testam o que está publicado nos servidores. Para
   conferir o arquivo de zona, use o `dns-zonecheck`.
-- DNS sobre QUIC (DoQ, RFC 9250) não é testado: a biblioteca padrão do Go não tem QUIC.
+- DNS sobre QUIC (DoQ, RFC 9250) não é testado: a biblioteca padrão do Go (1.27) não oferece QUIC, só o
+  aperto de mãos TLS dele.
 - DoT/DoH são opcionais por natureza: indisponibilidade gera **WARN**, não falha
   obrigatória. AXFR aceito gera **FAIL** (opcional) por risco de segurança.
 - Testes de truncamento dependem de respostas grandes; se o nome não produzir

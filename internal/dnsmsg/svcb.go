@@ -48,6 +48,25 @@ func svcParams(b []byte) (text string, ok bool) {
 	return sb.String(), true
 }
 
+// svcReadable reports whether the text of the parameters gives them back: the keys
+// must be in order, once each, and with the values of their formats (RFC 9460 section 2.2).
+func svcReadable(b []byte) bool {
+	for last := -1; len(b) >= 4; {
+		key, l := binary.BigEndian.Uint16(b), int(binary.BigEndian.Uint16(b[2:]))
+		v := b[4 : 4+l]
+		if _, valid := svcParamValue(key, v); !valid || int(key) <= last {
+			return false
+		}
+		for i := 2; key == 0 && i+2 <= len(v); i += 2 { // the list of mandatory keys too
+			if binary.BigEndian.Uint16(v[i:]) <= binary.BigEndian.Uint16(v[i-2:]) {
+				return false
+			}
+		}
+		last, b = int(key), b[4+l:]
+	}
+	return true
+}
+
 func svcParamValue(key uint16, v []byte) (string, bool) {
 	var list []string
 	switch key {
