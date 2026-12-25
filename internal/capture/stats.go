@@ -148,6 +148,25 @@ type pending struct {
 	doubt          bool // the ports say that the server is the other end
 }
 
+// exchange is what a response always repeats from its query: the question may be
+// missing in errors and after the first message of a zone transfer.
+type exchange struct {
+	client, server netip.AddrPort
+	proto          string
+	id             uint16
+	doubt          bool
+}
+
+func (k pending) exchange() exchange {
+	return exchange{k.client, k.server, k.proto, k.id, k.doubt}
+}
+
+// transfer is a zone transfer that was answered and may bring more messages.
+type transfer struct {
+	key pending
+	at  time.Time // the last message
+}
+
 // Stats counts messages.
 type Stats struct {
 	Levels  int           // labels of the names in the table of names
@@ -165,7 +184,9 @@ type Stats struct {
 	edns, do                                   int
 	tables                                     map[string]*table
 	waiting                                    map[pending]time.Time
-	swept                                      time.Time // the last pass over waiting
+	asked                                      map[exchange]pending  // the last of those waiting
+	transfers                                  map[exchange]transfer // over streams only
+	swept                                      time.Time             // the last pass over waiting
 	latency                                    report.Report
 	byServer                                   map[string]*server
 }
@@ -235,6 +256,7 @@ func Level(name string, n int) string {
 func (s *Stats) Add(e Event) {
 	if s.waiting == nil {
 		s.waiting, s.byServer = map[pending]time.Time{}, map[string]*server{}
+		s.asked, s.transfers = map[exchange]pending{}, map[exchange]transfer{}
 	}
 	if !e.Time.IsZero() {
 		if s.first.IsZero() || e.Time.Before(s.first) {
@@ -249,13 +271,18 @@ func (s *Stats) Add(e Event) {
 		return
 	}
 	m := e.Msg
-	q, _ := m.FirstQuestion()
+	q, hasQuestion := m.FirstQuestion()
 	client, srv := e.Src, e.Dst
 	if m.QR() {
 		client, srv = srv, client
 	}
 	doubt := s.doubtful(e)
 	key := pending{client, srv, e.Proto, m.ID, dnsmsg.LowerName(q.Name), q.Type, doubt}
+	if m.QR() && !hasQuestion {
+		if k, ok := s.asked[key.exchange()]; ok {
+			key = k
+		}
+	}
 	at := s.host(srv.Addr(), doubt)
 	if srv.IsValid() && s.byServer[at] == nil && len(s.byServer) < maxKeys {
 		s.byServer[at] = &server{}
@@ -282,10 +309,15 @@ func (s *Stats) Add(e Event) {
 			return
 		}
 		if !ok {
-			s.unmatched++
+			if !s.continues(key, hasQuestion, e.Time) {
+				s.unmatched++
+			}
 			return
 		}
-		delete(s.waiting, key)
+		s.forget(key)
+		if (key.typ == dnsmsg.TypeAXFR || key.typ == dnsmsg.TypeIXFR) && !strings.HasSuffix(e.Proto, "udp") && len(s.transfers) < maxKeys {
+			s.transfers[key.exchange()] = transfer{key, e.Time}
+		}
 		peer.answers++
 		if d := e.Time.Sub(asked); d >= 0 && !e.Time.IsZero() && !asked.IsZero() {
 			s.latency.AddLatency(e.Proto, d)
@@ -309,12 +341,38 @@ func (s *Stats) Add(e Event) {
 		s.repeated++
 		return // measured from the first
 	}
-	if len(s.waiting) >= maxKeys && e.Time.Sub(s.swept).Abs() >= s.Timeout/10 {
+	if max(len(s.waiting), len(s.transfers)) >= maxKeys && e.Time.Sub(s.swept).Abs() >= s.Timeout/10 {
 		s.swept = e.Time // a pass for each query would be too slow
 		s.expire(e.Time)
 	}
 	if len(s.waiting) < maxKeys {
 		s.waiting[key] = e.Time
+		s.asked[key.exchange()] = key
+		delete(s.transfers, key.exchange()) // the ID is in use again
+	}
+}
+
+// continues reports whether a response is one more message of a zone transfer
+// (RFC 5936 §2.2), in which only the first must have the question.
+func (s *Stats) continues(key pending, hasQuestion bool, now time.Time) bool {
+	t, ok := s.transfers[key.exchange()]
+	if !ok || hasQuestion && t.key != key {
+		return false
+	}
+	if now.Sub(t.at) >= s.Timeout {
+		delete(s.transfers, key.exchange())
+		return false
+	}
+	t.at = now
+	s.transfers[key.exchange()] = t
+	return true
+}
+
+// forget takes a query off the list of those waiting.
+func (s *Stats) forget(k pending) {
+	delete(s.waiting, k)
+	if s.asked[k.exchange()] == k {
+		delete(s.asked, k.exchange())
 	}
 }
 
@@ -364,7 +422,7 @@ func (s *Stats) lose(k pending) {
 	if p := s.byServer[s.host(k.server.Addr(), k.doubt)]; p != nil {
 		p.lost++
 	}
-	delete(s.waiting, k)
+	s.forget(k)
 }
 
 // expire gives up on the queries that were asked too long before now.
@@ -372,6 +430,11 @@ func (s *Stats) expire(now time.Time) {
 	for k, at := range s.waiting {
 		if now.Sub(at) >= s.Timeout {
 			s.lose(k)
+		}
+	}
+	for x, t := range s.transfers {
+		if now.Sub(t.at) >= s.Timeout {
+			delete(s.transfers, x)
 		}
 	}
 }

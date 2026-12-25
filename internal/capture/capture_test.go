@@ -425,6 +425,58 @@ func TestLateAnswers(t *testing.T) {
 	}
 }
 
+// RFC 5936 §2.2: after the first message of a zone transfer the question may be
+// missing, and there may be any number of messages. Errors may lack it too.
+func TestAnswersWithoutQuestion(t *testing.T) {
+	msg := func(id, typ uint16, response, question bool, rcode int) *dnsmsg.Message {
+		m, err := dnsmsg.Unpack(message(t, id, "example.com", typ, response, rcode))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !question {
+			m.Questions = nil
+		}
+		return m
+	}
+	const axfr, a = dnsmsg.TypeAXFR, dnsmsg.TypeA
+	type step struct {
+		ms int
+		m  *dnsmsg.Message
+	}
+	for name, tc := range map[string]struct {
+		proto                          string
+		steps                          []step
+		answers, unmatched, unanswered int
+	}{
+		"transfer": {"tcp", []step{{0, msg(1, axfr, false, true, 0)}, {10, msg(1, axfr, true, true, 0)}, {900, msg(1, axfr, true, false, 0)},
+			{1800, msg(1, axfr, true, true, 0)}, {2700, msg(1, axfr, true, false, 0)}}, 1, 0, 0},
+		"transfer, silent for too long": {"tcp", []step{{0, msg(1, axfr, false, true, 0)}, {10, msg(1, axfr, true, true, 0)}, {1500, msg(1, axfr, true, false, 0)}}, 1, 1, 0},
+		"another transfer":              {"tcp", []step{{0, msg(1, axfr, false, true, 0)}, {10, msg(1, axfr, true, true, 0)}, {20, msg(2, axfr, true, false, 0)}}, 1, 1, 0},
+		"ID in use again":               {"tcp", []step{{0, msg(1, axfr, false, true, 0)}, {10, msg(1, axfr, true, true, 0)}, {20, msg(1, a, false, true, 0)}, {30, msg(1, a, true, true, 0)}, {40, msg(1, a, true, false, 0)}}, 2, 1, 0},
+		"answered twice":                {"tcp", []step{{0, msg(1, a, false, true, 0)}, {10, msg(1, a, true, true, 0)}, {20, msg(1, a, true, true, 0)}}, 1, 1, 0},
+		"UDP has one answer":            {"udp", []step{{0, msg(1, axfr, false, true, 0)}, {10, msg(1, axfr, true, true, 0)}, {20, msg(1, axfr, true, true, 0)}}, 1, 1, 0},
+		"error": {"udp", []step{{0, msg(1, a, false, true, 0)}, {10, msg(1, a, true, false, dnsmsg.RcodeFormErr)}, {2000, msg(2, a, false, true, 0)},
+			{2010, msg(2, a, true, true, 0)}}, 2, 0, 0},
+		"late error": {"udp", []step{{0, msg(1, a, false, true, 0)}, {1500, msg(1, a, true, false, dnsmsg.RcodeFormErr)}}, 0, 1, 1},
+	} {
+		s := &Stats{Timeout: time.Second}
+		for _, st := range tc.steps {
+			e := Event{Time: epoch.Add(time.Duration(st.ms) * time.Millisecond), Src: client, Dst: srvAddr, Proto: tc.proto, Msg: st.m}
+			if st.m.QR() {
+				e.Src, e.Dst = e.Dst, e.Src
+			}
+			s.Add(e)
+		}
+		v := s.View(0)
+		if v.Slowest[0].Answers != tc.answers || v.Unmatched != tc.unmatched || v.Unanswered != tc.unanswered {
+			t.Errorf("%s: %d answers, %d without a query, %d unanswered", name, v.Slowest[0].Answers, v.Unmatched, v.Unanswered)
+		}
+		if len(s.asked) != len(s.waiting) {
+			t.Errorf("%s: %d kept for %d waiting", name, len(s.asked), len(s.waiting))
+		}
+	}
+}
+
 // With the table full, each query must not cost a pass over all of it.
 func TestFullTable(t *testing.T) {
 	m, err := dnsmsg.Unpack(message(t, 1, "www.example.com", dnsmsg.TypeA, false, 0))
