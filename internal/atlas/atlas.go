@@ -34,7 +34,10 @@ import (
 // Limits of a run. The service allows more.
 const (
 	MaxProbes = 50
-	MaxWait   = 15 * time.Minute
+	// Payload is the largest answer that the probes accept over UDP. They do not
+	// ask again over TCP, so larger ones come truncated.
+	Payload = 1232
+	MaxWait = 15 * time.Minute
 
 	maxBody    = 16 << 20
 	maxReplies = 10000 // a measurement of others may have 1000 probes, with several resolvers each
@@ -308,7 +311,7 @@ func (c *Client) Create(ctx context.Context, q answer.Question, from []Source, p
 		Probes      []Source     `json:"probes"`
 		OneOff      bool         `json:"is_oneoff"`
 	}{[]definition{{Type: "dns", AF: 4, Description: "Propagation of " + name + " " + q.Type, Class: "IN", QType: q.Type, Name: name,
-		ProbesOwn: true, RD: true, Protocol: "UDP", Payload: 1232, Wire: true, Public: public}}, from, true}
+		ProbesOwn: true, RD: true, Protocol: "UDP", Payload: Payload, Wire: true, Public: public}}, from, true}
 	var out struct{ Measurements []int }
 	// Not repeated after an error: it might have been created, and be paid for twice.
 	if err := c.do(ctx, http.MethodPost, "/measurements/", in, &out); err != nil {

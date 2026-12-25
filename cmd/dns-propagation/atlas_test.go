@@ -60,7 +60,7 @@ func TestAtlas(t *testing.T) {
 	// Nothing leaves before the user accepts the cost and the exposure.
 	code, _, errOut := exec(ctx, args...)
 	if code != 2 || created.Load() != 0 || !strings.Contains(errOut, "about 60 credits") || !strings.Contains(errOut, "third parties") ||
-		!strings.Contains(errOut, "will be public") || !strings.Contains(errOut, "-yes") {
+		!strings.Contains(errOut, "will be public") || !strings.Contains(errOut, "over 1232 bytes") || !strings.Contains(errOut, "-yes") {
 		t.Errorf("exit %d, %d created\n%s", code, created.Load(), errOut)
 	}
 	code, out, errOut := exec(ctx, append([]string{"-yes"}, args...)...)

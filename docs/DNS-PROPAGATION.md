@@ -85,6 +85,8 @@ rede:
 - **Gasta créditos da sua conta:** cerca de 20 por sonda, 10 por resultado de DNS por UDP e o dobro
   por ser uma medição única. São 100 créditos para 5 sondas e 1000 para 50, o máximo. É uma
   estimativa; quem cobra é o RIPE Atlas.
+- **Respostas grandes não são julgadas:** as sondas perguntam por UDP e aceitam até 1232 bytes. Uma
+  resposta maior, comum em TXT e DNSKEY, chega truncada, conta como erro e gasta os mesmos créditos.
 
 O programa mostra tudo isso e só cria a medição com `-yes`. Cada execução cria no máximo uma medição,
 única, e não a repete se der erro. `-wait` não vale com `-atlas`: para acompanhar, rode de novo.

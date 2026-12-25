@@ -58,8 +58,9 @@ func (a atlasRun) run(ctx context.Context, o *cli.Output, expected func() (propa
 			visible = "The measurement will not be public, but RIPE NCC and the probes see it."
 		}
 		fmt.Fprintf(stderr, "RIPE Atlas: one measurement of %s with %d probes (%s), about %d credits of your account.\n"+
-			"The name is sent to third parties: RIPE NCC, the probes and their resolvers. %s\n",
-			a.q, total, strings.Join(places, ", "), atlas.Cost(total), visible)
+			"The name is sent to third parties: RIPE NCC, the probes and their resolvers. %s\n"+
+			"The probes ask over UDP: an answer over %d bytes comes truncated and cannot be judged, but costs the same.\n",
+			a.q, total, strings.Join(places, ", "), atlas.Cost(total), visible, atlas.Payload)
 		if !a.yes {
 			fmt.Fprintln(stderr, "error: nothing was sent; repeat with -yes to accept this")
 			return 2
