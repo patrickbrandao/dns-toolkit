@@ -38,8 +38,8 @@ const syslogTimeout = 5 * time.Second
 
 var localSockets = []string{"/dev/log", "/var/run/syslog", "/var/run/log"}
 
-// Syslog sends one message per event over a new connection, so a restarted
-// receiver needs no special handling.
+// Syslog sends one message per event over a new connection, and tries again when
+// it fails, because the receiver may be restarting.
 type Syslog struct {
 	network  string // udp, tcp or unix
 	address  string
@@ -47,10 +47,11 @@ type Syslog struct {
 	facility int
 	tag      string
 	host     string
+	backoff  time.Duration // doubled after each attempt
 }
 
 func NewSyslog(c SyslogConfig) (*Syslog, error) {
-	s := &Syslog{tag: c.Tag, host: "-"}
+	s := &Syslog{tag: c.Tag, host: "-", backoff: time.Second}
 	if s.tag == "" {
 		s.tag = strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
 	}
@@ -102,6 +103,13 @@ func NewSyslog(c SyslogConfig) (*Syslog, error) {
 func (s *Syslog) Name() string { return "syslog" }
 
 func (s *Syslog) Notify(ctx context.Context, ev monitor.Event) error {
+	return deliver(ctx, s.backoff, func() (bool, error) {
+		err := s.send(ctx, ev)
+		return ctx.Err() == nil, err
+	})
+}
+
+func (s *Syslog) send(ctx context.Context, ev monitor.Event) error {
 	ctx, cancel := context.WithTimeout(ctx, syslogTimeout)
 	defer cancel()
 	conn, err := s.dial(ctx)

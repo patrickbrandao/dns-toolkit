@@ -135,6 +135,45 @@ func TestSyslogUDPAndTCP(t *testing.T) {
 	}
 }
 
+// A receiver that is restarting when the event comes gets it in a later attempt.
+func TestSyslogTriesAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s")
+	s, err := NewSyslog(SyslogConfig{Address: "unix://" + path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nobody comes back.
+	s.backoff = time.Millisecond
+	if err := s.Notify(context.Background(), event(monitor.Failure)); err == nil || !strings.HasPrefix(err.Error(), "attempt 3: ") {
+		t.Errorf("without a receiver: %v", err)
+	}
+	// The wait ends with the context.
+	s.backoff = time.Hour
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := s.Notify(ctx, event(monitor.Failure)); err == nil || !strings.HasPrefix(err.Error(), "attempt 1: ") {
+		t.Errorf("canceled: %v", err)
+	}
+	// It comes back during the wait after the first attempt.
+	s.backoff = 200 * time.Millisecond
+	done := make(chan error, 1)
+	go func() { done <- s.Notify(context.Background(), event(monitor.Failure)) }()
+	time.Sleep(50 * time.Millisecond)
+	ln, err := net.ListenPacket("unixgram", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("the receiver came back: %v", err)
+	}
+	_ = ln.SetReadDeadline(time.Now().Add(2 * time.Second))
+	buf := make([]byte, 2048)
+	if n, _, err := ln.ReadFrom(buf); err != nil || !strings.Contains(string(buf[:n]), "sensor=") {
+		t.Errorf("received %q, %v", buf[:n], err)
+	}
+}
+
 func TestSyslogUnixSocket(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no unix datagram sockets")

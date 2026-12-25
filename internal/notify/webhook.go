@@ -22,10 +22,7 @@ type WebhookConfig struct {
 	Headers map[string]string `json:"headers,omitempty"` // e.g. Authorization
 }
 
-const (
-	webhookTimeout  = 10 * time.Second
-	webhookAttempts = 3
-)
+const webhookTimeout = 10 * time.Second
 
 // Webhook posts events, retrying network errors, HTTP 429 and HTTP 5xx.
 type Webhook struct {
@@ -84,22 +81,7 @@ func (w *Webhook) Notify(ctx context.Context, ev monitor.Event) error {
 	if err != nil {
 		return err
 	}
-	wait := w.backoff
-	for attempt := 1; ; attempt++ {
-		retry, err := w.post(ctx, body)
-		if err == nil {
-			return nil
-		}
-		if !retry || attempt == webhookAttempts {
-			return fmt.Errorf("attempt %d: %w", attempt, err)
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("attempt %d: %w", attempt, err)
-		case <-time.After(wait):
-		}
-		wait *= 2
-	}
+	return deliver(ctx, w.backoff, func() (bool, error) { return w.post(ctx, body) })
 }
 
 func (w *Webhook) post(ctx context.Context, body []byte) (retry bool, err error) {

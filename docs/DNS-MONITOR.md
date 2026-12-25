@@ -81,6 +81,9 @@ que não serve para o tipo é erro de configuração.
 - **Syslog:** o endereço é `local` (soquete do sistema), `udp://host:514` ou
   `tcp://host:514`. Remoto usa o formato da RFC 5424, sem TLS. No Windows, use um
   endereço remoto.
+  Uma entrega que falha é tentada até 3 vezes, com esperas de 1 s e 2 s. Depois disso o
+  evento é descartado, com erro em stderr. Por UDP não há como saber se a mensagem chegou.
+  Prefira um endereço IP: um nome pode não resolver justamente quando o DNS cai.
 - **Webhook:** cada evento é um POST em JSON. Erros de rede, HTTP 429 e 5xx são
   tentados até 3 vezes; depois disso o evento é descartado, com erro em stderr.
   Redirecionamentos 307 e 308 são seguidos; 301, 302 e 303 são erro, porque não

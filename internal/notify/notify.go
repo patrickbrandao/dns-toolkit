@@ -122,6 +122,29 @@ func writeJSON(w io.Writer, v any) error {
 	return err
 }
 
+// deliveryAttempts is how many times a network destination tries to send an event.
+const deliveryAttempts = 3
+
+// deliver calls send until it works, it says that trying again is useless, or ctx
+// ends. It waits between attempts, twice as long each time.
+func deliver(ctx context.Context, wait time.Duration, send func() (retry bool, err error)) error {
+	for attempt := 1; ; attempt++ {
+		retry, err := send()
+		if err == nil {
+			return nil
+		}
+		if !retry || attempt == deliveryAttempts {
+			return fmt.Errorf("attempt %d: %w", attempt, err)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("attempt %d: %w", attempt, err)
+		case <-time.After(wait):
+		}
+		wait *= 2
+	}
+}
+
 // queueSize is how many undelivered events a destination may accumulate.
 const queueSize = 1024
 
