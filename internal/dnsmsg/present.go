@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -139,17 +140,16 @@ func eachField(typ uint16, src []byte, off, end int, visit func(f field, raw []b
 
 // Expand returns the RDATA of rr without name compression. It fails when the
 // RDATA does not have the format of its type.
-func (m *Message) Expand(rr RR) ([]byte, error) { return m.expand(rr, false) }
-
-func (m *Message) expand(rr RR, canonical bool) ([]byte, error) {
+func (m *Message) Expand(rr RR) ([]byte, error) {
 	src, off := rr.Data, 0
 	if m.Wire != nil {
 		src, off = m.Wire, rr.DataOffset
 	}
-	return expandRDATA(rr.Type, src, off, off+len(rr.Data), canonical)
+	return expandRDATA(rr.Type, src, off, off+len(rr.Data))
 }
 
-func expandRDATA(typ uint16, src []byte, off, end int, canonical bool) ([]byte, error) {
+// expandRDATA writes the names that are fields of the types in lower in lowercase.
+func expandRDATA(typ uint16, src []byte, off, end int, lower ...field) ([]byte, error) {
 	if layouts[typ] == nil || off == end { // an empty RDATA is valid in updates
 		return append([]byte(nil), src[off:end]...), nil
 	}
@@ -160,7 +160,7 @@ func expandRDATA(typ uint16, src []byte, off, end int, canonical bool) ([]byte, 
 			out = append(out, raw...)
 			return
 		}
-		if canonical && f == fName {
+		if slices.Contains(lower, f) {
 			name = LowerName(name)
 		}
 		var nerr error
@@ -177,7 +177,14 @@ func expandRDATA(typ uint16, src []byte, off, end int, canonical bool) ([]byte, 
 // CanonicalRDATA is the form signatures are computed on (RFC 4034 section 6.2):
 // data must not be compressed.
 func CanonicalRDATA(typ uint16, data []byte) ([]byte, error) {
-	return expandRDATA(typ, data, 0, len(data), true)
+	return expandRDATA(typ, data, 0, len(data), fName)
+}
+
+// LowerNames returns uncompressed RDATA with every name in lowercase, also those
+// whose case counts in signatures. It is for comparing: the case of names never
+// makes a different record (RFC 4343).
+func LowerNames(typ uint16, data []byte) ([]byte, error) {
+	return expandRDATA(typ, data, 0, len(data), fName, fNameExact)
 }
 
 // CheckRDATA reports whether uncompressed RDATA has the format of its type.
@@ -232,15 +239,15 @@ func rdataText(typ uint16, data []byte, dots bool) (string, bool) {
 			a, _ := netip.AddrFromSlice(raw)
 			add(a.String())
 		case fStr:
-			add(escapeValue(raw[1:], ""))
+			add(escapeValue(raw[1:]))
 		case fTag:
 			add(escapeLabel(raw[1:])) // only letters and digits are valid, but it came from the network
 		case fStrs:
 			for p := 0; p < len(raw); p += 1 + int(raw[p]) {
-				add(escapeValue(raw[p+1:p+1+int(raw[p])], ""))
+				add(escapeValue(raw[p+1 : p+1+int(raw[p])]))
 			}
 		case fOctets:
-			add(escapeValue(raw, ""))
+			add(escapeValue(raw))
 		case fHex:
 			add(strings.ToUpper(hex.EncodeToString(raw)))
 		case fB64:

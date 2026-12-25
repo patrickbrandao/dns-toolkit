@@ -23,7 +23,7 @@ const (
 	Secure        Status = "secure"
 	Insecure      Status = "insecure" // provably not signed
 	Bogus         Status = "bogus"
-	Indeterminate Status = "indeterminate" // no anchor covers it, or no answer
+	Indeterminate Status = "indeterminate" // no anchor covers it, no answer, or an algorithm not supported here
 )
 
 // Source asks for records with their signatures. zone is the one whose servers
@@ -271,13 +271,13 @@ func (v *Validator) delegation(parent *Zone, name string) *Zone {
 		}
 		sig, err := v.verify(set, parent)
 		if err != nil {
-			z.Status, z.Reason = Bogus, "DS: "+err.Error()
+			z.Status, z.Reason = fault(err), "DS: "+err.Error()
 			return z
 		}
 		z.expires = sig.Expires()
 		z.DS = set.Data
 		if why := unusable(set.Data); why != "" {
-			z.Status, z.Reason = Insecure, why
+			z.Status, z.Reason = Indeterminate, why
 			return z
 		}
 		v.keys(z, nil)
@@ -286,7 +286,7 @@ func (v *Validator) delegation(parent *Zone, name string) *Zone {
 	proof, _, exp, err := v.denial(m, parent, name, dnsmsg.TypeDS)
 	switch {
 	case err != nil:
-		z.Status, z.Reason = Bogus, "there is no DS and its absence is not proved: "+err.Error()
+		z.Status, z.Reason = fault(err), "there is no DS and its absence is not proved: "+err.Error()
 		return z
 	case m.Rcode() == dnsmsg.RcodeNXDomain:
 		v.ends[name] = true
@@ -346,7 +346,7 @@ func (v *Validator) keys(z *Zone, a *Anchor) {
 			if a != nil {
 				ok = a.Matches(k)
 			} else {
-				for _, ds := range z.DS {
+				for _, ds := range dnssec.ActiveDS(z.DS) {
 					if match, _ := dnsmsg.DSMatches(z.Name, ds, d); match {
 						ok = true
 					}
@@ -366,6 +366,10 @@ func (v *Validator) keys(z *Zone, a *Anchor) {
 		}
 		sig, err := v.verifyWith(set, z.Name, z.Entry)
 		if err != nil {
+			if fault(err) == Indeterminate {
+				fail(Indeterminate, "the signature of the key in %s cannot be verified: %v", from, err)
+				return
+			}
 			fail(Bogus, "the key set is not signed by the key in %s: %v", from, err)
 			return
 		}
@@ -383,13 +387,24 @@ func (v *Validator) verify(set *dnssec.RRset, z *Zone) (dnssec.Sig, error) {
 	return v.verifyWith(set, z.Name, z.Keys)
 }
 
+// fault is what an error of verify means. A signature that cannot be verified
+// here may be good, so it does not make the answer bogus.
+func fault(err error) Status {
+	if errors.Is(err, dnssec.ErrUnsupported) {
+		return Indeterminate
+	}
+	return Bogus
+}
+
 // verifyWith returns the first signature of the set that is good. The error is
-// about the signature that came closest.
+// about the signature that came closest, and is ErrUnsupported when the only
+// trusted ones use algorithms that are not supported here.
 func (v *Validator) verifyWith(set *dnssec.RRset, zone string, keys []dnssec.Key) (dnssec.Sig, error) {
 	if len(set.Sigs) == 0 {
 		return dnssec.Sig{}, errors.New("not signed")
 	}
-	var last error
+	var last, unsupported error
+	failed := false
 	tries := 0
 	for _, sig := range set.Sigs {
 		if sig.Signer != zone {
@@ -414,11 +429,19 @@ func (v *Validator) verifyWith(set *dnssec.RRset, zone string, keys []dnssec.Key
 			if err == nil {
 				return sig, nil
 			}
+			if errors.Is(err, dnssec.ErrUnsupported) {
+				unsupported = fmt.Errorf("key %d: %w", k.Tag, err)
+				continue
+			}
+			failed = true
 			last = fmt.Errorf("key %s: %w", k, err)
 		}
 		if !matched && last == nil {
 			last = fmt.Errorf("signed by key %s, which is not trusted", sig)
 		}
+	}
+	if unsupported != nil && !failed {
+		return dnssec.Sig{}, unsupported
 	}
 	return dnssec.Sig{}, last
 }
@@ -530,19 +553,22 @@ func (v *Validator) hop(z *Zone, name string, typ uint16) *Hop {
 	for _, s := range found {
 		sig, err := v.verify(s, z)
 		if err != nil {
-			return set(Bogus, "%s: %v", s, err)
+			return set(fault(err), "%s: %v", s, err)
 		}
 		if t := sig.Expires(); h.Expires.IsZero() || t.Before(h.Expires) {
 			h.Expires = t
 		}
 		set(Secure, "signed by key %s", sig)
 		if w, ok := s.Expanded(sig); ok {
-			ds, _, err := v.denials(m, z)
+			ds, exp, err := v.denials(m, z)
 			if err == nil {
 				err = dnssec.ProveExpansion(ds, name, w)
 			}
 			if err != nil {
-				return set(Bogus, "the answer comes from the wildcard %s: %v", w, err)
+				return set(fault(err), "the answer comes from the wildcard %s: %v", w, err)
+			}
+			if !exp.IsZero() && exp.Before(h.Expires) {
+				h.Expires = exp // without the proof the answer is not good either
 			}
 			h.Wildcard = w
 			set(Secure, "from the wildcard %s, signed by key %s", w, sig)
@@ -555,7 +581,7 @@ func (v *Validator) hop(z *Zone, name string, typ uint16) *Hop {
 	h.Denial, h.Expires = ds, exp
 	switch nx := m.Rcode() == dnsmsg.RcodeNXDomain; {
 	case err != nil:
-		return set(Bogus, "the absence of the records is not proved: %v", err)
+		return set(fault(err), "the absence of the records is not proved: %v", err)
 	// With opt-out, the proof about a DS does not say whether the name exists
 	// (RFC 5155 section 6), so NXDOMAIN does not contradict it.
 	case nx && !proof.NoName && !(typ == dnsmsg.TypeDS && proof.OptOut):

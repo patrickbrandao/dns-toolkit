@@ -95,3 +95,19 @@ func TestServerWithPort(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetsAreCleaned(t *testing.T) {
+	c := Config{Sensors: []Sensor{
+		{Name: "r", Kind: Recursive, Server: "192.0.2.1", Names: []string{" a.test", "A.test.", "b.test"}, Record: "TXT", Expect: []string{"some text"}},
+		{Name: "a", Kind: Authoritative, Server: "192.0.2.1", Domains: []string{"a.test ", "a.test"}}}}
+	if err := c.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.Sensors[0].Names, "|") + " " + strings.Join(c.Sensors[1].Domains, "|"); got != "a.test|b.test a.test" {
+		t.Errorf("%q", got)
+	}
+	c = Config{Sensors: []Sensor{{Name: "r", Kind: Recursive, Server: "192.0.2.1", Names: []string{"a.test"}, Expect: []string{"192.0.2.300"}}}}
+	if err := c.Normalize(); err == nil || !strings.Contains(err.Error(), "192.0.2.300") {
+		t.Errorf("a value that cannot be: %v", err)
+	}
+}

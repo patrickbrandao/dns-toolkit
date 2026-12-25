@@ -91,7 +91,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return a.Fail("%v", err)
 		}
-		cfg.Live = &zonecheck.Live{Walker: &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, 3*time.Second)}}
+		cfg.Live = &zonecheck.Live{Walker: &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, 3*time.Second), IPv6: iterate.UseIPv6(*roots)}}
 	}
 
 	switch file := a.Arg(1); {

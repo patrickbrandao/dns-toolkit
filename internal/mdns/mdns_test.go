@@ -1,6 +1,7 @@
 package mdns
 
 import (
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
@@ -113,5 +114,18 @@ func TestConflicts(t *testing.T) {
 func TestClean(t *testing.T) {
 	if got := clean([]byte("a\x1b[31mé\xff")); got != "a?[31mé?" {
 		t.Errorf("%q", got)
+	}
+}
+
+// A device that announces too much cannot hold the program for long.
+func TestDiscoverIsBounded(t *testing.T) {
+	var zone strings.Builder
+	for i := range 700 { // two questions for each
+		fmt.Fprintf(&zone, "_x._tcp PTR i%d._x._tcp\n", i)
+	}
+	s := &Session{Net: lan{"192.0.2.10": zone.String()}}
+	found, err := s.Discover([]string{"_x._tcp.local"})
+	if err != nil || len(found) != 700 || s.asked != maxQuestions || s.Skipped != 1401-maxQuestions {
+		t.Errorf("%d services, %d asked, %d skipped, %v", len(found), s.asked, s.Skipped, err)
 	}
 }

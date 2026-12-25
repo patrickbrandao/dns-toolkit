@@ -124,21 +124,30 @@ func Run(cfg Config) *Result {
 		zone = next
 		servers, missing = nil, nil
 		for _, h := range ref.NS {
-			addrs := ref.Glue[h]
-			if len(addrs) == 0 {
-				host, err := walker.Addresses(h)
-				if addrs = host.Addrs; len(addrs) == 0 {
-					if err == nil {
-						err = errors.New("the name has no address")
+			// As in iterate.Servers, glue that cannot be used is as good as none.
+			usable := func(addrs []netip.Addr) (found bool) {
+				for _, a := range addrs {
+					if a.Is4() || cfg.IPv6 {
+						servers = append(servers, iterate.Server{Name: h, Addr: a})
+						found = true
 					}
-					missing = append(missing, Response{Server: h, Outcome: Failed, Detail: err.Error()})
 				}
+				return found
 			}
-			for _, a := range addrs {
-				if a.Is4() || cfg.IPv6 {
-					servers = append(servers, iterate.Server{Name: h, Addr: a})
-				}
+			if usable(ref.Glue[h]) {
+				continue
 			}
+			host, err := walker.Addresses(h)
+			if usable(host.Addrs) {
+				continue
+			}
+			switch {
+			case len(host.Addrs)+len(ref.Glue[h]) > 0:
+				err = errors.New("it only has IPv6 addresses, which are not used here")
+			case err == nil:
+				err = errors.New("the name has no address")
+			}
+			missing = append(missing, Response{Server: h, Outcome: Failed, Detail: err.Error()})
 		}
 	}
 	problem("stopped after %d zones", maxSteps)
@@ -215,13 +224,16 @@ func classify(m *dnsmsg.Message, err error, zone string, cfg Config) Response {
 			r.Outcome = NoName
 		}
 		var keys []string
+		alias := false
 		for _, rr := range m.Answers {
 			r.Records = append(r.Records, query.Line(m, rr))
+			alias = alias || rr.Type == dnsmsg.TypeCNAME && dnsmsg.EqualName(rr.Name, cfg.Name)
 			if rr.Type != dnsmsg.TypeRRSIG { // each server may sign on its own
-				keys = append(keys, strings.ToLower(rr.Name+dnsmsg.TypeName(rr.Type)+m.RRText(rr)))
+				keys = append(keys, fmt.Sprintf("%s %d %x", dnsmsg.LowerName(rr.Name), rr.Type, canonical(m, rr)))
 			}
 		}
-		if len(r.Records) > 0 && r.Outcome == NoData {
+		// With an alias, NXDOMAIN is about its target (RFC 6604): the name exists.
+		if alias || len(r.Records) > 0 && r.Outcome == NoData {
 			r.Outcome = Answer
 		}
 		sort.Strings(keys)
@@ -246,4 +258,14 @@ func classify(m *dnsmsg.Message, err error, zone string, cfg Config) Response {
 		return Response{Outcome: Referral, Zone: child, NS: ns, glue: iterate.Glue(m, zone, ns), key: Referral + child + strings.Join(ns, " ")}
 	}
 	return Response{Outcome: Lame, Detail: "neither authority nor a referral"}
+}
+
+// canonical is the RDATA in the form that is equal when the data is.
+func canonical(m *dnsmsg.Message, rr dnsmsg.RR) []byte {
+	if data, err := m.Expand(rr); err == nil {
+		if data, err = dnsmsg.CanonicalRDATA(rr.Type, data); err == nil {
+			return data
+		}
+	}
+	return rr.Data
 }

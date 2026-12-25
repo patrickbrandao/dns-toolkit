@@ -62,7 +62,8 @@ var sensorFlags = map[string]bool{
 	"max-latency": true, "failures": true, "insecure": true, "tls-server-name": true, "doh-url": true,
 }
 
-// run returns 0 on success, 1 when -once found failures and 2 on usage or
+// run returns 0 on success, 1 when -once found failures or did not
+// check everything, and 2 on usage or
 // configuration errors.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var o options
@@ -154,12 +155,22 @@ Flags:
 	defer fanout.Close(closeGrace)
 
 	mon := &monitor.Monitor{Sensors: cfg.Sensors}
+	written := true
 	printResult := func(r monitor.Result) {
+		var err error
 		if out.JSON() {
-			_ = out.Object(r)
-			return
+			err = out.Object(r)
+		} else {
+			_, err = fmt.Fprintln(stdout, resultLine(p, r))
 		}
-		fmt.Fprintln(stdout, resultLine(p, r))
+		if err != nil {
+			written = false
+			fmt.Fprintln(stderr, "error: writing the results:", err)
+		}
+	}
+	targets := 0
+	for _, s := range cfg.Sensors {
+		targets += len(s.Targets())
 	}
 
 	if o.once {
@@ -174,22 +185,25 @@ Flags:
 			}
 		}
 		if !o.quiet && out.Format == cli.JSON {
-			_ = out.WriteJSON(struct {
+			if err := out.WriteJSON(struct {
 				Tool    string           `json:"tool_version"`
 				Failed  int              `json:"failed"`
 				Results []monitor.Result `json:"results"`
-			}{version.Version, failed, results})
+			}{version.Version, failed, results}); err != nil {
+				written = false
+				fmt.Fprintln(stderr, "error: writing the results:", err)
+			}
 		}
-		if failed > 0 {
+		if len(results) < targets {
+			fmt.Fprintf(stderr, "error: interrupted: only %d of %d target(s) were checked\n", len(results), targets)
+			return 1
+		}
+		if failed > 0 || !written {
 			return 1
 		}
 		return 0
 	}
 
-	targets := 0
-	for _, s := range cfg.Sensors {
-		targets += len(s.Targets())
-	}
 	fmt.Fprintf(stderr, "Monitoring %d sensor(s), %d target(s); Ctrl-C to stop\n", len(cfg.Sensors), targets)
 	if o.verbose && !o.quiet {
 		mon.OnResult = printResult

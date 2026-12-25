@@ -175,6 +175,8 @@ type Snapshot struct {
 	AllocMB      float64           `json:"client_alloc_mb"`
 	Goroutines   int               `json:"client_goroutines"`
 	NoRecv       bool              `json:"no_recv,omitempty"`
+
+	loss float64 // not rounded
 }
 
 // CanarySummary summarizes the independent health probe run during the burn.
@@ -233,8 +235,8 @@ type Result struct {
 }
 
 // Pin resolves the target server once (honoring -4/-6), checks whether any
-// resolved IP is outside private networks, and fixes srv.Client.Server to the
-// validated address so every packet goes only to the checked target.
+// resolved IP is outside private networks, and fixes the address of srv.Client
+// to the validated one so every packet goes only to the checked target.
 func Pin(ctx context.Context, srv *answer.Server, timeout time.Duration) (outside netip.Addr, err error) {
 	host := srv.Client.Server
 	if srv.Transport == "doh" {
@@ -274,12 +276,16 @@ func Pin(ctx context.Context, srv *answer.Server, timeout time.Duration) (outsid
 			outside = a.Unmap()
 		}
 	}
-	if srv.Transport != "doh" {
-		if srv.Client.TLSServerName == "" {
-			srv.Client.TLSServerName = host
-		}
-		srv.Client.Server = addrs[0].Unmap().String()
+	// Another lookup could give an address that was not checked.
+	addr := addrs[0].Unmap().String()
+	if srv.Transport == "doh" {
+		srv.Client.DoHAddr = addr
+		return outside, nil
 	}
+	if srv.Client.TLSServerName == "" {
+		srv.Client.TLSServerName = host
+	}
+	srv.Client.Server = addr
 	return outside, nil
 }
 
@@ -564,36 +570,37 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 
 	// Start live telemetry & auto-stop monitor if Interval or any StopOn* is set.
 	var monitorWG sync.WaitGroup
-	monitorPeriod := cfg.Interval
-	needMonitor := cfg.Interval > 0 || cfg.StopOnLoss > 0 || cfg.StopOnServfail > 0 || cfg.StopOnLatency > 0
-	if needMonitor {
+	breakers := cfg.StopOnLoss > 0 || cfg.StopOnServfail > 0 || cfg.StopOnLatency > 0
+	if cfg.Interval > 0 || breakers {
+		// The breakers are looked at often, however long the interval is.
+		monitorPeriod, ticksPerReport := cfg.Interval, 1
 		if monitorPeriod <= 0 {
-			monitorPeriod = 250 * time.Millisecond
+			monitorPeriod = breakerPeriod
+		} else if breakers && monitorPeriod > breakerPeriod {
+			ticksPerReport = int((monitorPeriod + breakerPeriod - 1) / breakerPeriod)
+			monitorPeriod /= time.Duration(ticksPerReport)
 		}
 		monitorWG.Add(1)
 		go func() {
 			defer monitorWG.Done()
 			ticker := time.NewTicker(monitorPeriod)
 			defer ticker.Stop()
-			var prevSent, prevAns, prevTX, prevRX uint64
-			prevTime := start
-			for {
+			win := &window{since: start}
+			for tick := 1; ; tick++ {
 				select {
 				case <-runCtx.Done():
 					return
 				case now := <-ticker.C:
-					dt := now.Sub(prevTime).Seconds()
-					if dt <= 0 {
-						dt = 0.001
-					}
-					prevTime = now
-					snap := collectSnapshot(counters, canary, cfg, start, now, dt, &prevSent, &prevAns, &prevTX, &prevRX, sampleMem)
-					if cfg.Interval > 0 && cfg.OnInterval != nil {
-						cfg.OnInterval(snap)
+					snap := collectSnapshot(counters, canary, cfg, start, now, win, sampleMem)
+					if tick%ticksPerReport == 0 {
+						if cfg.Interval > 0 && cfg.OnInterval != nil {
+							cfg.OnInterval(snap)
+						}
+						*win = window{since: now, sent: snap.Sent, answered: snap.Answered, tx: win.lastTX, rx: win.lastRX}
 					}
 					// Evaluate circuit-breakers after at least a small sample.
 					if cfg.StopOnLoss > 0 && !cfg.NoRecv && snap.Sent >= 20 && (snap.Answered+snap.Timeouts+snap.NetErrors+snap.Invalid) >= 20 {
-						if snap.LossPercent > cfg.StopOnLoss {
+						if snap.loss > cfg.StopOnLoss {
 							triggerStop(fmt.Sprintf("loss %.2f%% exceeded -stop-on-loss %.2f%%", snap.LossPercent, cfg.StopOnLoss))
 							return
 						}
@@ -625,7 +632,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	// Execute transport-specific high-efficiency engine.
 	var sendElapsed time.Duration
 	var runErr error
-	if cfg.Server.Transport == "udp" && cfg.Plan.Key == nil {
+	if cfg.Server.Transport == "udp" && (cfg.Plan.Key == nil || cfg.NoRecv) { // signed answers need the MAC of the query
 		sendElapsed, runErr = runUDP(runCtx, ctx, cfg, start, baseSeed, &remaining, counters)
 	} else {
 		sendElapsed, runErr = runGeneric(runCtx, cfg, start, baseSeed, &remaining, counters)
@@ -828,7 +835,7 @@ func runUDP(ctx, parentCtx context.Context, cfg Config, start time.Time, baseSee
 		senderWG.Add(1)
 		go func() {
 			defer senderWG.Done()
-			gen := newWorkerGen(cfg.Plan, baseSeed+uint64(w+1)*0x9e3779b97f4a7c15, w)
+			gen := newWorkerGen(cfg.Plan, baseSeed+uint64(w+1)*0x9e3779b97f4a7c15, w, cfg.Workers)
 			wc := counters[w]
 			socks := workerSockets[w]
 			buf := make([]byte, 0, 512+cfg.Plan.PayloadPad+128)
@@ -1005,7 +1012,8 @@ func runUDP(ctx, parentCtx context.Context, cfg Config, start time.Time, baseSee
 	return sendElapsed, nil
 }
 
-// runGeneric runs pooled TCP, DoT, DoH, or TSIG-signed UDP exchanges.
+// runGeneric runs pooled TCP, DoT, DoH, or TSIG-signed UDP exchanges. It always
+// waits for the answers.
 func runGeneric(ctx context.Context, cfg Config, start time.Time, baseSeed uint64, remaining *atomic.Int64, counters []*workerCounters) (time.Duration, error) {
 	c := cfg.Server.Client
 	var stopDoH func()
@@ -1020,7 +1028,7 @@ func runGeneric(ctx context.Context, cfg Config, start time.Time, baseSeed uint6
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			gen := newWorkerGen(cfg.Plan, baseSeed+uint64(w+1)*0x9e3779b97f4a7c15, w)
+			gen := newWorkerGen(cfg.Plan, baseSeed+uint64(w+1)*0x9e3779b97f4a7c15, w, cfg.Workers)
 			wc := counters[w]
 			buf := make([]byte, 0, 512+cfg.Plan.PayloadPad+128)
 			localTypes := make(map[uint16]uint64, 16)
@@ -1209,6 +1217,8 @@ type canaryRunner struct {
 	lastError string
 }
 
+// The probe has a client of its own, which keeps to the address that was checked:
+// it does not follow redirects.
 func startCanary(ctx context.Context, srv answer.Server, name string, interval time.Duration) *canaryRunner {
 	cctx, cancel := context.WithCancel(ctx)
 	cr := &canaryRunner{
@@ -1217,11 +1227,16 @@ func startCanary(ctx context.Context, srv answer.Server, name string, interval t
 		rcodes: make(map[string]uint64),
 	}
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: srv.Recursive, EDNS: true}
+	c := srv.Client
+	stopDoH := func() {}
+	if srv.Transport == "doh" {
+		stopDoH = c.KeepDoHAlive(1)
+	}
 	cr.wg.Add(1)
 	go func() {
 		defer cr.wg.Done()
+		defer stopDoH()
 		probe := func() {
-			c := srv.Client
 			m, lat, err := c.Exchange(srv.Transport, spec)
 			cr.mu.Lock()
 			defer cr.mu.Unlock()
@@ -1282,18 +1297,29 @@ func (cr *canaryRunner) stop() *CanarySummary {
 	}
 }
 
+// breakerPeriod is how often the breakers are looked at.
+const breakerPeriod = 250 * time.Millisecond
+
+// window is what was counted up to the last report, and what came since then.
+type window struct {
+	since          time.Time
+	sent, answered uint64
+	tx, rx         uint64
+	lastTX, lastRX uint64 // of the last snapshot
+	hist           Histogram
+}
+
 func collectSnapshot(
 	counters []*workerCounters,
 	canary *canaryRunner,
 	cfg Config,
 	start, now time.Time,
-	dt float64,
-	prevSent, prevAns, prevTX, prevRX *uint64,
+	win *window,
 	sampleMem func() (float64, float64),
 ) Snapshot {
 	var sent, ans, to, netErr, inv, trunc, tx, rx uint64
 	rcodes := make(map[string]uint64)
-	var windowHist Histogram
+	dt := max(now.Sub(win.since).Seconds(), 0.001)
 
 	for _, wc := range counters {
 		sent += wc.sent.Load()
@@ -1310,22 +1336,19 @@ func collectSnapshot(
 			}
 		}
 		wc.histMu.Lock()
-		windowHist.Merge(&wc.interval)
+		win.hist.Merge(&wc.interval)
 		wc.interval.Reset()
 		wc.histMu.Unlock()
 	}
 
-	dSent := sent - *prevSent
-	dAns := ans - *prevAns
-	dTX := tx - *prevTX
-	dRX := rx - *prevRX
-	*prevSent, *prevAns, *prevTX, *prevRX = sent, ans, tx, rx
+	dSent, dAns, dTX, dRX := sent-win.sent, ans-win.answered, tx-win.tx, rx-win.rx
+	win.lastTX, win.lastRX = tx, rx
 
 	var loss float64
 	if !cfg.NoRecv && sent > 0 {
 		completed := ans + to + netErr + inv
 		if completed > 0 {
-			loss = round2(float64(completed-ans) * 100 / float64(completed))
+			loss = float64(completed-ans) * 100 / float64(completed)
 		}
 	}
 	txMbps := round2(float64(dTX) * 8 / (dt * 1_000_000))
@@ -1347,11 +1370,12 @@ func collectSnapshot(
 		Truncated:   trunc,
 		SentQPS:     round1(float64(dSent) / dt),
 		AnsweredQPS: round1(float64(dAns) / dt),
-		LossPercent: loss,
+		LossPercent: round2(loss),
+		loss:        loss,
 		TXMbps:      txMbps,
 		RXMbps:      rxMbps,
 		AmpRatio:    amp,
-		Latency:     windowHist.Summary(),
+		Latency:     win.hist.Summary(),
 		Rcodes:      rcodes,
 		AllocMB:     round2(allocMB),
 		Goroutines:  runtime.NumGoroutine(),
@@ -1361,6 +1385,15 @@ func collectSnapshot(
 		snap.CanaryLatMS, snap.CanaryRcode, snap.CanaryFailed = canary.snapshot()
 	}
 	return snap
+}
+
+// Loss is the percentage of queries without a valid answer. LossPercent is the
+// same, rounded: it is for showing, not for comparing.
+func (r Result) Loss() float64 {
+	if r.Sent == 0 {
+		return 0
+	}
+	return float64(r.Sent-r.Answered) * 100 / float64(r.Sent)
 }
 
 func finalizeResult(
@@ -1439,7 +1472,7 @@ func finalizeResult(
 		res.AnsweredQPS = round1(float64(res.Answered) / secs)
 		res.RXMbps = round2(float64(res.RXBytes) * 8 / (secs * 1_000_000))
 		if res.Sent > 0 {
-			res.LossPercent = round2(float64(res.Sent-res.Answered) * 100 / float64(res.Sent))
+			res.LossPercent = round2(res.Loss())
 		}
 		if res.TXBytes > 0 && res.RXBytes > 0 {
 			res.AmpRatio = round2(float64(res.RXBytes) / float64(res.TXBytes))

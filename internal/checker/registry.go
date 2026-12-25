@@ -124,3 +124,6 @@ func add(r *report.Report, ck check, name string, status report.Status, detail, 
 		HasTime:   lat > 0,
 	})
 }
+
+// untested marks the last result: what the server does was not seen.
+func untested(r *report.Report) { r.Results[len(r.Results)-1].Untested = true }

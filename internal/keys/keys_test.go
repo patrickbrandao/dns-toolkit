@@ -177,3 +177,79 @@ func TestCheckIDsAreUnique(t *testing.T) {
 		seen[c.ID] = true
 	}
 }
+
+// An algorithm that is not supported here is not a fault of the zone.
+func TestUnsupportedAlgorithm(t *testing.T) {
+	now := time.Now()
+	signer := dnssec.NewSigner("a", now.Add(-time.Hour), now.Add(time.Hour))
+	raw := append([]byte(nil), signer.Key.Raw...)
+	raw[3] = 16
+	key, _ := dnssec.ParseKey(raw)
+	ds := DS("x.test", key, 2)[0]
+	ask := zone(t, signer, "@ CDS "+ds, "@ CDS "+ds, "x.test DS "+ds)
+	anchor := validate.Anchor{Zone: "x.test", Keys: []dnssec.Key{key}}
+	r, _ := Run(Config{Zone: "x.test", Anchor: &anchor, Ask: func(z, name string, typ uint16) ([]Reply, error) {
+		replies, err := ask(z, name, typ)
+		for i, r := range replies {
+			m := &dnsmsg.Message{Flags: r.Msg.Flags, Questions: r.Msg.Questions, Authorities: nil}
+			for _, rr := range r.Msg.Answers {
+				if rr.Data, err = r.Msg.Expand(rr); err != nil {
+					return nil, err
+				}
+				switch rr.Type {
+				case dnsmsg.TypeDNSKEY:
+					rr.Data[3] = 16
+				case dnsmsg.TypeRRSIG:
+					rr.Data[2], rr.Data[16], rr.Data[17] = 16, byte(key.Tag>>8), byte(key.Tag)
+				}
+				m.Answers = append(m.Answers, rr)
+			}
+			replies[i].Msg = m
+		}
+		return replies, err
+	}})
+	for _, id := range []string{"keys.signed", "ds.match", "cds.signed", "anchor.match"} {
+		if res := r.Find(id); res == nil || res.Status != report.StatusSkip {
+			t.Errorf("%s: %+v", id, res)
+		}
+	}
+	if r.Summary.Fail != 0 {
+		t.Errorf("%s", summary(r))
+	}
+}
+
+// SHA-1 is not followed beside a better digest.
+func TestSHA1BesideSHA256(t *testing.T) {
+	now := time.Now()
+	key := dnssec.NewSigner("a", now.Add(-time.Hour), now.Add(time.Hour))
+	bad := DS("y.test", key.Key, 2)[0]
+	r, _ := Run(Config{Zone: "x.test", Ask: zone(t, key, "", "", "x.test DS "+DS("x.test", key.Key, 1)[0]+"\nx.test DS "+bad)})
+	if !strings.Contains(summary(r), "ds.match=FAIL") {
+		t.Errorf("%s", summary(r))
+	}
+}
+
+// A resolver answers about any name, also those that are not zones.
+func TestNamesThatAreNotZones(t *testing.T) {
+	ask := zone(t, nil, "www.x.test A 192.0.2.1", "www.x.test A 192.0.2.1", "")
+	for name, want := range map[string]string{"none.x.test": "does not exist", "www.x.test": "zone x.test.", "x.test": ""} {
+		r, _ := Run(Config{Zone: name, Ask: ask})
+		if (want == "") != (r.Inconclusive == "") || !strings.Contains(r.Inconclusive, want) {
+			t.Errorf("%s: %q, %s", name, r.Inconclusive, summary(r))
+		}
+	}
+}
+
+func TestDigests(t *testing.T) {
+	now := time.Now()
+	key := dnssec.NewSigner("a", now.Add(-time.Hour), now.Add(time.Hour))
+	for _, tc := range []struct {
+		digests          []uint8
+		shown, forParent int
+	}{{nil, 2, 1}, {[]uint8{4}, 1, 1}, {[]uint8{1, 2, 4}, 3, 3}} {
+		r, out := Run(Config{Zone: "x.test", Ask: zone(t, key, "", "", ""), Digests: tc.digests})
+		if n := strings.Count(r.Find("ds.present").Detail, " 15 "); len(out.Keys[0].DS) != tc.shown || n != tc.forParent {
+			t.Errorf("%v: %d shown, %d for the parent", tc.digests, len(out.Keys[0].DS), n)
+		}
+	}
+}

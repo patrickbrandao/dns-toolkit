@@ -4,6 +4,8 @@ import (
 	"context"
 	"math"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strings"
@@ -172,7 +174,7 @@ func TestPacketBuilderZeroAllocAndFeatures(t *testing.T) {
 	if err := p.Compile(); err != nil {
 		t.Fatal(err)
 	}
-	gen := newWorkerGen(p, 42, 0)
+	gen := newWorkerGen(p, 42, 0, 1)
 	buf := make([]byte, 0, 1024)
 	var seen []string
 	for i := 0; i < 4; i++ {
@@ -224,7 +226,7 @@ func TestPacketBuilderZeroAllocAndFeatures(t *testing.T) {
 			if err := pl.Compile(); err != nil {
 				t.Fatal(err)
 			}
-			g := newWorkerGen(pl, 99, 0)
+			g := newWorkerGen(pl, 99, 0, 1)
 			b := make([]byte, 0, 1024)
 			uniq := map[string]bool{}
 			for i := 0; i < 20; i++ {
@@ -278,7 +280,7 @@ func TestZipfDistribution(t *testing.T) {
 	if err := p.Compile(); err != nil {
 		t.Fatal(err)
 	}
-	g := newWorkerGen(p, 7, 0)
+	g := newWorkerGen(p, 7, 0, 1)
 	buf := make([]byte, 0, 512)
 	hits := map[string]int{}
 	for i := 0; i < 1000; i++ {
@@ -538,7 +540,7 @@ func TestZipfWithDifferentTypes(t *testing.T) {
 	}
 	allowed := map[string][]uint16{"a.test": {1, 28, 15, 16, 2}, "b.test": {1}, "c.test": {1, 16}}
 	for _, p := range []*Plan{{Zipf: 1.1}, {Zipf: 1.1, Prefixes: prefixes}} {
-		g := newWorkerGen(compiled(t, p, "a.test A,AAAA,MX,TXT,NS", "b.test", "c.test A,TXT"), 7, 0)
+		g := newWorkerGen(compiled(t, p, "a.test A,AAAA,MX,TXT,NS", "b.test", "c.test A,TXT"), 7, 0, 1)
 		buf := make([]byte, 0, 512)
 		seen := map[string]bool{}
 		for i := 0; i < 10000; i++ {
@@ -688,5 +690,177 @@ func TestBreakersWithoutAnswers(t *testing.T) {
 	res, err := Run(context.Background(), base)
 	if err != nil || res.StopReason == "" {
 		t.Errorf("a canary without answer did not stop the run: %+v, %v", res, err)
+	}
+}
+
+// Together, the workers ask for every name once before repeating any.
+func TestWorkersShareTheList(t *testing.T) {
+	names := []string{"a.test", "b.test", "c.test", "d.test", "e.test", "f.test", "g.test", "h.test"}
+	for _, workers := range []int{1, 2, 3, 4, 8} {
+		seen := map[string]int{}
+		var gens []*workerGen
+		for w := range workers {
+			gens = append(gens, newWorkerGen(compiled(t, &Plan{}, names...), 1, w, workers))
+		}
+		for i := range names {
+			pkt, _, _ := gens[i%workers].nextPacket(make([]byte, 0, 700), 1)
+			m, err := dnsmsg.Unpack(pkt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen[m.Questions[0].Name]++
+		}
+		if len(seen) != len(names) {
+			t.Errorf("%d workers: %v", workers, seen)
+		}
+	}
+}
+
+// What the user asks for wins over the profile.
+func TestProfilesKeepExplicitFlags(t *testing.T) {
+	yes := func(flags ...string) map[string]bool {
+		out := map[string]bool{}
+		for _, f := range flags {
+			out[f] = true
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		plan     Plan
+		explicit map[string]bool
+		check    func(m *dnsmsg.Message, opt dnsmsg.OPTInfo, hasOPT bool) bool
+	}{
+		"chaos without EDNS": {Plan{Profile: ProfileMixedChaos, NoEDNS: true}, yes("noedns"),
+			func(_ *dnsmsg.Message, _ dnsmsg.OPTInfo, has bool) bool { return !has }},
+		"chaos with one type, size, case and no DO": {Plan{Profile: ProfileMixedChaos, EDNSSize: 700}, yes("types", "edns-size", "dnssec", "case-rand", "random-sub"),
+			func(m *dnsmsg.Message, opt dnsmsg.OPTInfo, _ bool) bool {
+				return m.Questions[0].Type == dnsmsg.TypeA && opt.UDPSize == 700 && !opt.DO && m.Questions[0].Name == "a.test"
+			}},
+		"amplification without EDNS": {Plan{Profile: ProfileAmpHeavy, NoEDNS: true}, yes("noedns"),
+			func(_ *dnsmsg.Message, _ dnsmsg.OPTInfo, has bool) bool { return !has }},
+		"small packets with DO": {Plan{Profile: ProfileCacheHit, DO: true}, yes("dnssec"),
+			func(_ *dnsmsg.Message, opt dnsmsg.OPTInfo, _ bool) bool { return opt.DO }},
+		"small packets": {Plan{Profile: ProfileCacheHit}, nil,
+			func(_ *dnsmsg.Message, _ dnsmsg.OPTInfo, has bool) bool { return !has }},
+	} {
+		p := &tc.plan
+		if err := p.ApplyProfile(tc.explicit); err != nil {
+			t.Fatal(err)
+		}
+		g := newWorkerGen(compiled(t, p, "a.test"), 5, 0, 1)
+		for range 300 {
+			pkt, _, _ := g.nextPacket(make([]byte, 0, 700), 1)
+			m, err := dnsmsg.Unpack(pkt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rr, has := m.OPT()
+			var opt dnsmsg.OPTInfo
+			if has {
+				if opt, err = dnsmsg.ParseOPT(rr); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tc.check(m, opt, has) {
+				t.Errorf("%s: %+v, %+v", name, m.Questions, opt)
+				break
+			}
+		}
+	}
+}
+
+// A long interval between reports does not delay the breakers.
+func TestBreakersWithLongInterval(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0") // never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	target, _ := answer.ParseServer(pc.LocalAddr().String(), 80*time.Millisecond, false)
+	reports := 0
+	res, err := Run(context.Background(), Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 300, Duration: 5 * time.Second,
+		Workers: 1, Interval: 4 * time.Second, StopOnLoss: 50, OnInterval: func(Snapshot) { reports++ }})
+	if err != nil || res.StopReason == "" || res.Seconds > 2 || reports != 0 {
+		t.Errorf("stopped by %q after %.1f s, %d reports, %v", res.StopReason, res.Seconds, reports, err)
+	}
+}
+
+// Reports count what happened since the previous one, also when the breakers are
+// looked at in between.
+func TestReportsWithBreakers(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{UDP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	target, _ := answer.ParseServer(srv.UDPAddr, time.Second, false)
+	var got []Snapshot
+	res, err := Run(context.Background(), Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 200, Duration: 1400 * time.Millisecond,
+		Workers: 1, Interval: 600 * time.Millisecond, StopOnLoss: 90, OnInterval: func(s Snapshot) { got = append(got, s) }})
+	if err != nil || res.StopReason != "" || len(got) != 2 {
+		t.Fatalf("%d reports, stopped by %q, %v", len(got), res.StopReason, err)
+	}
+	for _, s := range got {
+		if s.SentQPS < 120 || s.SentQPS > 280 {
+			t.Errorf("%.1f/s reported, want about 200", s.SentQPS)
+		}
+	}
+}
+
+// Without reading, a signed query does not wait for its answer either.
+func TestSignedWithoutReading(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0") // never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	key, _ := tsig.ParseKey("burn.key:c2VjcmV0")
+	target, _ := answer.ParseServer(pc.LocalAddr().String(), time.Second, false)
+	res, err := Run(context.Background(), Config{Server: target, Plan: compiled(t, &Plan{Key: key}, "example.test"), NoRecv: true, Count: 20, Workers: 1})
+	if err != nil || res.Sent != 20 || res.Seconds > 0.5 {
+		t.Errorf("sent %d in %.2f s, %v", res.Sent, res.Seconds, err)
+	}
+	buf := make([]byte, 1500)
+	_ = pc.SetReadDeadline(time.Now().Add(time.Second))
+	n, _, err := pc.ReadFrom(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := dnsmsg.Unpack(buf[:n]); err != nil || len(m.Additionals) != 2 {
+		t.Errorf("not signed: %+v, %v", m, err)
+	}
+}
+
+// After Pin, the name of a DoH server is not looked up again, and nobody goes
+// where a redirect points to.
+func TestDoHKeepsToTheCheckedAddress(t *testing.T) {
+	var other atomic.Int32
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { other.Add(1) }))
+	defer elsewhere.Close()
+	srv := httptest.NewTLSServer(http.RedirectHandler(elsewhere.URL, http.StatusTemporaryRedirect))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	target, err := answer.ParseServer("https://127.0.0.1:"+port+"/dns-query", time.Second, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Pin(context.Background(), &target, time.Second); err != nil || target.Client.DoHAddr != "127.0.0.1" {
+		t.Fatalf("%q, %v", target.Client.DoHAddr, err)
+	}
+	// The name does not exist: only the address that was checked can work.
+	target.Client.DoHURL = "https://nowhere.invalid:" + port + "/dns-query"
+	res, err := Run(context.Background(), Config{Server: target, Plan: compiled(t, &Plan{DoH: true}, "example.test"), QPS: 50, Count: 5, Workers: 1, CanaryInterval: 50 * time.Millisecond})
+	if err != nil || res.Canary == nil || res.Canary.Failed == 0 || other.Load() != 0 {
+		t.Errorf("%+v, %v; %d requests elsewhere", res.Canary, err, other.Load())
+	}
+	if !strings.Contains(res.LastError, "307") || !strings.Contains(res.Canary.LastError, "307") {
+		t.Errorf("errors %q and %q, want the redirect", res.LastError, res.Canary.LastError)
+	}
+}
+
+func TestLossIsNotRounded(t *testing.T) {
+	r := Result{Sent: 100000, Answered: 99997}
+	if r.Loss() <= 0 || round2(r.Loss()) != 0 {
+		t.Errorf("%v", r.Loss())
 	}
 }

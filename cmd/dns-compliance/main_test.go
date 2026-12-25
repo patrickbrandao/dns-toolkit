@@ -17,6 +17,13 @@ func TestExitCodes(t *testing.T) {
 		{"missing name", []string{"127.0.0.1"}, 2},
 		{"unknown flag", []string{"-nope"}, 2},
 		{"unknown type", []string{"-types", "NOPE", "127.0.0.1", "example.test"}, 2},
+		{"port", []string{"-port", "0", "127.0.0.1", "example.test"}, 2},
+		{"port in the server", []string{"127.0.0.1:99999", "example.test"}, 2},
+		{"TLS port", []string{"-tls-port", "70000", "127.0.0.1", "example.test"}, 2},
+		{"timeout", []string{"-timeout", "0s", "127.0.0.1", "example.test"}, 2},
+		{"samples", []string{"-samples", "0", "127.0.0.1", "example.test"}, 2},
+		{"DoH without TLS", []string{"-doh-url", "http://127.0.0.1/dns-query", "127.0.0.1", "example.test"}, 2},
+		{"bad address", []string{"[2001:db8::zz]", "example.test"}, 2},
 		{"help", []string{"-h"}, 0},
 		{"version", []string{"-version"}, 0},
 	}

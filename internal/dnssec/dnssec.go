@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -75,13 +76,32 @@ func (k Key) Bits() int {
 }
 
 // Supported reports whether signatures of the algorithm can be verified here.
-// Zones signed only with others are treated as unsigned (RFC 4035 section 5.2).
+// Resolvers treat zones signed only with others that they do not know as unsigned
+// (RFC 4035 section 5.2); here that only means that nothing can be said.
 func Supported(algorithm uint8) bool {
 	switch algorithm {
 	case 5, 7, 8, 10, 13, 14, 15:
 		return true
 	}
 	return false
+}
+
+// ActiveDS leaves out the SHA-1 records of a DS set that also has SHA-2, which a
+// validator should not follow: otherwise whoever can forge a SHA-1 digest would
+// get around the better one. RFC 4509 section 3 says so about SHA-256; SHA-384 is
+// treated in the same way.
+func ActiveDS(ds [][]byte) [][]byte {
+	better := slices.ContainsFunc(ds, func(d []byte) bool { return len(d) > 4 && (d[3] == 2 || d[3] == 4) && Supported(d[2]) })
+	if !better {
+		return ds
+	}
+	var out [][]byte
+	for _, d := range ds {
+		if len(d) > 4 && d[3] != 1 {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // Sig is an RRSIG record.

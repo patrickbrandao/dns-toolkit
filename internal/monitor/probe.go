@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/report"
@@ -80,29 +81,19 @@ func evaluate(s sensor.Sensor, target string, m *dnsmsg.Message, lat time.Durati
 		if !m.RA() {
 			return "server does not offer recursion (RA=0)"
 		}
-		got := map[string]bool{}
-		for _, rr := range m.Answers {
-			if rr.Type == s.RecordType() {
-				got[canonical(m.RRText(rr))] = true
-			}
-		}
+		typ := dnsmsg.TypeName(s.RecordType())
+		got := answer.FromMessage(m).Values(typ)
 		if len(got) == 0 {
 			return "no " + s.Record + " record in the answer"
 		}
-		for _, want := range s.Expect {
-			if !got[canonical(want)] {
-				return fmt.Sprintf("expected value %q is missing from the answer", want)
-			}
+		if want, missing := answer.Missing(typ, got, s.Expect); missing {
+			return fmt.Sprintf("expected value %q is missing from the answer", want)
 		}
 	}
 	if max := time.Duration(s.MaxLatency); max > 0 && lat > max {
 		return fmt.Sprintf("latency %.1f ms exceeds the %s limit", report.Millis(lat), max)
 	}
 	return ""
-}
-
-func canonical(s string) string {
-	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), "."))
 }
 
 func findSOA(m *dnsmsg.Message, domain string) (dnsmsg.SOA, bool) {

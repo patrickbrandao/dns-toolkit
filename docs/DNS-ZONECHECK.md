@@ -25,7 +25,7 @@ confia, use `-no-include`.
 | `zone.digest` | ZONEMD confere (RFC 8976) | não |
 | `data.targets`, `data.occluded`, `data.duplicates` | Destinos de MX e SRV, dados escondidos, repetidos | não |
 | `data.ttl-equal`, `data.ttl-range` | TTL igual no conjunto e razoável | não |
-| `data.hostnames`, `data.wildcards`, `data.mail` | Nomes, curingas, SPF e DMARC | não |
+| `data.hostnames`, `data.wildcards`, `data.mail` | Nomes, curingas e SPF | não |
 | `dnssec.signed`, `dnssec.keys`, `dnssec.algorithms` | Assinatura e chaves | não |
 | `dnssec.signatures`, `dnssec.signature-ttl`, `dnssec.expires`, `dnssec.stray` | Todas as assinaturas, com prazo | não |
 | `dnssec.chain`, `dnssec.denial-ttl`, `dnssec.nsec3` | Cadeia NSEC ou NSEC3 completa | não |

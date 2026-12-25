@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -88,6 +89,26 @@ Flags:
 	if fs.NArg() < 2 {
 		fmt.Fprintln(os.Stderr, "error: need a DNS server and at least one name")
 		fs.Usage()
+		return 2
+	}
+
+	usage := ""
+	switch {
+	case o.port < 1 || o.port > 65535:
+		usage = fmt.Sprintf("invalid -port %d", o.port)
+	case o.tlsPort < 1 || o.tlsPort > 65535:
+		usage = fmt.Sprintf("invalid -tls-port %d", o.tlsPort)
+	case o.timeout <= 0:
+		usage = "the timeout must be positive"
+	case o.samples < 1:
+		usage = "-samples must be at least 1"
+	case o.dohURL != "":
+		if u, err := url.Parse(o.dohURL); err != nil || u.Scheme != "https" || u.Hostname() == "" {
+			usage = "-doh-url must start with https:// (RFC 8484 §5)"
+		}
+	}
+	if usage != "" {
+		fmt.Fprintln(os.Stderr, "error:", usage)
 		return 2
 	}
 

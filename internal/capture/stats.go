@@ -56,6 +56,12 @@ var Filters = map[string]struct {
 	"nxdomain":  {"answers with NXDOMAIN", func(_ dnsmsg.Question, rc int, resp bool) bool { return resp && rc == dnsmsg.RcodeNXDomain }},
 }
 
+// OnlyResponses reports whether the filter chooses by the answer, so that no
+// query passes.
+func OnlyResponses(filter string) bool {
+	return filter == "refused" || filter == "servfail" || filter == "nxdomain"
+}
+
 // Select chooses the messages to count.
 type Select struct {
 	Filter string       // a name of Filters
@@ -145,6 +151,9 @@ type Stats struct {
 	Levels  int           // labels of the names in the table of names
 	Timeout time.Duration // a query without answer for this long is lost
 	Mask    bool          // hide the last part of client addresses
+	// ByResponse counts names, clients and servers from the responses, for when
+	// only they are chosen.
+	ByResponse bool
 
 	first, last                                time.Time
 	queries, responses, malformed, truncated   int
@@ -226,7 +235,7 @@ func (s *Stats) Add(e Event) {
 		return
 	}
 	m := e.Msg
-	q, hasQuestion := m.FirstQuestion()
+	q, _ := m.FirstQuestion()
 	client, srv := e.Src, e.Dst
 	if m.QR() {
 		client, srv = srv, client
@@ -253,6 +262,10 @@ func (s *Stats) Add(e Event) {
 		if m.TC() {
 			s.truncated++
 		}
+		if s.ByResponse {
+			s.about(e, srv, client)
+			return
+		}
 		if !ok {
 			s.unmatched++
 			return
@@ -270,29 +283,13 @@ func (s *Stats) Add(e Event) {
 	}
 	s.queries++
 	peer.queries++
-	s.table("opcodes").add(query.OpcodeName(m.Opcode()))
-	s.table("transports").add(transport(e))
 	if opt, ok := m.OPT(); ok {
 		s.edns++
 		if info, err := dnsmsg.ParseOPT(opt); err == nil && info.DO {
 			s.do++
 		}
 	}
-	who := s.host(client.Addr(), true)
-	s.table("clients").add(who)
-	s.table("servers").add(at)
-	s.table("flows").add(who + " → " + at)
-	if hasQuestion {
-		name := Level(q.Name, s.Levels)
-		s.table("types").add(dnsmsg.TypeName(q.Type))
-		s.table("names").add(name)
-		s.table("client_names").add(who + " " + name)
-		for _, f := range []string{"unknown-tlds", "a-for-a", "rfc1918-ptr", "qtype-any"} {
-			if Filters[f].Match(q, 0, false) {
-				s.table("suspects").add(f + ": " + Filters[f].Text)
-			}
-		}
-	}
+	s.about(e, srv, client)
 	if ok {
 		s.repeated++
 		return // measured from the first
@@ -303,6 +300,29 @@ func (s *Stats) Add(e Event) {
 	}
 	if len(s.waiting) < maxKeys {
 		s.waiting[key] = e.Time
+	}
+}
+
+// about counts who asked what and to whom.
+func (s *Stats) about(e Event, srv, client netip.AddrPort) {
+	s.table("opcodes").add(query.OpcodeName(e.Msg.Opcode()))
+	s.table("transports").add(transport(e))
+	who, at := s.host(client.Addr(), true), s.host(srv.Addr(), false)
+	s.table("clients").add(who)
+	s.table("servers").add(at)
+	s.table("flows").add(who + " → " + at)
+	q, ok := e.Msg.FirstQuestion()
+	if !ok {
+		return
+	}
+	name := Level(q.Name, s.Levels)
+	s.table("types").add(dnsmsg.TypeName(q.Type))
+	s.table("names").add(name)
+	s.table("client_names").add(who + " " + name)
+	for _, f := range []string{"unknown-tlds", "a-for-a", "rfc1918-ptr", "qtype-any"} {
+		if Filters[f].Match(q, 0, false) {
+			s.table("suspects").add(f + ": " + Filters[f].Text)
+		}
 	}
 }
 

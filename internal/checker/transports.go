@@ -2,7 +2,9 @@ package checker
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -184,6 +186,10 @@ func checkTCPReuse(r *report.Report, c *client.Client, name string) {
 			idErrs = append(idErrs, "ID mismatch")
 			continue
 		}
+		if issues := m.ResponseIssues(name, dnsmsg.TypeA); len(issues) > 0 {
+			idErrs = append(idErrs, issues...)
+			continue
+		}
 		ok++
 	}
 	lat := time.Since(start)
@@ -195,6 +201,9 @@ func checkTCPReuse(r *report.Report, c *client.Client, name string) {
 	add(r, chkTCPReuse, name, report.StatusWarn, "connection reuse failed: "+strings.Join(idErrs, "; "),
 		"RFC 7766 §6.2.1", lat)
 }
+
+// alpnRFC is where "dot" comes from: RFC 7858 itself does not mention it.
+const alpnRFC = "RFC 7858 (IANA ALPN registry)"
 
 func checkDoT(r *report.Report, c *client.Client, name string) {
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
@@ -211,29 +220,37 @@ func checkDoT(r *report.Report, c *client.Client, name string) {
 		}
 		add(r, chkDoT, name, report.StatusWarn,
 			detail, "RFC 7858", 0)
+		if sess != nil && sess.VerifyErr != nil {
+			untested(r) // it speaks TLS, and nothing was asked
+		}
 		return
 	}
 	ver := tls.VersionName(sess.Version)
 	detail := fmt.Sprintf("TLS %s, cipher %s, ALPN=%q, %s",
 		ver, tls.CipherSuiteName(sess.CipherSuite), sess.NegotiatedALPN, responseDetail(m, sess.Response))
-	add(r, chkDoT, name, report.StatusPass,
+	status := report.StatusPass
+	if issues := m.ResponseIssues(name, dnsmsg.TypeA); len(issues) > 0 {
+		status = report.StatusWarn
+		detail += "; " + strings.Join(issues, "; ")
+	}
+	add(r, chkDoT, name, status,
 		detail, "RFC 7858", sess.Latency)
 
 	if sess.NegotiatedALPN != "dot" {
 		add(r, chkDoTALPN, name, report.StatusWarn,
 			fmt.Sprintf("server negotiated ALPN %q instead of \"dot\"", sess.NegotiatedALPN),
-			"RFC 7858 §3.1", 0)
+			alpnRFC, 0)
 	} else {
 		add(r, chkDoTALPN, name, report.StatusPass,
-			"ALPN \"dot\" negotiated", "RFC 7858 §3.1", 0)
+			"ALPN \"dot\" negotiated", alpnRFC, 0)
 	}
 	if c.Insecure {
 		add(r, chkDoTCert, name, report.StatusWarn,
-			"certificate verification disabled by --insecure", "RFC 7858 §4.1", 0)
+			"certificate verification disabled by --insecure", "RFC 8310 §8.1", 0)
 	} else if sess.Cert != nil {
 		add(r, chkDoTCert, name, report.StatusPass,
 			fmt.Sprintf("certificate valid for %q until %s", serverName,
-				sess.Cert.NotAfter.UTC().Format("2006-01-02")), "RFC 7858 §4.1", 0)
+				sess.Cert.NotAfter.UTC().Format("2006-01-02")), "RFC 8310 §8.1", 0)
 	}
 }
 
@@ -243,7 +260,16 @@ func checkDoH(r *report.Report, c *client.Client, name string, post bool) {
 	if post {
 		label, query, validation = "DoH POST", chkDoHPost, chkDoHPostValid
 	}
+	if u, err := url.Parse(c.DoHURL); err != nil || u.Scheme != "https" {
+		add(r, query, name, report.StatusWarn,
+			fmt.Sprintf("%s not made: %s is not an https URL", label, c.DoHURL), "RFC 8484 §5", 0)
+		untested(r)
+		return
+	}
 	m, res, err := c.ExchangeDoH(spec, post)
+	if err == nil && res.TLS == nil {
+		err = errors.New("redirected to an address without TLS")
+	}
 	if err != nil {
 		detail := fmt.Sprintf("%s at %s unavailable: %s", label, c.DoHURL, client.DescribeErr(err))
 		add(r, query, name, report.StatusWarn,

@@ -88,7 +88,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if _, ok := capture.Filters[*filter]; *filter != "" && !ok {
 		return a.Fail("unknown filter %q; there are: %s", *filter, strings.Join(filters, ", "))
 	}
-	o.sel.Filter = *filter
+	o.sel.Filter, o.stats.ByResponse = *filter, capture.OnlyResponses(*filter)
 	for _, p := range strings.Split(*ports, ",") {
 		n, err := strconv.ParseUint(strings.TrimSpace(p), 10, 16)
 		if err != nil || n == 0 {

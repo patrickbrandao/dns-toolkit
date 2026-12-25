@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"bytes"
 	"fmt"
 
 	"dnstoolkit/internal/client"
@@ -29,6 +30,7 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 			add(r, chkTruncation, name, report.StatusWarn,
 				fmt.Sprintf("%s: %s", dnsmsg.TypeName(t), client.DescribeErr(err)),
 				"RFC 1035 §4.2.1", lat)
+			untested(r)
 			continue
 		}
 		if m.TC() {
@@ -89,13 +91,18 @@ func checkANY(r *report.Report, c *client.Client, name string) {
 					len(m.Answers), len(types)), "RFC 8482 §4.1", lat)
 			return
 		}
+		if len(m.Answers) == 0 && !m.TC() {
+			add(r, chkANY, name, report.StatusInfo,
+				"ANY answered without records; the size of the answer was not exercised", "RFC 8482 §3", lat)
+			return
+		}
 		add(r, chkANY, name, report.StatusPass,
 			fmt.Sprintf("minimal ANY response: %d answer(s), %dB, rcode=NOERROR", len(m.Answers), len(raw)),
 			"RFC 8482", lat)
 	case dnsmsg.RcodeNotImp, dnsmsg.RcodeRefused:
 		add(r, chkANY, name, report.StatusInfo,
-			fmt.Sprintf("ANY answered with %s (allowed for authoritative servers, RFC 8482 §4.3)", m.ExtendedRcodeName()),
-			"RFC 8482 §4.3", lat)
+			fmt.Sprintf("ANY answered with %s; a small answer is better, because resolvers can cache it", m.ExtendedRcodeName()),
+			"RFC 8482 §3", lat)
 	default:
 		add(r, chkANY, name, report.StatusWarn,
 			"ANY answered with "+m.ExtendedRcodeName(), "RFC 8482", lat)
@@ -114,7 +121,7 @@ func checkCaseEcho(r *report.Report, c *client.Client, name string) {
 		return
 	}
 	expected := dnsmsg.ToggleCase(name)
-	if q, ok := m.FirstQuestion(); ok && q.Name == expected {
+	if q, ok := m.FirstQuestion(); ok && sameBytes(q.Name, expected) {
 		add(r, chkCaseEcho, name, report.StatusInfo,
 			"server preserves the exact QNAME case (0x20 compatible)",
 			"draft-vixie-dnsext-dns0x20", lat)
@@ -123,4 +130,14 @@ func checkCaseEcho(r *report.Report, c *client.Client, name string) {
 			"server normalises QNAME case (legal, 0x20 not supported)",
 			"RFC 1035 §2.3.3", lat)
 	}
+}
+
+// sameBytes reports whether two names are equal, letter case included.
+func sameBytes(a, b string) bool {
+	x, err := dnsmsg.PackName(a)
+	if err != nil {
+		return false
+	}
+	y, err := dnsmsg.PackName(b)
+	return err == nil && bytes.Equal(x, y)
 }

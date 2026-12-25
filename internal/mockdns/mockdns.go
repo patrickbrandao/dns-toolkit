@@ -83,6 +83,9 @@ type Server struct {
 	wg         sync.WaitGroup
 	closeOnce  sync.Once
 	closed     chan struct{}
+
+	mu    sync.Mutex
+	conns map[net.Conn]bool // open, over TCP and TLS
 }
 
 // listen opens the UDP and TCP sockets. When the system chooses the port, TCP
@@ -223,6 +226,14 @@ func Start(opts Options) (*Server, error) {
 func (s *Server) Stop() {
 	s.closeOnce.Do(func() {
 		close(s.closed)
+		s.mu.Lock()
+		for c := range s.conns {
+			if t, ok := c.(*tls.Conn); ok {
+				c = t.NetConn() // closing the TLS session could wait for the client
+			}
+			c.Close() // clients may keep them open for long
+		}
+		s.mu.Unlock()
 		if s.udpConn != nil {
 			s.udpConn.Close()
 		}
@@ -293,6 +304,10 @@ func (s *Server) serveTCP(ln net.Listener) {
 		go func() {
 			defer s.wg.Done()
 			defer conn.Close()
+			if !s.track(conn) {
+				return
+			}
+			defer s.untrack(conn)
 			_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 			for {
 				var l [2]byte
@@ -321,6 +336,28 @@ func (s *Server) serveTCP(ln net.Listener) {
 			}
 		}()
 	}
+}
+
+// track remembers conn, so that Stop closes it. It is false after Stop.
+func (s *Server) track(conn net.Conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.closed:
+		return false
+	default:
+	}
+	if s.conns == nil {
+		s.conns = map[net.Conn]bool{}
+	}
+	s.conns[conn] = true
+	return true
+}
+
+func (s *Server) untrack(conn net.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.conns, conn)
 }
 
 func (s *Server) handleDoH(w http.ResponseWriter, req *http.Request) {

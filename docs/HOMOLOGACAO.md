@@ -1,5 +1,9 @@
 # Homologação
 
+Execução de 25/12/2026, versão 1.9.3, com o BIND 9.20.32: **182 casos aprovados, nenhum
+reprovado**. Outros 12 não se aplicam ao ambiente. A aprovação do responsável do projeto para
+esta versão ainda não foi registrada.
+
 Execução de 25/12/2026, versão 1.9.2, com o BIND 9.20.32: **182 casos aprovados, nenhum
 reprovado**. Outros 12 não se aplicam ao ambiente. A aprovação do responsável do projeto para
 esta versão ainda não foi registrada.

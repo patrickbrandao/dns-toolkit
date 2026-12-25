@@ -140,6 +140,9 @@ func Run(cfg Config) (*report.Report, []Outcome) {
 			}
 		}
 		switch {
+		case len(records) == 0 && (a.Status == Bogus || a.Status == Indeterminate):
+			add(chkTLSA, d.Owner(), report.StatusSkip, "not known: the answer is %s: %s", a.Status, a.Reason)
+			continue
 		case len(records) == 0:
 			add(chkTLSA, d.Owner(), report.StatusFail, "there is no TLSA record")
 			continue

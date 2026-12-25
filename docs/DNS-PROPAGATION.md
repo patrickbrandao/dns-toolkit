@@ -19,7 +19,8 @@ docker run --rm tmsoftbrasil/dns-propagation www.example.com
   partir da raiz. Funciona também para nomes removidos: a resposta atual passa a ser
   NXDOMAIN. Se o nome é um CNAME, é o CNAME que se compara, não o endereço final.
 - **Com `-expect`**, a resposta precisa conter todos os valores informados (repita a flag
-  para mais de um).
+  para mais de um). Endereços IPv6 valem em qualquer forma; um valor que não serve para o tipo é
+  recusado.
 
 O tipo precisa ser de um registro: `ANY`, `AXFR` e outros tipos que só existem em consultas são
 recusados, porque a resposta deles não pode ser comparada.
@@ -29,7 +30,7 @@ recusados, porque a resposta deles não pode ser comparada.
 | Estado | Significado |
 |---|---|
 | `current` | Tem a resposta atual |
-| `outdated` | Tem outra resposta; o tempo mostrado é o que resta no cache dele |
+| `outdated` | Tem outra resposta; o tempo mostrado é o que resta, no cache dele, para o registro que está diferente |
 | `failing` | Respondeu SERVFAIL ou outro erro: não consegue resolver o nome |
 | `unavailable` | Não respondeu ou recusou a consulta; não conta contra nem a favor |
 
@@ -48,7 +49,7 @@ de uso.
 | `-resolvers-file` | — | Arquivo com um `servidor [nome]` por linha |
 | `-list` | — | Mostra a lista embutida |
 | `-wait` | `0` | Repete até completar, no máximo por este tempo |
-| `-interval` | `30s` | Intervalo com `-wait`; mínimo de 5 s |
+| `-interval` | `30s` | Intervalo com `-wait`; mínimo de 5 s. A última verificação é no fim do prazo |
 | `-timeout` | `3s` | Limite por consulta; por UDP há uma segunda tentativa |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-root`, `-port` | Internet | Outra raiz e porta dos servidores da zona (laboratório) |

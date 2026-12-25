@@ -33,5 +33,9 @@ repetir), `-digests` (padrão `2,4`), `-dir`, `-period` (padrão `90d`), `-offli
 
 Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
 
+Chaves de algoritmos sem suporte, como Ed448, aparecem, mas suas assinaturas não são conferidas: o
+resultado é `SKIP`, não falha. Um DS com SHA-1 não vale quando há outro com SHA-256
+(RFC 4509 §3) ou, pelo mesmo motivo, SHA-384. `-digests` escolhe também o DS mostrado para as chaves de uma zona.
+
 Códigos de saída: `0` = conferido, mesmo com achados; `1` = nada pôde ser conferido, ou há
 falha ou aviso com `-strict`; `2` = erro de uso.

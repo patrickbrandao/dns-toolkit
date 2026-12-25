@@ -58,23 +58,37 @@ func Pipeline(srv answer.Server, qs []Query) (replies []*Reply, errs []error, or
 		}
 		sent <- nil
 	}()
-	for range qs {
+	strays := 0 // answers to nothing that was asked
+	for left := len(qs); left > 0; {
 		resp, rerr := conn.Receive()
+		if rerr == nil && strays > len(qs) {
+			rerr = errors.New("too many answers with an ID that was not expected")
+		}
 		if rerr != nil {
 			for i := range qs {
-				if replies[i] == nil {
+				if replies[i] == nil && errs[i] == nil {
 					errs[i] = fmt.Errorf("the connection ended after %d answers: %w", len(order), rerr)
+					if strays > 0 {
+						errs[i] = fmt.Errorf("%w (%d answers had an ID that was not expected)", errs[i], strays)
+					}
 				}
 			}
 			break
 		}
+		// A bad answer says nothing about the others.
+		i, ok := 0, false
+		if len(resp) >= 2 {
+			i, ok = byID[binary.BigEndian.Uint16(resp)]
+		}
+		if !ok || replies[i] != nil || errs[i] != nil {
+			strays++
+			continue
+		}
+		left--
 		m, uerr := dnsmsg.Unpack(resp)
 		if uerr != nil {
-			return nil, nil, nil, fmt.Errorf("%w: %w", client.ErrMalformed, uerr)
-		}
-		i, ok := byID[m.ID]
-		if !ok || replies[i] != nil {
-			return nil, nil, nil, fmt.Errorf("an answer has the ID %d, which was not expected", m.ID)
+			errs[i] = fmt.Errorf("%w: %w", client.ErrMalformed, uerr)
+			continue
 		}
 		replies[i] = &Reply{Msg: m, Transport: srv.Transport, Latency: time.Since(start), TLS: conn.TLSState()}
 		if qs[i].Key != nil {

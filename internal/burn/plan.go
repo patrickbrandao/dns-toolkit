@@ -121,9 +121,10 @@ type Plan struct {
 	cycleLen   uint64
 	cycleOver  bool
 	baseNames  int
-	totalNames int // before sharding
-	ampTypes   []uint16
+	totalNames int      // before sharding
+	ampTypes   []uint16 // nil: the ones of each name
 	chaosTypes []uint16
+	explicit   map[string]bool // flags given by the user
 }
 
 // PlanSummary describes the compiled workload for text and JSON output.
@@ -362,10 +363,15 @@ func (p *Plan) ApplyProfile(explicit map[string]bool) error {
 	if p.Profile == "" {
 		p.Profile = ProfileClassic
 	}
+	p.explicit = explicit
 	setIf := func(flag string, fn func()) {
 		if !explicit[flag] {
 			fn()
 		}
+	}
+	// Without EDNS there is no DO: -noedns wins over what the profile wants.
+	setDO := func() {
+		setIf("dnssec", func() { p.DO = !p.NoEDNS })
 	}
 	switch p.Profile {
 	case ProfileClassic:
@@ -375,8 +381,11 @@ func (p *Plan) ApplyProfile(explicit map[string]bool) error {
 		setIf("random-depth", func() { p.RandomDepth = 1 })
 		setIf("random-mode", func() { p.RandomMode = RandAlnum })
 	case ProfileCacheHit:
-		// Minimal overhead for raw PPS / socket queue / RRL stress.
-		setIf("noedns", func() { p.NoEDNS = true })
+		// Minimal overhead for raw PPS / socket queue / RRL stress, unless
+		// something that needs EDNS was asked for.
+		setIf("noedns", func() {
+			p.NoEDNS = !p.DO && !p.Cookie && p.PayloadPad == 0 && !explicit["edns-size"]
+		})
 	case ProfileCacheMiss:
 		setIf("random-sub", func() { p.RandomSubLen = 8 })
 		setIf("random-depth", func() { p.RandomDepth = 3 })
@@ -391,13 +400,13 @@ func (p *Plan) ApplyProfile(explicit map[string]bool) error {
 		setIf("random-mode", func() { p.RandomMode = RandHex })
 	case ProfileAmpHeavy:
 		setIf("edns-size", func() { p.EDNSSize = 4096 })
-		setIf("dnssec", func() { p.DO = true })
+		setDO()
 		setIf("types", func() {
 			codes, names, _ := ParseTypes("ANY,TXT,DNSKEY,RRSIG,MX,NS,SOA")
 			p.DefaultTypes, p.Types = codes, names
 		})
 	case ProfileDNSSECCPU:
-		setIf("dnssec", func() { p.DO = true })
+		setDO()
 		setIf("edns-size", func() { p.EDNSSize = 1232 })
 		setIf("random-sub", func() { p.RandomSubLen = 8 })
 		setIf("random-depth", func() { p.RandomDepth = 1 })
@@ -410,7 +419,7 @@ func (p *Plan) ApplyProfile(explicit map[string]bool) error {
 		setIf("random-depth", func() { p.RandomDepth = 1 })
 		setIf("zipf", func() { p.Zipf = 1.1 })
 		setIf("edns-size", func() { p.EDNSSize = 1232 })
-		setIf("dnssec", func() { p.DO = true })
+		setDO()
 	default:
 		return fmt.Errorf("unknown profile %q (available: %s)", p.Profile, strings.Join(Profiles, ", "))
 	}
@@ -558,6 +567,9 @@ func (p *Plan) Compile() error {
 		p.zipfCDF = cdf
 	}
 
+	if p.explicit["types"] {
+		return nil
+	}
 	p.ampTypes = []uint16{dnsmsg.TypeANY, dnsmsg.TypeTXT, dnsmsg.TypeDNSKEY, dnsmsg.TypeMX, dnsmsg.TypeNS}
 	p.chaosTypes = []uint16{dnsmsg.TypeA, dnsmsg.TypeAAAA, dnsmsg.TypeTXT, dnsmsg.TypeMX, dnsmsg.TypeNS, dnsmsg.TypeSOA, dnsmsg.TypeSRV, dnsmsg.TypeCAA}
 	return nil
@@ -648,13 +660,17 @@ type workerGen struct {
 	alphabet string
 	// deterministic cursor for cycling
 	entryIdx  int
+	entryStep int
 	prefixIdx int
 	typeIdx   int
 	flags     uint16
 	optFixed  []byte // pre-encoded OPT RR when cookie is disabled
 }
 
-func newWorkerGen(p *Plan, seed uint64, startOffset int) *workerGen {
+// newWorkerGen makes the generator of one worker, from 0 to workers-1. Each one
+// takes the names that are workers apart, so that they do not all ask for the
+// same ones at about the same time.
+func newWorkerGen(p *Plan, seed uint64, worker, workers int) *workerGen {
 	var flags uint16
 	if p.Recursive {
 		flags |= dnsmsg.FlagRD
@@ -669,7 +685,8 @@ func newWorkerGen(p *Plan, seed uint64, startOffset int) *workerGen {
 		flags:    flags,
 	}
 	if len(p.Entries) > 0 {
-		g.entryIdx = startOffset % len(p.Entries)
+		g.entryIdx = worker % len(p.Entries)
+		g.entryStep = workers % len(p.Entries)
 	}
 	if !p.NoEDNS && !p.Cookie {
 		g.optFixed = encodeOPT(p.EDNSSize, p.DO, false, 0, p.PayloadPad)
@@ -786,23 +803,20 @@ func (g *workerGen) nextPacket(buf []byte, txID uint16) (pkt []byte, qtype uint1
 		switch {
 		case roll < 40:
 			addRandom = false
-			qtype = entry.Types[int(g.rng.next()%uint64(len(entry.Types)))]
+			qtype = g.pickType(nil, entry)
 		case roll < 80:
-			addRandom = true
-			if randLen == 0 {
-				randLen = 10
-			}
-			qtype = p.chaosTypes[int(g.rng.next()%uint64(len(p.chaosTypes)))]
+			qtype = g.pickType(p.chaosTypes, entry)
 		case roll < 90:
 			addRandom = false
-			useEDNS = true
-			ednsSize = 4096
-			doFlag = true
-			qtype = p.ampTypes[int(g.rng.next()%uint64(len(p.ampTypes)))]
+			if !p.explicit["edns-size"] {
+				ednsSize = 4096
+			}
+			doFlag = p.DO || !p.explicit["dnssec"]
+			qtype = g.pickType(p.ampTypes, entry)
 		default:
 			addRandom = false
-			caseRand = true
-			qtype = p.chaosTypes[int(g.rng.next()%uint64(len(p.chaosTypes)))]
+			caseRand = p.CaseRand || !p.explicit["case-rand"]
+			qtype = g.pickType(p.chaosTypes, entry)
 		}
 	} else {
 		if p.zipfCDF != nil {
@@ -822,9 +836,9 @@ func (g *workerGen) nextPacket(buf []byte, txID uint16) (pkt []byte, qtype uint1
 				g.prefixIdx++
 				if g.prefixIdx >= len(p.Prefixes) {
 					g.prefixIdx = 0
-					g.entryIdx++
+					g.entryIdx += g.entryStep
 					if g.entryIdx >= len(p.Entries) {
-						g.entryIdx = 0
+						g.entryIdx -= len(p.Entries)
 					}
 				}
 			}
@@ -952,6 +966,14 @@ func (g *workerGen) nextPacket(buf []byte, txID uint16) (pkt []byte, qtype uint1
 		pkt, mac = p.Key.Sign(pkt, nil, time.Now())
 	}
 	return pkt, qtype, mac
+}
+
+// pickType takes one of types, or of the ones of the entry when there is none.
+func (g *workerGen) pickType(types []uint16, entry *Entry) uint16 {
+	if types == nil {
+		types = entry.Types
+	}
+	return types[int(g.rng.next()%uint64(len(types)))]
 }
 
 func (g *workerGen) pickEntry(useZipf bool) *Entry {

@@ -185,11 +185,12 @@ func FromMessage(m *dnsmsg.Message) Answer {
 
 // data renders RDATA so that equal records give equal text.
 func data(m *dnsmsg.Message, rr dnsmsg.RR) string {
-	text := m.RRText(rr)
-	switch rr.Type {
-	case dnsmsg.TypeNS, dnsmsg.TypeCNAME, dnsmsg.TypePTR, dnsmsg.TypeMX, dnsmsg.TypeSRV, dnsmsg.TypeSOA:
-		return strings.ToLower(text)
+	if raw, err := m.Expand(rr); err == nil {
+		if raw, err = dnsmsg.LowerNames(rr.Type, raw); err == nil {
+			rr.Data, rr.DataOffset, m = raw, 0, &dnsmsg.Message{Wire: raw}
+		}
 	}
+	text := m.RRText(rr)
 	if strings.HasPrefix(text, `\# `) { // RRText shortens types it does not know
 		return fmt.Sprintf(`\# %d %s`, len(rr.Data), strings.ToUpper(hex.EncodeToString(rr.Data)))
 	}

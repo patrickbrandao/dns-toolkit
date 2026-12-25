@@ -127,6 +127,11 @@ func TestProbeAgainstMock(t *testing.T) {
 	if r := Probe(s, "example.test"); !r.OK {
 		t.Errorf("expected value rejected: %+v", r)
 	}
+	six := mk(sensor.Recursive, "udp", "example.test")
+	six.Record, six.Expect = "AAAA", []string{"2001:0db8:0::10"}
+	if r := Probe(six, "example.test"); !r.OK {
+		t.Errorf("another way to write the address: %+v", r)
+	}
 	s.Expect = []string{"192.0.2.99"}
 	fail(s, "example.test", "192.0.2.99")
 	s.Expect, s.MaxLatency = nil, 1

@@ -48,3 +48,5 @@ arquivo que o `tsig-keygen` gera.
 Códigos de saída: `0` = todas as perguntas tiveram resposta, mesmo NXDOMAIN; `1` = alguma
 ficou sem resposta, a transferência falhou, a TSIG não confere ou o RCODE não é o esperado;
 `2` = erro de uso.
+
+Uma transferência de zona para com erro depois de 1 GiB ou de 1 hora.

@@ -59,7 +59,7 @@ func runDNSSEC(r *report.Report, c *client.Client, cfg Config) {
 					"RFC 4035 §3.1.1", lat)
 			}
 			add(r, chkADFlag, name, report.StatusInfo,
-				fmt.Sprintf("AD=%v with DO=1", m.AD()), "RFC 4035 §3.2.2", 0)
+				fmt.Sprintf("AD=%v with DO=1", m.AD()), "RFC 4035 §3.2.3", 0)
 		case dnsmsg.RcodeNXDomain:
 			add(r, chkDNSKEY, name, report.StatusInfo,
 				"NXDOMAIN for DNSKEY (name does not exist)", "RFC 4035", lat)

@@ -136,6 +136,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Services  []mdns.Service `json:"services,omitempty"`
 		Conflicts []string       `json:"conflicts,omitempty"`
 		Malformed []string       `json:"malformed,omitempty"`
+		Skipped   int            `json:"questions_skipped,omitempty"`
 	}{Tool: version.Version}
 	if len(qs) > 0 {
 		if err = s.Ask(qs...); err == nil {
@@ -155,6 +156,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	out.Conflicts, out.Malformed = s.Conflicts(), s.Malformed
 	faults := len(out.Conflicts) + len(out.Malformed)
+	if out.Skipped = s.Skipped; out.Skipped > 0 {
+		faults++
+		fmt.Fprintf(stderr, "warning: the network announces too many services: %d question(s) were not asked, so the list is not complete\n", out.Skipped)
+	}
 	for _, sv := range out.Services {
 		if sv.Problem != "" {
 			faults++

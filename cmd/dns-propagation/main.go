@@ -89,10 +89,14 @@ Flags:
 		return 0
 	}
 	if *list && o.JSON() {
-		_ = o.WriteJSON(struct {
+		err := o.WriteJSON(struct {
 			Tool      string   `json:"tool_version"`
 			Resolvers []string `json:"resolvers"`
 		}{version.Version, propagation.PublicResolvers}, "resolvers")
+		if err != nil {
+			fmt.Fprintln(stderr, "error: writing JSON:", err)
+			return 1
+		}
 		return 0
 	}
 	if *list {
@@ -128,6 +132,12 @@ Flags:
 	q := questions[0]
 	if t, _ := dnsmsg.TypeByName(q.Type); t == dnsmsg.TypeOPT || t >= 128 && t <= 255 {
 		return fail("%s is not the type of a record: ask for one type, such as A or MX", q.Type)
+	}
+
+	for _, v := range expect {
+		if err := answer.CheckValue(q.Type, v); err != nil {
+			return fail("-expect: %v", err)
+		}
 	}
 
 	lines := propagation.PublicResolvers
@@ -168,13 +178,17 @@ Flags:
 	deadline := time.Now().Add(*wait)
 	for {
 		round, err := check()
-		if err == nil && round.Complete || time.Until(deadline) < *interval {
+		pause := min(*interval, time.Until(deadline)) // the last check is at the deadline
+		if err == nil && round.Complete || pause <= 0 {
 			if err != nil {
 				fmt.Fprintln(stderr, "error:", err)
 				return 1
 			}
 			if o.JSON() {
-				printJSON(o, q, round)
+				if err := printJSON(o, q, round); err != nil {
+					fmt.Fprintln(stderr, "error: writing JSON:", err)
+					return 1
+				}
 			} else {
 				printText(o.UI(), stdout, q, round)
 			}
@@ -186,13 +200,13 @@ Flags:
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 		} else {
-			fmt.Fprintf(stderr, "%s %s; next check in %s\n", round.Time.Format(time.RFC3339), summary(round), *interval)
+			fmt.Fprintf(stderr, "%s %s; next check in %s\n", round.Time.Format(time.RFC3339), summary(round), pause.Round(time.Second))
 		}
 		select {
 		case <-ctx.Done():
 			fmt.Fprintln(stderr, "interrupted")
 			return 1
-		case <-time.After(*interval):
+		case <-time.After(pause):
 		}
 	}
 }
@@ -209,8 +223,8 @@ func summary(r propagation.Round) string {
 	return s
 }
 
-func printJSON(o *cli.Output, q answer.Question, r propagation.Round) {
-	_ = o.WriteJSON(struct {
+func printJSON(o *cli.Output, q answer.Question, r propagation.Round) error {
+	return o.WriteJSON(struct {
 		Tool string `json:"tool_version"`
 		answer.Question
 		propagation.Round

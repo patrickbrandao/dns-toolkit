@@ -270,3 +270,35 @@ func TestCAATagIsEscaped(t *testing.T) {
 		}
 	}
 }
+
+// Only A to Z have another case in DNS (RFC 4343).
+func TestEqualNameIsASCII(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"WWW.Example.test", "www.example.TEST.", true}, {"a.test", "b.test", false},
+		{"\u212a.test", "k.test", false}, {"É.test", "é.test", false}, // Kelvin sign
+		{`\200.test`, `\201.test`, false}, {`\195\137.test`, `\195\169.test`, false},
+		{`\065.test`, "a.test", true}, {`a\.b.test`, `A\046b.test`, true},
+	} {
+		if got := EqualName(tc.a, tc.b); got != tc.want {
+			t.Errorf("%q and %q: %v", tc.a, tc.b, got)
+		}
+	}
+}
+
+// A name that does not end inside the RDATA is not part of the record.
+func TestNamesStopAtRDLENGTH(t *testing.T) {
+	wire := []byte("\x00\x0a\x04mail\x04test\x00")
+	for typ, data := range map[uint16]int{TypeMX: 2 + 5 + 2, TypeCNAME: 6, TypeNS: 6} {
+		off := 0
+		if typ != TypeMX {
+			off = 2
+		}
+		m := &Message{Wire: wire}
+		if got := m.RRText(RR{Type: typ, Data: wire[off : off+data], DataOffset: off}); !strings.Contains(got, "<bad-name>") {
+			t.Errorf("%s: %q", TypeName(typ), got)
+		}
+	}
+}

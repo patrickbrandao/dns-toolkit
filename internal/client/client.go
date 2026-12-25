@@ -32,6 +32,7 @@ type Client struct {
 	DoHURL        string         // full DoH endpoint (https://host/dns-query)
 	TLSServerName string         // SNI and certificate name for DoT
 	DoHServerName string         // SNI for DoH when the URL host is an IP
+	DoHAddr       string         // address to connect to for DoH, instead of the ones of the URL host
 	Insecure      bool           // skip TLS certificate verification
 	RootCAs       *x509.CertPool // default: the system's
 	// Pin is the SHA-256 of the public key the server must present (RFC 7858
@@ -290,6 +291,11 @@ func (c *Client) dohClient(serverName string) *http.Client {
 	d := c.dialer("tcp")
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if c.DoHAddr != "" {
+				if _, port, err := net.SplitHostPort(addr); err == nil {
+					addr = net.JoinHostPort(c.DoHAddr, port)
+				}
+			}
 			return d.DialContext(ctx, network+c.Family, addr)
 		},
 		TLSClientConfig:     c.tlsConfig(serverName, "http/1.1"),

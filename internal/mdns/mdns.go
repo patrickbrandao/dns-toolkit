@@ -24,8 +24,11 @@ type Session struct {
 	Net       Network
 	Wait      time.Duration // for the answers to each question
 	Malformed []string
+	// Skipped is how many questions Discover left out, above maxQuestions.
+	Skipped int
 
 	records []Record
+	asked   int
 	seen    map[string]bool
 }
 
@@ -128,8 +131,17 @@ func targets(rs []Record) []string {
 	return out
 }
 
+// maxQuestions bounds what Discover asks. Without it, one device that announces
+// thousands of services would hold the program for an hour.
+const maxQuestions = 1000
+
 // batch asks many questions, some at a time so as not to flood the network.
 func (s *Session) batch(qs []dnsmsg.Question) error {
+	if left := maxQuestions - s.asked; len(qs) > left {
+		s.Skipped += len(qs) - left
+		qs = qs[:left]
+	}
+	s.asked += len(qs)
 	for len(qs) > 0 {
 		n := min(len(qs), 50)
 		if err := s.Ask(qs[:n]...); err != nil {

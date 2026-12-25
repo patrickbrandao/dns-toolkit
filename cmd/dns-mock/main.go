@@ -123,7 +123,10 @@ func run(args []string) int {
 		info.Example = strings.Join(append(args, *host, srv.Zone), " ")
 	}
 	if out.JSON() {
-		_ = out.WriteJSON(info)
+		if err := out.WriteJSON(info); err != nil {
+			fmt.Fprintln(os.Stderr, prog+": writing JSON:", err)
+			return 1
+		}
 	} else {
 		info.print(out)
 	}
@@ -180,13 +183,17 @@ func runLab(out *cli.Output, port int) int {
 	}
 	example := fmt.Sprintf("dns-delegation -root %s -port %d lame.test", mockdns.LabRoot, port)
 	if out.JSON() {
-		_ = out.WriteJSON(struct {
+		err = out.WriteJSON(struct {
 			Tool    string   `json:"tool_version"`
 			Servers []string `json:"servers"` // the first one is the root
 			Zones   []string `json:"zones"`
 			Anchor  string   `json:"anchor"`
 			Example string   `json:"example"`
 		}{version.Version, addrs, labZones, mockdns.LabAnchor(), example}, "servers", "zones")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, prog+": writing JSON:", err)
+			return 1
+		}
 	} else {
 		w, p := out.Out, out.UI()
 		fmt.Fprintln(w, "delegation lab; root server on", p.Name(addrs[0]))
@@ -208,6 +215,7 @@ func waitSignal() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
+	signal.Stop(sig) // a second Ctrl-C ends the program at once
 }
 
 func splitAddr(addr string) (string, string, error) {

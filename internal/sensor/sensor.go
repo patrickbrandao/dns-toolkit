@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 )
@@ -154,6 +155,11 @@ func (s *Sensor) normalize() error {
 		if _, ok := dnsmsg.TypeByName(s.Record); !ok {
 			return fmt.Errorf("unknown record type %q", s.Record)
 		}
+		for _, v := range s.Expect {
+			if err := answer.CheckValue(dnsmsg.TypeName(s.RecordType()), v); err != nil {
+				return fmt.Errorf(`"expect": %w`, err)
+			}
+		}
 	case Authoritative:
 		if len(s.Domains) == 0 {
 			return errors.New(`an authoritative sensor needs "domains"`)
@@ -164,10 +170,22 @@ func (s *Sensor) normalize() error {
 	default:
 		return fmt.Errorf(`kind must be "recursive" or "authoritative", not %q`, s.Kind)
 	}
+	targets, seen := []string(nil), map[string]bool{}
 	for _, t := range s.Targets() {
-		if _, err := dnsmsg.SanitizeName(t); err != nil {
+		name, err := dnsmsg.SanitizeName(t)
+		if err != nil {
 			return err
 		}
+		// Twice the same name would count every failure twice.
+		if k := dnsmsg.LowerName(name); !seen[k] {
+			seen[k] = true
+			targets = append(targets, name)
+		}
+	}
+	if s.Kind == Authoritative {
+		s.Domains = targets
+	} else {
+		s.Names = targets
 	}
 	s.Transport = strings.ToLower(first(s.Transport, "udp"))
 	if !contains(client.Transports, s.Transport) {

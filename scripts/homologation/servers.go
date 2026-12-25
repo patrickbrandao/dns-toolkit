@@ -92,15 +92,30 @@ func docker(ctx context.Context, args ...string) (string, error) {
 
 var workDir string
 
-func startServers(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+// claimNetwork creates the network, which only one run at a time can have. The
+// addresses are the same in every run, so Docker refuses a second one even when
+// both start together.
+func claimNetwork(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	if _, err := exec.LookPath("docker"); err != nil {
 		return err
 	}
-	if out, err := docker(ctx, "network", "ls", "-q", "--filter", "name="+network); err != nil || strings.TrimSpace(out) != "" {
-		return fmt.Errorf("network %s already exists; is another run active? (%v)", network, err)
+	out, err := docker(ctx, "network", "ls", "-q", "--filter", "name="+network)
+	if err != nil {
+		return err
 	}
+	if strings.TrimSpace(out) != "" {
+		return fmt.Errorf("network %[1]s already exists: another run is active. If none is, a run was killed; clean up with:\n"+
+			"  docker rm -f $(docker ps -aq --filter label=%[2]s); docker network rm %[1]s", network, label)
+	}
+	_, err = docker(ctx, "network", "create", "--label", label, "--ipv6", "--subnet", net4+"0/24", "--subnet", net6+"/64", network)
+	return err
+}
+
+func startServers(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
 	if _, err := docker(ctx, "image", "inspect", bindImage); err != nil {
 		return fmt.Errorf("this needs the image; run: docker pull %s", bindImage)
 	}
@@ -141,9 +156,6 @@ chmod -R a+rwX /work`); err != nil {
 		m[1], m[2], strings.ReplaceAll(string(m[3]), " ", ""), strings.Repeat("00", 32))
 	conf := bindFiles()["r/named.conf.before"] + anchors
 	if err := os.WriteFile(filepath.Join(workDir, "r", "named.conf"), []byte(conf), 0o666); err != nil {
-		return err
-	}
-	if _, err := docker(ctx, "network", "create", "--label", label, "--ipv6", "--subnet", net4+"0/24", "--subnet", net6+"/64", network); err != nil {
 		return err
 	}
 	for i, s := range []string{"parent", "a", "b", "r"} {

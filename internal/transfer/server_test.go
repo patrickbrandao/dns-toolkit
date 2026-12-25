@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,4 +51,16 @@ func serve(t *testing.T, messages [][]dnsmsg.RR) answer.Server {
 		t.Fatal(err)
 	}
 	return srv
+}
+
+// A server that sends something now and then cannot hold the program forever.
+func TestTransferHasATimeLimit(t *testing.T) {
+	old := maxTime
+	maxTime = -1
+	defer func() { maxTime = old }()
+	host := dnsmsg.RR{Name: "a.test", Type: dnsmsg.TypeA, Class: 1, Data: []byte{192, 0, 2, 1}}
+	srv := serve(t, [][]dnsmsg.RR{{soa(1)}, {host}, {host}, {host}, {soa(1)}})
+	if _, err := Run(srv, "test", dnsmsg.TypeAXFR, 0, nil); err == nil || !strings.Contains(err.Error(), "did not end") {
+		t.Errorf("%v", err)
+	}
 }

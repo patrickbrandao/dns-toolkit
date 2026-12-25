@@ -37,8 +37,15 @@ type RefusedError struct{ Rcode string }
 
 func (e *RefusedError) Error() string { return "the server answered " + e.Rcode }
 
-// MaxRecords stops transfers that do not end.
-const MaxRecords = 5_000_000
+// Limits that stop transfers that do not end.
+const (
+	MaxRecords = 5_000_000
+	MaxBytes   = 1 << 30
+)
+
+// maxTime is for the whole transfer. The timeout of the connection is for each
+// message, and a server could send one now and then forever.
+var maxTime = time.Hour
 
 // Run asks srv for zone over TCP, or over TLS (RFC 9103) when the server's
 // transport is dot. typ is AXFR or IXFR, the latter with the serial of the
@@ -108,8 +115,13 @@ func Run(srv answer.Server, zone string, typ uint16, serial uint32, key *tsig.Ke
 			}
 			res.Records = append(res.Records, rr)
 		}
-		if len(res.Records) > MaxRecords {
+		switch {
+		case len(res.Records) > MaxRecords:
 			return nil, fmt.Errorf("more than %d records", MaxRecords)
+		case res.Bytes > MaxBytes:
+			return nil, fmt.Errorf("more than %d MiB", MaxBytes>>20)
+		case time.Since(start) > maxTime:
+			return nil, fmt.Errorf("the transfer did not end in %s, after %d records", maxTime, len(res.Records))
 		}
 		end.message()
 	}

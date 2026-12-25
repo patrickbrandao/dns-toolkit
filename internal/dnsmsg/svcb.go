@@ -38,7 +38,7 @@ func svcParams(b []byte) (text string, ok bool) {
 		val, valid := svcParamValue(key, v)
 		switch {
 		case !valid: // a known key with a wrong value: the generic form loses nothing
-			fmt.Fprintf(&sb, " key%d=%s", key, escapeValue(v, ""))
+			fmt.Fprintf(&sb, " key%d=%s", key, escapeValue(v))
 		case val == "":
 			sb.WriteString(" " + svcParamName(key))
 		default:
@@ -62,11 +62,12 @@ func svcParamValue(key uint16, v []byte) (string, bool) {
 			if n == 0 || 1+n > len(v) {
 				return "", false
 			}
-			// A comma inside an identifier is escaped twice (RFC 9460 §A.1).
-			list = append(list, strings.Trim(escapeValue(v[1:1+n], `\\`), `"`))
+			// Inside an identifier, a comma and a backslash are escaped for the
+			// list and then again for the value (RFC 9460 §A.1).
+			list = append(list, listEscaper.Replace(string(v[1:1+n])))
 			v = v[1+n:]
 		}
-		return `"` + strings.Join(list, ",") + `"`, len(list) > 0
+		return escapeValue([]byte(strings.Join(list, ","))), len(list) > 0
 	case 2:
 		return "", len(v) == 0
 	case 3:
@@ -93,20 +94,20 @@ func svcParamValue(key uint16, v []byte) (string, bool) {
 	if len(v) == 0 {
 		return "", true
 	}
-	return escapeValue(v, ""), true
+	return escapeValue(v), true
 }
 
+var listEscaper = strings.NewReplacer(`\`, `\\`, `,`, `\,`)
+
 // escapeValue quotes a value, with \DDD for bytes that are not printable
-// (RFC 1035 §5.1). comma is what precedes a comma.
-func escapeValue(v []byte, comma string) string {
+// (RFC 1035 §5.1).
+func escapeValue(v []byte) string {
 	var sb strings.Builder
 	sb.WriteByte('"')
 	for _, c := range v {
 		switch {
 		case c == '"' || c == '\\':
 			sb.WriteString(`\` + string(rune(c)))
-		case c == ',':
-			sb.WriteString(comma + ",")
 		case c < 32 || c > 126:
 			fmt.Fprintf(&sb, `\%03d`, c)
 		default:

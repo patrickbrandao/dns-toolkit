@@ -47,7 +47,9 @@ tipos opcionais por linha (como no `dns-bench`), ou `-` para ler de stdin.
 ## Perfis de estresse (`-profile`)
 
 Cada perfil configura uma carga voltada a um ponto fraco específico do resolvedor. Flags
-explícitas na linha de comando sempre sobrepõem o perfil.
+explícitas na linha de comando sempre sobrepõem o perfil, também em `mixed-chaos`: `-types`
+vale para todas as partes, `-random-sub 0` tira os rótulos aleatórios e `-noedns` tira o EDNS
+e o `DO`.
 
 | Perfil | O que faz | O que testa no resolvedor |
 |---|---|---|
@@ -126,8 +128,8 @@ Requer `-qps > 0`. Ajuda a avaliar como defesas dinâmicas (RRL, `ratelimit` do 
 | `-wave`, `-start-qps`, `-wave-period` | `flat`, `0`, `5s` | Forma de onda da taxa |
 | `-interval` | `0` | Telemetria periódica (`stderr` em texto, `line=interval` em `-jsonl`) |
 | `-canary`, `-canary-name` | `0`, 1º nome | Sonda canário independente para medir saúde real sob carga extrema |
-| `-max-loss` | `100` | Sai com 1 se a perda (%) passar deste valor |
-| `-stop-on-loss`, `-stop-on-servfail`, `-stop-on-latency` | `0` | Disjuntores de parada automática. Com `-no-recv`, só `-stop-on-latency`, e ele exige `-canary` |
+| `-max-loss` | `100` | Sai com 1 se a perda (%), sem arredondar, passar deste valor |
+| `-stop-on-loss`, `-stop-on-servfail`, `-stop-on-latency` | `0` | Disjuntores de parada automática, avaliados a cada 250 ms ou menos. Com `-no-recv`, só `-stop-on-latency`, e ele exige `-canary` |
 | `-timeout`, `-insecure`, `-tls-server-name`, `-ca`, `-pin`, `-source`, `-4`, `-6` | — | Opções de conexão comuns |
 | `-tsig`, `-tsig-file` | — | Assinatura TSIG |
 | `-yes` | `false` | Confirma estresse fora de redes privadas |

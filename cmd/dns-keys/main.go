@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/hex"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -94,6 +95,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	zone = dnsmsg.LowerName(zone)
 	cfg := keys.Config{Zone: zone}
+	a.Visit(func(f *flag.Flag) {
+		if f.Name == "digests" {
+			cfg.Digests = types
+		}
+	})
 	secs, err := dnsmsg.ParsePeriod(*period)
 	if err != nil {
 		return a.Fail("-period: %v", err)
@@ -148,7 +154,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	r, out := keys.Run(cfg)
 	if a.JSON() {
-		return a.ReportWith(r, map[string]any{"keys": out.Keys, "parent_ds": out.DS, "files": fileViews(cfg.Files)})
+		return a.ReportWith(r, map[string]any{"keys": out.Keys, "parent_ds": out.DS, "files": fileViews(cfg.Files, cfg.Digests...)})
 	}
 	code := a.Report(r)
 	for _, k := range out.Keys {
@@ -168,7 +174,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	for _, f := range fileViews(cfg.Files) {
+	for _, f := range fileViews(cfg.Files, cfg.Digests...) {
 		printFile(stdout, a.UI(), f)
 	}
 	return code

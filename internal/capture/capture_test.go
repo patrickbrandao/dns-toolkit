@@ -192,17 +192,93 @@ func TestTCP(t *testing.T) {
 		want    int
 		lost    int
 	}{
-		"in one piece": {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 10, 0, data)}, 3, 0},
-		"in pieces":    {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 10, 0, data[:1]), tcp(client, srvAddr, 11, 0, data[1:50]), tcp(client, srvAddr, 60, 0, data[50:])}, 3, 0},
-		"out of order": {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 60, 0, data[50:]), tcp(client, srvAddr, 10, 0, data[:50])}, 3, 0},
-		"sent again":   {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 10, 0, data[:50]), tcp(client, srvAddr, 10, 0, data)}, 3, 0},
-		"late start":   {[][]byte{tcp(client, srvAddr, 500, 0, framed(7))}, 1, 0},
-		"a hole":       {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 60, 0, data[50:])}, 0, 1},
-		"wraps around": {[][]byte{tcp(client, srvAddr, 0xFFFFFFF0, syn, nil), tcp(client, srvAddr, 0xFFFFFFF1, 0, data[:50]), tcp(client, srvAddr, 35, 0, data[50:])}, 3, 0},
+		"in one piece":   {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 10, 0, data)}, 3, 0},
+		"in pieces":      {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 10, 0, data[:1]), tcp(client, srvAddr, 11, 0, data[1:50]), tcp(client, srvAddr, 60, 0, data[50:])}, 3, 0},
+		"out of order":   {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 60, 0, data[50:]), tcp(client, srvAddr, 10, 0, data[:50])}, 3, 0},
+		"sent again":     {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 10, 0, data[:50]), tcp(client, srvAddr, 10, 0, data)}, 3, 0},
+		"late start":     {[][]byte{tcp(client, srvAddr, 500, 0, framed(7))}, 1, 0},
+		"a hole":         {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 60, 0, data[50:])}, 0, 1},
+		"overlapping":    {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 50, 0, data[40:]), tcp(client, srvAddr, 10, 0, data[:60])}, 3, 0},
+		"inside another": {[][]byte{tcp(client, srvAddr, 9, syn, nil), tcp(client, srvAddr, 30, 0, data[20:25]), tcp(client, srvAddr, 10, 0, data)}, 3, 0},
+		"wraps around":   {[][]byte{tcp(client, srvAddr, 0xFFFFFFF0, syn, nil), tcp(client, srvAddr, 0xFFFFFFF1, 0, data[:50]), tcp(client, srvAddr, 35, 0, data[50:])}, 3, 0},
 	} {
 		events, c, err := read(t, pcap(binary.LittleEndian, linkRaw, nil, tc.packets...))
 		if err != nil || len(events) != tc.want || c.Lost != tc.lost {
 			t.Errorf("%s: %d events, %d lost, %v", name, len(events), c.Lost, err)
+		}
+	}
+}
+
+// Connections whose end was not captured give way to new ones.
+func TestIdleStreams(t *testing.T) {
+	d := newDecoder(ports, func(Event) {})
+	from := func(i int) flow {
+		return flow{netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), 4000), srvAddr}
+	}
+	for i := range maxStreams {
+		d.tcp(epoch, from(i), 1, 2, nil)
+	}
+	d.tcp(epoch.Add(time.Second), from(maxStreams), 1, 2, nil)
+	if len(d.streams) != maxStreams {
+		t.Fatalf("%d streams", len(d.streams))
+	}
+	d.tcp(epoch.Add(streamIdle), from(maxStreams), 1, 2, nil)
+	if len(d.streams) != 1 {
+		t.Errorf("%d streams after a long silence", len(d.streams))
+	}
+}
+
+// A message captured only in part is not a malformed one.
+func TestCutPackets(t *testing.T) {
+	q := message(t, 1, "www.example.com", dnsmsg.TypeA, false, 0)
+	whole := udp(client, srvAddr, q)
+	framed := append(binary.BigEndian.AppendUint16(nil, uint16(len(q))), q...)
+	stream := tcp(client, srvAddr, 10, 0, framed)
+	web := netip.MustParseAddrPort("192.0.2.1:80")
+	for name, tc := range map[string]struct {
+		packets            [][]byte
+		events, cut, other int
+	}{
+		"UDP":     {[][]byte{whole[:len(whole)-9], whole}, 1, 1, 0},
+		"TCP":     {[][]byte{tcp(client, srvAddr, 9, 2, nil), stream[:len(stream)-3], tcp(client, srvAddr, 10+uint32(len(framed)), 0, framed)}, 1, 1, 0},
+		"not DNS": {[][]byte{udp(web, web, q)[:40]}, 0, 0, 1},
+		"padded":  {[][]byte{append(append([]byte(nil), whole...), 0, 0, 0)}, 1, 0, 0},
+	} {
+		events, c, err := read(t, pcap(binary.LittleEndian, linkRaw, nil, tc.packets...))
+		if err != nil || len(events) != tc.events || c.Cut != tc.cut || c.Other != tc.other {
+			t.Errorf("%s: %d events, %+v, %v", name, len(events), c, err)
+		}
+		for _, e := range events {
+			if e.Msg == nil {
+				t.Errorf("%s: %v", name, e.Err)
+			}
+		}
+	}
+}
+
+// With a filter about the answer no query is chosen, so the answers tell who
+// asked what.
+func TestStatsByResponse(t *testing.T) {
+	s := &Stats{Levels: 2, Timeout: time.Second, ByResponse: OnlyResponses("servfail")}
+	raw := message(t, 1, "www.example.com", dnsmsg.TypeA, true, dnsmsg.RcodeServFail)
+	m, err := dnsmsg.Unpack(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Add(Event{Time: epoch, Src: srvAddr, Dst: client, Proto: "udp", Size: len(raw), Msg: m})
+	v := s.View(0)
+	if v.Responses != 1 || v.Unmatched != 0 || v.Queries != 0 {
+		t.Errorf("%+v", v)
+	}
+	for table, want := range map[string]string{"clients": client.Addr().String(), "servers": srvAddr.Addr().String(), "names": "example.com", "types": "A", "rcodes": "SERVFAIL"} {
+		if c := v.Tables[table]; len(c) != 1 || c[0].Key != want {
+			t.Errorf("%s: %+v, want %s", table, c, want)
+		}
+	}
+	for f := range Filters {
+		q := dnsmsg.Question{Name: "10.0.0.1", Type: dnsmsg.TypeA}
+		if OnlyResponses(f) && Filters[f].Match(q, dnsmsg.RcodeServFail, false) {
+			t.Errorf("%s matches a query", f)
 		}
 	}
 }

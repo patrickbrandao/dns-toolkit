@@ -64,7 +64,7 @@ func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
 	ds, err := lookupDS(w, cut)
 	keys := c.get(c.zone, dnsmsg.TypeDNSKEY)
 	match := false
-	for _, d := range ds {
+	for _, d := range dnssec.ActiveDS(ds) {
 		for _, k := range keys {
 			ok, _ := dnsmsg.DSMatches(c.zone, d, k)
 			match = match || ok
@@ -207,7 +207,7 @@ func (c *run) liveChildren(w *iterate.Walker) {
 		}
 		keys, err := lookup(w, servers, n, dnsmsg.TypeDNSKEY)
 		match := false
-		for _, d := range ds {
+		for _, d := range dnssec.ActiveDS(ds) {
 			for _, k := range keys {
 				ok, _ := dnsmsg.DSMatches(n, d, k)
 				match = match || ok

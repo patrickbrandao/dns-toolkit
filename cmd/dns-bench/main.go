@@ -179,10 +179,14 @@ Flags:
 	}
 	res.Server = fs.Arg(0)
 	if o.JSON() {
-		_ = o.WriteJSON(struct {
+		err := o.WriteJSON(struct {
 			Tool string `json:"tool_version"`
 			bench.Result
 		}{version.Version, res})
+		if err != nil {
+			fmt.Fprintln(stderr, "error: writing JSON:", err)
+			return 1
+		}
 	} else {
 		printText(o.UI(), stdout, res, *maxLoss)
 	}
@@ -227,10 +231,14 @@ func runRamp(ctx context.Context, cfg bench.Config, steps int, maxLoss float64, 
 		if o.Lines() {
 			res.Steps = nil // already written
 		}
-		_ = o.WriteJSON(struct {
+		err := o.WriteJSON(struct {
 			Tool string `json:"tool_version"`
 			bench.RampResult
 		}{version.Version, res}, "steps")
+		if err != nil {
+			fmt.Fprintln(stderr, "error: writing JSON:", err)
+			return 1
+		}
 	} else {
 		fmt.Fprintln(stdout)
 		if res.HeldQPS > 0 {
@@ -286,9 +294,11 @@ func pin(ctx context.Context, srv *answer.Server, timeout time.Duration) (outsid
 			outside = a.Unmap()
 		}
 	}
-	if srv.Transport != "doh" { // HTTP needs the name in the URL
+	if addr := addrs[0].Unmap().String(); srv.Transport == "doh" { // HTTP needs the name in the URL
+		srv.Client.DoHAddr = addr
+	} else {
 		srv.Client.TLSServerName = host
-		srv.Client.Server = addrs[0].Unmap().String()
+		srv.Client.Server = addr
 	}
 	return outside, nil
 }

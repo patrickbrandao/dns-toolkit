@@ -235,7 +235,11 @@ func main() {
 }
 
 func homologate(ctx context.Context, names []string, filter string, offline bool, md string) int {
-	defer stopServers()
+	if err := claimNetwork(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 2
+	}
+	defer stopServers() // only now: until here they may be of another run
 	if err := startServers(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "error: starting the reference servers:", err)
 		return 2

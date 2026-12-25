@@ -37,6 +37,10 @@ type Result struct {
 	Latency   time.Duration `json:"-"`
 	LatencyMS float64       `json:"latency_ms,omitempty"`
 	HasTime   bool          `json:"has_latency,omitempty"`
+
+	// Untested says that the check could not be made, so that a warning about it
+	// is not taken as something that the server lacks.
+	Untested bool `json:"-"`
 }
 
 // Latency samples for one transport.
@@ -293,15 +297,10 @@ func (r *Report) Stats() []LatencyStats {
 	return out
 }
 
+// percentileIndex is the nearest rank: at least p% of the samples are not above
+// the one at the index.
 func percentileIndex(n, p int) int {
-	idx := (n - 1) * p / 100
-	if idx < 0 {
-		return 0
-	}
-	if idx >= n {
-		return n - 1
-	}
-	return idx
+	return max((n*p+99)/100-1, 0)
 }
 
 // Millis converts d to fractional milliseconds with microsecond precision.
@@ -326,14 +325,23 @@ func (r *Report) Capabilities() []Capability {
 	out := make([]Capability, 0, len(r.CapabilityDefs))
 	for _, def := range r.CapabilityDefs {
 		c := Capability{Name: def.Name, State: "unknown"}
-		if res := r.Find(def.CheckID); res != nil {
-			c.Detail = res.Detail
+		for _, res := range r.Results {
+			if res.ID != def.CheckID {
+				continue
+			}
+			if c.Detail == "" || !res.Untested {
+				c.Detail = res.Detail
+			}
+			if res.Untested {
+				continue
+			}
 			switch res.Status {
 			case StatusPass:
 				c.State = "supported"
 			case StatusFail, StatusWarn:
 				c.State = "unsupported"
 			}
+			break
 		}
 		out = append(out, c)
 	}

@@ -38,7 +38,7 @@ func RootAnchor() Anchor {
 
 // Matches reports whether the anchor vouches for key.
 func (a Anchor) Matches(key dnssec.Key) bool {
-	for _, ds := range a.DS {
+	for _, ds := range dnssec.ActiveDS(a.DS) {
 		if ok, _ := dnsmsg.DSMatches(a.Zone, ds, key.Raw); ok {
 			return true
 		}
@@ -136,17 +136,7 @@ func ParseAnchors(text string) ([]Anchor, error) {
 
 // bindAnchors reads "name initial-key|static-key|initial-ds|static-ds a b c "data";".
 func bindAnchors(text string) ([]dnsmsg.RR, error) {
-	var clean strings.Builder
-	for _, line := range strings.Split(text, "\n") {
-		if i := strings.Index(line, "//"); i >= 0 && strings.Count(line[:i], `"`)%2 == 0 {
-			line = line[:i]
-		}
-		if t := strings.TrimSpace(line); strings.HasPrefix(t, "#") {
-			continue
-		}
-		clean.WriteString(line + "\n")
-	}
-	_, body, _ := strings.Cut(clean.String(), "{")
+	_, body, _ := strings.Cut(uncomment(text), "{")
 	body, _, _ = strings.Cut(body, "}")
 	var out []dnsmsg.RR
 	for _, stmt := range strings.Split(body, ";") {
@@ -168,6 +158,37 @@ func bindAnchors(text string) ([]dnsmsg.RR, error) {
 		out = append(out, rr)
 	}
 	return out, nil
+}
+
+// uncomment removes the three kinds of comments of BIND. Quoted text may take
+// several lines, and the base64 in it may have "//".
+func uncomment(text string) string {
+	var out strings.Builder
+	quoted := false
+	for i := 0; i < len(text); i++ {
+		rest := text[i:]
+		switch {
+		case rest[0] == '"':
+			quoted = !quoted
+		case quoted:
+		case rest[0] == '#' || strings.HasPrefix(rest, "//"):
+			end := strings.IndexByte(rest, '\n')
+			if end < 0 {
+				return out.String()
+			}
+			i += end
+			rest = "\n"
+		case strings.HasPrefix(rest, "/*"):
+			end := strings.Index(rest[2:], "*/")
+			if end < 0 {
+				return out.String()
+			}
+			i += 2 + end + 1
+			rest = " "
+		}
+		out.WriteByte(rest[0])
+	}
+	return out.String()
 }
 
 func xmlAnchors(text string) ([]dnsmsg.RR, error) {

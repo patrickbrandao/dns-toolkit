@@ -33,7 +33,10 @@ func (m *Message) rdataName(rr RR, rel int) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	return name, next - rr.DataOffset, nil
+	if next -= rr.DataOffset; next > len(rr.Data) {
+		return "", 0, ErrTruncated // it goes on into the next record
+	}
+	return name, next, nil
 }
 
 func (m *Message) rdataNameOrRaw(rr RR, rel int) string {

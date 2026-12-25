@@ -10,9 +10,9 @@ Transports | TCP connection reuse (2 queries, 1 conn) | example.test | PASS | re
     two sequential queries answered on one connection
 Transports | DNS-over-TLS (853) | example.test | PASS | required=false | RFC 7858
     TLS TLS 1.3, cipher CIPHER, ALPN="dot", rcode=NOERROR, answers=1, authority=0, additional=1, 69B, EDNS udp=1232 ver=0
-Transports | DoT ALPN "dot" | example.test | PASS | required=false | RFC 7858 §3.1
+Transports | DoT ALPN "dot" | example.test | PASS | required=false | RFC 7858 (IANA ALPN registry)
     ALPN "dot" negotiated
-Transports | DoT certificate verification | example.test | WARN | required=false | RFC 7858 §4.1
+Transports | DoT certificate verification | example.test | WARN | required=false | RFC 8310 §8.1
     certificate verification disabled by --insecure
 Transports | DoH POST (RFC 8484) | example.test | PASS | required=false | RFC 8484 §4.2
     HTTP 200, content-type "application/dns-message", rcode=NOERROR, answers=1, authority=0, additional=1, 69B, EDNS udp=1232 ver=0
@@ -33,7 +33,7 @@ EDNS0 | EDNS0 advertised UDP size | example.test | PASS | required=false | RFC 6
 EDNS0 | EDNS version negotiation (BADVERS) | example.test | PASS | required=false | RFC 6891 §6.1.3
     EDNS version 1 rejected with BADVERS
 EDNS0 | Unknown EDNS option ignored | example.test | PASS | required=false | RFC 6891 §6.1.2
-    option 65001 tolerated (rcode=NOERROR)
+    option 65001 ignored (rcode=NOERROR)
 EDNS0 | Unknown EDNS flag ignored | example.test | PASS | required=false | RFC 6891 §6.1.4
     reserved flag 0x0040 ignored (rcode=NOERROR)
 EDNS0 | Query without EDNS gets a plain answer | example.test | PASS | required=false | RFC 6891 §7
@@ -84,11 +84,11 @@ DNSSEC | DO bit in response OPT | example.test | PASS | required=false | RFC 322
     DO bit echoed
 DNSSEC | DNSKEY + RRSIG | example.test | INFO | required=false | RFC 4035 §3.1.1
     no DNSKEY in answer (zone not signed or answer is non-authoritative)
-DNSSEC | DNSSEC AD flag (validating resolver) | example.test | INFO | required=false | RFC 4035 §3.2.2
+DNSSEC | DNSSEC AD flag (validating resolver) | example.test | INFO | required=false | RFC 4035 §3.2.3
     AD=false with DO=1
 Security | Zone transfer refused (AXFR/TCP) | example.test | PASS | required=false | RFC 5936
     zone transfer refused with REFUSED
-Security | version.bind disclosure |  | INFO | required=false | RFC 1035 §3.2.3
+Security | version.bind disclosure |  | INFO | required=false | RFC 4892 §2
     no version.bind TXT disclosed (REFUSED)
 Security | Open resolver exposure | example.test | INFO | required=false | RFC 5358
     it serves example.test. itself (AA=1), which says nothing about recursion; ask for another name with -open-resolver-name

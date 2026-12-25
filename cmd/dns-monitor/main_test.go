@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,5 +112,31 @@ func TestContinuousStopsCleanly(t *testing.T) {
 	code, out, _ := runArgs(ctx, "-failures", "1", srv.UDPAddr, "nope.example.test")
 	if code != 0 || strings.Count(out, "failure sensor=") != 1 {
 		t.Errorf("code %d, stdout %q", code, out)
+	}
+}
+
+// What was not checked is not healthy.
+func TestOnceInterrupted(t *testing.T) {
+	srv := startMock(t, 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	code, _, stderr := runArgs(ctx, "-once", srv.UDPAddr, "example.test", "www.example.test")
+	if code != 1 || !strings.Contains(stderr, "only 0 of 2") {
+		t.Errorf("code %d, stderr %q", code, stderr)
+	}
+}
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left") }
+
+func TestOutputErrors(t *testing.T) {
+	srv := startMock(t, 0)
+	for _, format := range []string{"text", "json", "jsonl"} {
+		var stderr bytes.Buffer
+		code := run(context.Background(), []string{"-once", "-format", format, srv.UDPAddr, "example.test"}, fullDisk{}, &stderr)
+		if code != 1 || !strings.Contains(stderr.String(), "no space left") {
+			t.Errorf("%s: code %d, stderr %q", format, code, stderr.String())
+		}
 	}
 }

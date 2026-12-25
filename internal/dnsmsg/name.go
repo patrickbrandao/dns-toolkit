@@ -1,7 +1,6 @@
 package dnsmsg
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"strconv"
@@ -199,14 +198,31 @@ func escapeLabel(b []byte) string {
 // EqualName compares two presentation-format names case-insensitively,
 // ignoring a single trailing dot.
 func EqualName(a, b string) bool {
-	a, b = Fqdn(a), Fqdn(b)
-	if strings.EqualFold(a, b) || !strings.Contains(a+b, `\`) {
-		return strings.EqualFold(a, b)
+	a, b = asciiLower(Fqdn(a)), asciiLower(Fqdn(b))
+	if a == b || !strings.Contains(a+b, `\`) {
+		return a == b
 	}
 	// The same label may be escaped in more than one way.
 	x, errX := EncodeName(nil, a)
 	y, errY := EncodeName(nil, b)
-	return errX == nil && errY == nil && bytes.Equal(bytes.ToLower(x), bytes.ToLower(y))
+	return errX == nil && errY == nil && asciiLower(string(x)) == asciiLower(string(y))
+}
+
+// asciiLower changes only A to Z. DNS has no other letters (RFC 4343), and the
+// functions for Unicode join octets that are different.
+func asciiLower(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'Z' {
+			b := []byte(s)
+			for ; i < len(b); i++ {
+				if b[i] >= 'A' && b[i] <= 'Z' {
+					b[i] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
 }
 
 // ToggleCase returns name with the ASCII case of every letter inverted in an

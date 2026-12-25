@@ -1,10 +1,13 @@
 package trace
 
 import (
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/mockdns"
@@ -56,5 +59,73 @@ func TestLab(t *testing.T) {
 	cfg.First = true
 	if res := Run(cfg); res.Outcome != Answer || len(res.Steps[2].Responses) != 1 {
 		t.Errorf("First: %+v", res)
+	}
+}
+
+// steps answers from the root, which delegates test, and from the servers of
+// test, by address.
+func steps(t *testing.T, delegation string, servers map[string]string) iterate.Exchanger {
+	t.Helper()
+	const soa = "@ SOA ns.test h.test 1 7200 3600 1209600 60\n"
+	zones := map[string]*mockdns.Authority{}
+	for addr, z := range servers {
+		a, err := mockdns.NewAuthority(mockdns.Zone{Name: "test", Records: soa + "@ NS ns1.test\n@ NS ns2.test\n" + z})
+		if err != nil {
+			t.Fatal(err)
+		}
+		zones[addr] = a
+	}
+	root, err := mockdns.NewAuthority(mockdns.Zone{Name: ".", Records: soa + "@ NS a.root\na.root A 127.0.0.1\n" + delegation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zones[mockdns.LabRoot] = root
+	return func(addr netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		if a := zones[addr.String()]; a != nil {
+			return a.Exchange(spec)
+		}
+		return nil, 0, errors.New("no server at " + addr.String())
+	}
+}
+
+func TestAliasToMissingNameIsAnAnswer(t *testing.T) {
+	cfg := lab("www.test", dnsmsg.TypeA)
+	cfg.Exchange = steps(t, "test NS ns1.test\nns1.test A 127.0.1.1", map[string]string{"127.0.1.1": "www.test CNAME gone.test\nns1.test A 127.0.1.1"})
+	if res := Run(cfg); res.Outcome != Answer || len(res.Records) != 1 || len(res.Problems) != 0 {
+		t.Errorf("%+v", res)
+	}
+}
+
+// A server that cannot be asked is part of the report.
+func TestServersWithOnlyIPv6(t *testing.T) {
+	cfg := lab("www.test", dnsmsg.TypeA)
+	cfg.Exchange = steps(t, "test NS ns1.test\ntest NS ns2.test\nns1.test A 127.0.1.1\nns2.test AAAA 2001:db8::1",
+		map[string]string{"127.0.1.1": "www.test A 192.0.2.1\nns1.test A 127.0.1.1\nns2.test AAAA 2001:db8::1", "2001:db8::1": "www.test A 192.0.2.1"})
+	res := Run(cfg)
+	if res.Outcome != Answer || len(res.Problems) != 1 || !strings.Contains(res.Problems[0], "ns2.test") || !strings.Contains(res.Problems[0], "IPv6") {
+		t.Errorf("without IPv6: %+v", res)
+	}
+	cfg.IPv6 = true
+	if res := Run(cfg); res.Outcome != Answer || len(res.Problems) != 0 || len(res.Steps[1].Responses) != 2 {
+		t.Errorf("with IPv6: %+v", res)
+	}
+}
+
+func TestSmallDifferencesAreSeen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		typ  uint16
+		a, b string
+		same bool
+	}{
+		"case of text":     {dnsmsg.TypeTXT, `TXT "Key"`, `TXT "key"`, false},
+		"case of a name":   {dnsmsg.TypeMX, "MX 1 Mail.test", "MX 1 mail.test", true},
+		"end of long data": {65280, `TYPE65280 \# 40 ` + strings.Repeat("00", 40), `TYPE65280 \# 40 ` + strings.Repeat("00", 39) + "01", false},
+	} {
+		cfg := lab("www.test", tc.typ)
+		cfg.Exchange = steps(t, "test NS ns1.test\ntest NS ns2.test\nns1.test A 127.0.1.1\nns2.test A 127.0.1.2",
+			map[string]string{"127.0.1.1": "www.test " + tc.a, "127.0.1.2": "www.test " + tc.b})
+		if res := Run(cfg); res.Outcome != Answer || (len(res.Problems) == 0) != tc.same {
+			t.Errorf("%s: %+v", name, res)
+		}
 	}
 }

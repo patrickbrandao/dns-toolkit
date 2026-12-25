@@ -126,7 +126,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return a.Fail("%v", err)
 		}
-		cfg.Validator.Ask = validate.Authoritative(&iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, conn.Timeout)})
+		cfg.Validator.Ask = validate.Authoritative(&iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, conn.Timeout), IPv6: iterate.UseIPv6(*roots)})
 	}
 
 	r, outcomes := validate.Run(cfg)

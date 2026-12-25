@@ -1,10 +1,13 @@
 package checker
 
 import (
+	"context"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
@@ -88,4 +91,110 @@ func TestWildcardIsNotAFailure(t *testing.T) {
 	}
 	r := against(t, "wild.test", false, mockdns.Zone{Name: "wild.test", Records: soa + "@ A 192.0.2.1"})
 	wantResult(t, r, "negative.nxdomain", report.StatusPass, "NXDOMAIN")
+}
+
+// serve runs the checks for name on a server that answers with handle.
+func serve(t *testing.T, name string, handle func(*dnsmsg.Message) *dnsmsg.Message) *report.Report {
+	t.Helper()
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, DoT: true, Handler: handle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	host, port := splitHostPort(t, srv.UDPAddr)
+	_, tlsPort := splitHostPort(t, srv.DoTAddr)
+	return Run(Config{Server: host, Port: port, TLSPort: tlsPort, Insecure: true, DoHURL: "http://127.0.0.1:1/",
+		Timeout: 3 * time.Second, Names: []string{name}, Types: []uint16{dnsmsg.TypeA}, Samples: 1})
+}
+
+func reply(q *dnsmsg.Message, rcode int) *dnsmsg.Message {
+	m := &dnsmsg.Message{ID: q.ID, Flags: dnsmsg.FlagQR | dnsmsg.FlagAA | q.Flags&dnsmsg.FlagRD, Questions: q.Questions}
+	m.SetRcode(rcode)
+	return m
+}
+
+// An error is not proof that something was ignored.
+func TestErrorsAreNotTolerance(t *testing.T) {
+	r := serve(t, "a.test", func(q *dnsmsg.Message) *dnsmsg.Message {
+		rcode := dnsmsg.RcodeNoError
+		var options []dnsmsg.EDNSOption
+		opt, ok := q.OPT()
+		if ok {
+			info, _ := dnsmsg.ParseOPT(opt)
+			if len(info.Options) > 0 || info.Z&unknownFlag != 0 {
+				rcode = dnsmsg.RcodeServFail
+			}
+			if info.HasOption(dnsmsg.EDNSOptionCookie) {
+				options = []dnsmsg.EDNSOption{{Code: dnsmsg.EDNSOptionCookie, Data: make([]byte, 24)}}
+			}
+		} else {
+			rcode = dnsmsg.RcodeServFail
+		}
+		m := reply(q, rcode)
+		if ok {
+			m.AddOPT(1232, false, 0, 0, options)
+		}
+		return m
+	})
+	for id, detail := range map[string]string{"edns.unknown-option": "SERVFAIL", "edns.unknown-flag": "SERVFAIL", "edns.no-opt": "SERVFAIL", "edns.cookies": "not the one"} {
+		wantResult(t, r, id, report.StatusWarn, detail)
+	}
+	wantResult(t, r, "protocol.any", report.StatusInfo, "without records")
+	wantResult(t, r, "edns.support", report.StatusPass, "OPT present")
+	wantResult(t, r, "transport.doh-post", report.StatusWarn, "not an https URL")
+
+	r = serve(t, "a.test", func(q *dnsmsg.Message) *dnsmsg.Message {
+		m := reply(q, dnsmsg.RcodeFormErr)
+		m.AddOPT(1232, false, 0, 0, nil)
+		return m
+	})
+	wantResult(t, r, "edns.support", report.StatusWarn, "FORMERR")
+}
+
+// Over TLS and in a reused connection the answer must also be about the question.
+func TestAnswersToOtherQuestions(t *testing.T) {
+	r := serve(t, "a.test", func(q *dnsmsg.Message) *dnsmsg.Message {
+		m := reply(q, dnsmsg.RcodeNoError)
+		m.Questions = []dnsmsg.Question{{Name: "other.test", Type: dnsmsg.TypeA, Class: dnsmsg.ClassIN}}
+		return m
+	})
+	wantResult(t, r, "transport.dot", report.StatusWarn, "other.test")
+	wantResult(t, r, "transport.tcp-reuse", report.StatusWarn, "other.test")
+}
+
+// The target of an alias may have only IPv6, or no address at all.
+func TestAliasWithoutIPv4(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		soa    bool
+		want   report.Status
+		detail string
+	}{{"2001:db8::1", true, report.StatusPass, "only has IPv6"}, {"", true, report.StatusInfo, "has none"}, {"", false, report.StatusWarn, "no address"}} {
+		r := serve(t, "a.test", func(q *dnsmsg.Message) *dnsmsg.Message {
+			m := reply(q, dnsmsg.RcodeNoError)
+			m.Flags |= dnsmsg.FlagRA
+			target, _ := dnsmsg.PackName("b.test")
+			m.Answers = []dnsmsg.RR{{Name: q.Questions[0].Name, Type: dnsmsg.TypeCNAME, Class: 1, TTL: 1, Data: target}}
+			if tc.target != "" && q.Questions[0].Type == dnsmsg.TypeAAAA {
+				m.Answers = append(m.Answers, dnsmsg.RR{Name: "b.test", Type: dnsmsg.TypeAAAA, Class: 1, TTL: 1, Data: netip.MustParseAddr(tc.target).AsSlice()})
+			} else if tc.soa {
+				m.Authorities = []dnsmsg.RR{{Name: "test", Type: dnsmsg.TypeSOA, Class: 1, TTL: 1, Data: make([]byte, 22)}}
+			}
+			return m
+		})
+		wantResult(t, r, "negative.cname", tc.want, tc.detail)
+	}
+}
+
+func TestFinalDotIsNotAnotherCase(t *testing.T) {
+	zone := mockdns.Zone{Name: "x.test", Records: soa + "@ A 192.0.2.1"}
+	wantResult(t, against(t, "x.test.", false, zone), "protocol.case-echo", report.StatusInfo, "preserves")
+}
+
+func TestPrivateNetwork(t *testing.T) {
+	for server, want := range map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, "192.0.2.1": false, "8.8.8.8": false} {
+		if got := onPrivateNetwork(context.Background(), &client.Client{Server: server}); got != want {
+			t.Errorf("%s: %v", server, got)
+		}
+	}
 }

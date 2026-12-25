@@ -152,3 +152,20 @@ func TestPublicResolversParse(t *testing.T) {
 		seen[addr.String()] = true
 	}
 }
+
+// Only the records that are judged tell when the answer may change.
+func TestLifetime(t *testing.T) {
+	res := []Resolver{resolver(t, "a.test 300 CNAME b.test\nb.test 20 A 192.0.2.7")}
+	q := answer.Question{Name: "a.test", Type: "A"}
+	if r := Check(q, Expected{Sets: []Set{{Rcode: "NOERROR", Records: []string{"CNAME c.test"}}}}, res); r.Statuses[0].State != Outdated || r.Statuses[0].TTL != 300 {
+		t.Errorf("of the alias: %+v", r.Statuses[0])
+	}
+	if r := Check(q, Expected{Values: []string{"192.0.2.8"}}, res); r.Statuses[0].State != Outdated || r.Statuses[0].TTL != 300 {
+		t.Errorf("of the chain: %+v", r.Statuses[0])
+	}
+	q.Type = "AAAA"
+	res = []Resolver{resolver(t, "a.test AAAA 2001:db8::1")}
+	if r := Check(q, Expected{Values: []string{"2001:0DB8:0::1"}}, res); !r.Complete {
+		t.Errorf("another way to write the address: %+v", r.Statuses[0])
+	}
+}

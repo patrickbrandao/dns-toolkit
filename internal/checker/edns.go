@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -18,9 +19,17 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 	name := cfg.Names[0]
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
 	m, _, lat, err := c.ExchangeUDP(spec)
+	plain := -1 // the RCODE with nothing unusual in the query
+	if err == nil {
+		plain = m.ExtRcode()
+	}
 	if err != nil {
 		add(r, chkEDNS, name, report.StatusWarn,
 			"could not evaluate EDNS0: "+client.DescribeErr(err), "RFC 6891", lat)
+		untested(r)
+	} else if rejected(plain) {
+		add(r, chkEDNS, name, report.StatusWarn,
+			"EDNS0 query rejected with "+dnsmsg.RcodeName(plain), "RFC 6891 §6.1.1, §7", lat)
 	} else if info, ok := optInfo(m); ok {
 		detail := fmt.Sprintf("OPT present: udp-size=%d, version=%d, DO=%v", info.UDPSize, info.Version, info.DO)
 		if info.Version != 0 {
@@ -76,21 +85,43 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 			add(r, chkUnknownOption, name, report.StatusFail,
 				"unknown option 65001 rejected with "+dnsmsg.RcodeName(rc), "RFC 6891 §6.1.2", lat)
 		} else {
-			detail := "option 65001 tolerated (rcode=" + dnsmsg.RcodeName(rc) + ")"
+			status, detail := ignored("option 65001", rc, plain)
 			if info, ok := optInfo(m); ok {
 				if _, found := info.Option(dnsmsg.EDNSOptionPrivate); found {
 					detail += "; option echoed"
 				}
 			}
-			add(r, chkUnknownOption, name, report.StatusPass,
+			add(r, chkUnknownOption, name, status,
 				detail, "RFC 6891 §6.1.2", lat)
 		}
 	}
 
-	checkUnknownFlag(r, c, name)
-	checkNoOPT(r, c, name)
+	checkUnknownFlag(r, c, name, plain)
+	checkNoOPT(r, c, name, plain)
 	checkNSID(r, c, name)
 	checkCookie(r, c, name)
+}
+
+// rejected reports whether the RCODE says that the server did not understand the
+// query.
+func rejected(rcode int) bool {
+	return rcode == dnsmsg.RcodeFormErr || rcode == dnsmsg.RcodeNotImp || rcode == dnsmsg.RcodeBadVers
+}
+
+// ignored judges the answer to a query with something that the server must
+// ignore: only an ordinary answer proves that it does. plain is the RCODE
+// without that, or -1 when it is not known.
+func ignored(what string, rcode, plain int) (report.Status, string) {
+	name := dnsmsg.RcodeName(rcode)
+	switch {
+	case rcode == dnsmsg.RcodeNoError || rcode == dnsmsg.RcodeNXDomain:
+		return report.StatusPass, what + " ignored (rcode=" + name + ")"
+	case rcode == plain:
+		return report.StatusInfo, what + " not exercised: the server answers " + name + " without it too"
+	case plain < 0:
+		return report.StatusWarn, "answered " + name + " with " + what
+	}
+	return report.StatusWarn, "answered " + name + " with " + what + " and " + dnsmsg.RcodeName(plain) + " without it"
 }
 
 // unknownFlag is an EDNS flag still reserved in the IANA registry. The ones
@@ -99,7 +130,7 @@ const unknownFlag = 0x0040
 
 // checkUnknownFlag verifies that a flag the server does not know is ignored,
 // and not copied to the answer (RFC 6891 §6.1.4).
-func checkUnknownFlag(r *report.Report, c *client.Client, name string) {
+func checkUnknownFlag(r *report.Report, c *client.Client, name string, plain int) {
 	const rfc = "RFC 6891 §6.1.4"
 	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true, Z: unknownFlag})
 	if err != nil {
@@ -122,14 +153,14 @@ func checkUnknownFlag(r *report.Report, c *client.Client, name string) {
 		add(r, chkUnknownFlag, name, report.StatusWarn,
 			fmt.Sprintf("reserved flag 0x%04x copied to the answer; it must be sent as zero", unknownFlag), rfc, lat)
 	default:
-		add(r, chkUnknownFlag, name, report.StatusPass,
-			fmt.Sprintf("reserved flag 0x%04x ignored (rcode=%s)", unknownFlag, rcode), rfc, lat)
+		status, detail := ignored(fmt.Sprintf("reserved flag 0x%04x", unknownFlag), m.ExtRcode(), plain)
+		add(r, chkUnknownFlag, name, status, detail, rfc, lat)
 	}
 }
 
 // checkNoOPT verifies that clients without EDNS are still served, and get no
 // OPT record, which they would not understand (RFC 6891 §7).
-func checkNoOPT(r *report.Report, c *client.Client, name string) {
+func checkNoOPT(r *report.Report, c *client.Client, name string, plain int) {
 	const rfc = "RFC 6891 §7"
 	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true})
 	if err != nil {
@@ -142,9 +173,13 @@ func checkNoOPT(r *report.Report, c *client.Client, name string) {
 			"OPT record sent to a client that did not use EDNS", rfc, lat)
 		return
 	}
-	switch m.ExtRcode() {
-	case dnsmsg.RcodeFormErr, dnsmsg.RcodeNotImp:
+	switch rc := m.ExtRcode(); {
+	case rejected(rc):
 		add(r, chkNoOPT, name, report.StatusFail, "query without EDNS rejected with "+rcode, rfc, lat)
+	case rc != dnsmsg.RcodeNoError && rc != dnsmsg.RcodeNXDomain && rc == plain:
+		add(r, chkNoOPT, name, report.StatusInfo, "no OPT record, but the server answers "+rcode+" with EDNS too; not exercised", rfc, lat)
+	case rc != dnsmsg.RcodeNoError && rc != dnsmsg.RcodeNXDomain:
+		add(r, chkNoOPT, name, report.StatusWarn, "query without EDNS answered with "+rcode, rfc, lat)
 	default:
 		add(r, chkNoOPT, name, report.StatusPass, "answered without an OPT record (rcode="+rcode+")", rfc, lat)
 	}
@@ -206,13 +241,19 @@ func checkCookie(r *report.Report, c *client.Client, name string) {
 		return
 	}
 	detail := fmt.Sprintf("server cookie returned (%d bytes)", len(data))
-	if len(data) >= 8 && !bytesEqual(data[:8], clientCookie[:]) {
-		detail += "; client cookie was not echoed"
-	}
-	if rc := m.ExtRcode(); rc == dnsmsg.RcodeBadCookie {
+	status := report.StatusPass
+	switch rc := m.ExtRcode(); {
+	case !bytes.Equal(data[:8], clientCookie[:]):
+		// The client must discard such an answer (RFC 7873 section 5.3).
+		status = report.StatusWarn
+		detail += ", but the client cookie in it is not the one that was sent"
+	case rc == dnsmsg.RcodeBadCookie:
 		detail += "; response was BADCOOKIE (valid server cookie requested)"
+	case rejected(rc):
+		status = report.StatusWarn
+		detail += ", but the query was rejected with " + m.ExtendedRcodeName()
 	}
-	add(r, chkCookies, name, report.StatusPass,
+	add(r, chkCookies, name, status,
 		detail, "RFC 7873 §4", lat)
 }
 
@@ -235,16 +276,4 @@ func printableOrHex(b []byte) string {
 		return fmt.Sprintf("%q", s)
 	}
 	return "0x" + strings.ToUpper(hex.EncodeToString(b))
-}
-
-func bytesEqual(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

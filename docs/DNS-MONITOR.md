@@ -54,7 +54,11 @@ que não os definirem. O timeout padrão é 2s, ou o intervalo, se for menor.
 | `interval`, `timeout`, `failures` | Substituem os valores do topo |
 
 Campos desconhecidos são recusados, para que um erro de digitação não passe
-despercebido.
+despercebido. Alvos repetidos em um sensor contam uma vez.
+
+Os valores de `expect` são comparados como dados, não como texto: `2001:DB8:0::1` vale por
+`2001:db8::1`, maiúsculas em nomes não importam e as aspas de um TXT podem ser omitidas. Um valor
+que não serve para o tipo é erro de configuração.
 
 ## Destinos
 
@@ -90,7 +94,7 @@ Exemplo de evento:
 ## Códigos de saída
 
 `0` = sucesso, ou encerrado por sinal no modo contínuo; `1` = `-once` encontrou
-falhas; `2` = erro de uso ou de configuração.
+falhas, foi interrompido antes de verificar tudo ou não conseguiu gravar a saída; `2` = erro de uso ou de configuração.
 
 ## Docker
 
@@ -99,9 +103,14 @@ precisa poder ler esse arquivo:
 
 ```bash
 docker run -d --name dns-monitor --restart unless-stopped \
-  -v "$PWD/monitor.json:/etc/dns-monitor.json:ro" tmsoftbrasil/dns-monitor
+  -v "$PWD/monitor.json:/etc/dns-monitor.json:ro" \
+  -v dns-monitor:/home/dns -w /home/dns tmsoftbrasil/dns-monitor
 
 docker run --rm tmsoftbrasil/dns-monitor -once 1.1.1.1 example.com
 ```
+
+O volume em `/home/dns` guarda o arquivo de `jsonl`: é o único diretório da imagem em que esse
+usuário pode gravar, e com `-w` os caminhos relativos, como o do exemplo, ficam nele. Se em vez
+do volume usar um diretório seu, ele precisa aceitar gravação do usuário 65532.
 
 Dentro de um contêiner não há soquete de syslog local; use um endereço remoto.

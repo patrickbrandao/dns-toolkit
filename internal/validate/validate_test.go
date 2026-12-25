@@ -2,6 +2,7 @@ package validate
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/dnssec"
 	"dnstoolkit/internal/iterate"
@@ -278,5 +280,162 @@ func TestTooManySignatures(t *testing.T) {
 	set.Sigs = append(set.Sigs[:3:3], good)
 	if _, err := v.verifyWith(set, "x.test", keys[:2]); err != nil {
 		t.Error(err)
+	}
+}
+
+// below answers for test, which is signed, and for x.test below it.
+func below(t *testing.T, parent, child *dnssec.Signer, records string) *Validator {
+	t.Helper()
+	a, err := mockdns.NewAuthority(
+		mockdns.Zone{Name: "test", Signer: parent, Records: "@ SOA ns.test h.test 1 2 1 9 1\n@ NS ns.test\nx.test NS ns.x.test\n" + records},
+		mockdns.Zone{Name: "x.test", Signer: child, Records: "@ SOA ns.x.test h.x.test 1 2 1 9 1\n@ NS ns.x.test\nwww.x.test A 192.0.2.1\n*.wild.x.test TXT text\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Validator{Anchors: []Anchor{{Zone: "test", Keys: []dnssec.Key{parent.Key}}}, Ask: func(_, name string, typ uint16) (*dnsmsg.Message, error) {
+		m, _, err := a.Exchange(client.QuerySpec{Name: name, Type: typ, EDNS: true, DO: true})
+		return m, err
+	}}
+}
+
+func dsText(key dnssec.Key, digest uint8, good bool) string {
+	d, _ := dnsmsg.DSDigest("x.test", key.Raw, digest)
+	if !good {
+		d[0]++
+	}
+	return fmt.Sprintf("x.test DS %d %d %d %X\n", key.Tag, key.Algorithm, digest, d)
+}
+
+func signers() (parent, child *dnssec.Signer) {
+	now := time.Now()
+	return dnssec.NewSigner("p", now.Add(-time.Hour), now.Add(9*time.Hour)), dnssec.NewSigner("c", now.Add(-time.Hour), now.Add(8*time.Hour))
+}
+
+func TestSHA1DoesNotReplaceSHA256(t *testing.T) {
+	p, c := signers()
+	for name, tc := range map[string]struct {
+		ds   string
+		want Status
+	}{
+		"SHA-256":                 {dsText(c.Key, 2, true), Secure},
+		"SHA-1 alone":             {dsText(c.Key, 1, true), Secure},
+		"both":                    {dsText(c.Key, 1, true) + dsText(c.Key, 2, true), Secure},
+		"SHA-1 and a bad SHA-256": {dsText(c.Key, 1, true) + dsText(c.Key, 2, false), Bogus},
+		"SHA-1 and a bad SHA-384": {dsText(c.Key, 1, true) + dsText(c.Key, 4, false), Bogus},
+	} {
+		if a := below(t, p, c, tc.ds).Validate("www.x.test", dnsmsg.TypeA); a.Status != tc.want {
+			t.Errorf("%s: %s, %s", name, a.Status, a.Reason)
+		}
+	}
+	sha1, _ := dnsmsg.DSDigest("x.test", c.Key.Raw, 1)
+	bad, _ := dnsmsg.DSDigest("y.test", c.Key.Raw, 2)
+	head := []byte{byte(c.Key.Tag >> 8), byte(c.Key.Tag), 15}
+	a := Anchor{Zone: "x.test", DS: [][]byte{append(append(head[:3:3], 1), sha1...), append(append(head[:3:3], 2), bad...)}}
+	if a.Matches(c.Key) {
+		t.Error("the anchor accepts SHA-1 beside a SHA-256 that does not match")
+	}
+	a.DS = a.DS[:1]
+	if !a.Matches(c.Key) {
+		t.Error("the anchor with SHA-1 alone does not match")
+	}
+}
+
+// asEd448 makes the records of a zone signed with Ed25519 look like Ed448.
+func asEd448(ask Source, zone string) Source {
+	return func(z, name string, typ uint16) (*dnsmsg.Message, error) {
+		m, err := ask(z, name, typ)
+		if err != nil {
+			return m, err
+		}
+		plain := &dnsmsg.Message{Flags: m.Flags, Questions: m.Questions}
+		change := func(rrs []dnsmsg.RR) (out []dnsmsg.RR) {
+			for _, rr := range rrs {
+				if rr.Data, err = m.Expand(rr); err != nil {
+					panic(err)
+				}
+				switch rr.Type {
+				case dnsmsg.TypeDNSKEY:
+					rr.Data[3] = 16
+				case dnsmsg.TypeRRSIG:
+					if s, _ := dnssec.ParseSig(rr.Data); s.Signer == zone {
+						rr.Data[2] = 16
+						rr.Data[17]++ // the algorithm is part of the tag
+					}
+				}
+				out = append(out, rr)
+			}
+			return out
+		}
+		plain.Answers, plain.Authorities = change(m.Answers), change(m.Authorities)
+		return plain, nil
+	}
+}
+
+// What cannot be verified is neither bogus nor proved to be unsigned.
+func TestUnsupportedAlgorithm(t *testing.T) {
+	p, c := signers()
+	a := below(t, p, c, "x.test DS 1 16 2 "+strings.Repeat("00", 32)).Validate("www.x.test", dnsmsg.TypeA)
+	if a.Status != Indeterminate || !strings.Contains(a.Reason, "not supported here") || len(a.Hops[0].Records) != 1 {
+		t.Errorf("DS: %s, %s", a.Status, a.Reason)
+	}
+	raw := append([]byte(nil), c.Key.Raw...)
+	raw[3] = 16
+	key, _ := dnssec.ParseKey(raw)
+	v := below(t, p, c, "")
+	v.Anchors, v.Ask = []Anchor{{Zone: "x.test", Keys: []dnssec.Key{key}}}, asEd448(v.Ask, "x.test")
+	for name, typ := range map[string]uint16{"www.x.test": dnsmsg.TypeA, "none.x.test": dnsmsg.TypeA} {
+		if a := v.Validate(name, typ); a.Status != Indeterminate || !strings.Contains(a.Reason, "ED448") {
+			t.Errorf("%s: %s, %s", name, a.Status, a.Reason)
+		}
+	}
+	// The keys are proved in another way, but not the records.
+	z := &Zone{Name: "x.test", Status: Secure, Keys: []dnssec.Key{key}}
+	for _, name := range []string{"www.x.test", "none.x.test"} {
+		if h := v.hop(z, name, dnsmsg.TypeA); h.Status != Indeterminate {
+			t.Errorf("%s: %s, %s", name, h.Status, h.Reason)
+		}
+	}
+	r, _ := Run(Config{Validator: v, Questions: []answer.Question{{Name: "www.x.test", Type: "A"}}, Dane: []Dane{{Host: "www.x.test", Port: 443}}})
+	if res := r.Find("dane.tlsa"); r.Inconclusive == "" || res.Status != report.StatusSkip || !strings.Contains(res.Detail, "not known") {
+		t.Errorf("%q, %+v", r.Inconclusive, res)
+	}
+}
+
+// The proof that there is nothing closer than a wildcard also ends.
+func TestWildcardProofExpires(t *testing.T) {
+	p, c := signers()
+	soon := dnssec.NewSigner("c", c.From, time.Now().Add(time.Hour))
+	v, short := below(t, p, c, dsText(c.Key, 2, true)), below(t, p, soon, dsText(c.Key, 2, true))
+	ask := v.Ask
+	v.Ask = func(zone, name string, typ uint16) (*dnsmsg.Message, error) {
+		m, err := ask(zone, name, typ)
+		if err != nil || typ != dnsmsg.TypeTXT {
+			return m, err
+		}
+		other, err := short.Ask(zone, name, typ)
+		if err != nil {
+			return nil, err
+		}
+		both := &dnsmsg.Message{Flags: m.Flags, Questions: m.Questions}
+		for _, rr := range m.Answers {
+			rr.Data, _ = m.Expand(rr)
+			both.Answers = append(both.Answers, rr)
+		}
+		for _, rr := range other.Authorities {
+			rr.Data, _ = other.Expand(rr)
+			both.Authorities = append(both.Authorities, rr)
+		}
+		return both, nil
+	}
+	a := v.Validate("a.wild.x.test", dnsmsg.TypeTXT)
+	if a.Status != Secure || a.Hops[0].Wildcard == "" || a.Expires.Unix() != soon.To.Unix() {
+		t.Errorf("%s, %s, until %s; want %s", a.Status, a.Reason, a.Expires, soon.To)
+	}
+}
+
+func TestAnchorComments(t *testing.T) {
+	a, err := ParseAnchors("trust-anchors { /* a { comment */ . initial-key 257 3 15 \"l02Woi0iS8Aa25FQkUd9\n  RMzZHJpBoRQwAQEX1Sx//A4=\"; // one\n # another };\n};")
+	if err != nil || len(a) != 1 || len(a[0].Keys) != 1 || len(a[0].Keys[0].Public) != 32 {
+		t.Errorf("%+v, %v", a, err)
 	}
 }

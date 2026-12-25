@@ -14,8 +14,8 @@ default exit code; optional findings are reported but do not fail a run unless
 | Server answers for the test name (NOERROR/NXDOMAIN, and not only a referral to other servers); otherwise the verdict is inconclusive | RFC 1035 §4.1.1 | no |
 | TCP connection reuse (2 queries, 1 connection) | RFC 7766 §6.2.1 | no |
 | DoT handshake + query | RFC 7858 | no |
-| DoT ALPN `dot` | RFC 7858 §3.1 | no |
-| DoT certificate verification | RFC 7858 §4.1 | no |
+| DoT ALPN `dot` | RFC 7858 (IANA ALPN registry) | no |
+| DoT certificate verification | RFC 8310 §8.1 | no |
 | DoH POST + query | RFC 8484 §4.1 | no |
 | DoH GET (`?dns=`) | RFC 8484 §4.1 | no |
 | DoH media type `application/dns-message` | RFC 8484 §4.2 | no |
@@ -27,7 +27,7 @@ default exit code; optional findings are reported but do not fail a run unless
 |---|---|---|
 | TC=1 when answer exceeds 512-byte buffer | RFC 1035 §4.2.1, RFC 2181 §9 | no (FAIL if violated) |
 | Full answer after TC over TCP | RFC 1035 §4.2.1, RFC 7766 | no |
-| ANY minimal answer / refusal | RFC 8482 | no |
+| ANY minimal answer; INFO when refused | RFC 8482 §3, §4 | no |
 | 0x20 QNAME case echo | draft-vixie-dnsext-dns0x20 (informational) | no |
 
 ## EDNS0
@@ -65,7 +65,7 @@ default exit code; optional findings are reported but do not fail a run unless
 |---|---|---|
 | DO bit echoed in OPT | RFC 3225, RFC 4035 §3.2.1 | no |
 | DNSKEY + RRSIG present (TCP retry when TC=1) | RFC 4034, RFC 4035 | no |
-| AD flag with DO=1 | RFC 4035 §3.2.2 | no |
+| AD flag with DO=1 | RFC 4035 §3.2.3 | no |
 | SERVFAIL under DO=1 noted | RFC 4035 §3.2 | no |
 
 ## Security
@@ -73,7 +73,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | Check | RFC | Req |
 |---|---|---|
 | AXFR of the zone that holds the name refused | RFC 5936 (policy) | no (FAIL if exposed) |
-| version.bind disclosure | RFC 1035 §3.2.3 (informational) | no |
+| version.bind disclosure | RFC 4892 §2 (informational) | no |
 | Resolves names that are not its own (WARN on a public address, INFO on a private one) | RFC 5358 | no |
 | Measured size of the UDP answers against the question | RFC 5358 | no |
 

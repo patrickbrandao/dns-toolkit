@@ -14,9 +14,9 @@ dns-validate -dane mail.example.com:25                 # certificado contra o TL
 | Resultado | Significado |
 |---|---|
 | `secure` | Provado, da âncora até a resposta, também quando a resposta é "não existe" |
-| `insecure` | A cadeia prova que a zona não é assinada, ou usa um algoritmo sem suporte |
+| `insecure` | A cadeia prova que a zona não é assinada |
 | `bogus` | A prova falha: assinatura errada ou vencida, DS sem chave, negação sem prova |
-| `indeterminate` | Nada pôde ser provado, por falta de resposta |
+| `indeterminate` | Nada pôde ser provado, por falta de resposta ou por um algoritmo sem suporte |
 
 Com `-server`, os dados vêm do resolvedor com CD=1 e são validados aqui; depois a mesma
 pergunta sem CD mostra se ele também valida (bit AD, ou SERVFAIL no que é falso).
@@ -42,7 +42,9 @@ Códigos de saída: como no resto do projeto, DNSSEC é informativo. `0` = houve
 `2` = erro de uso. Em scripts, use `-strict`.
 
 Algoritmos conferidos: RSA (SHA-1, SHA-256, SHA-512), ECDSA P-256 e P-384 e Ed25519. DSA,
-GOST e Ed448 não existem na biblioteca padrão do Go e contam como sem suporte.
+GOST e Ed448 não existem na biblioteca padrão do Go e contam como sem suporte:
+o resultado é `indeterminate`, porque outro validador pode aceitar a resposta. Um DS com SHA-1 é
+ignorado quando há outro com SHA-256 (RFC 4509 §3) ou, pelo mesmo motivo, SHA-384.
 
 As âncoras da raiz são as da IANA e fazem parte do programa; `dns-keys .` avisa quando elas
 ficarem velhas.

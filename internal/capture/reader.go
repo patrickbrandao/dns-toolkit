@@ -29,7 +29,7 @@ type Counters struct {
 	Packets   int `json:"packets"`
 	Other     int `json:"other"`     // not IP, or neither UDP nor TCP on the DNS ports
 	Fragments int `json:"fragments"` // not put together
-	Cut       int `json:"cut"`       // captured only in part
+	Cut       int `json:"cut"`       // DNS captured only in part, not read
 	Lost      int `json:"tcp_gaps"`  // TCP streams with missing parts
 }
 
@@ -243,6 +243,7 @@ type decoder struct {
 	ports   map[uint16]bool
 	f       func(Event)
 	streams map[flow]*stream
+	swept   time.Time // the last pass over streams
 }
 
 func newDecoder(ports []uint16, f func(Event)) *decoder {
@@ -255,16 +256,13 @@ func newDecoder(ports []uint16, f func(Event)) *decoder {
 
 func (d *decoder) packet(at time.Time, link uint32, b []byte, cut bool) {
 	d.Packets++
-	if cut {
-		d.Cut++
-	}
-	if !d.link(at, link, b) {
+	if !d.link(at, link, b, cut) {
 		d.Other++
 	}
 }
 
 // link removes the link layer. It returns false for packets without DNS.
-func (d *decoder) link(at time.Time, link uint32, b []byte) bool {
+func (d *decoder) link(at time.Time, link uint32, b []byte, cut bool) bool {
 	skip := 0
 	switch link {
 	case linkNull, linkLoop:
@@ -282,10 +280,12 @@ func (d *decoder) link(at time.Time, link uint32, b []byte) bool {
 	if len(b) <= skip {
 		return false
 	}
-	return d.ip(at, b[skip:])
+	return d.ip(at, b[skip:], cut)
 }
 
-func (d *decoder) ip(at time.Time, b []byte) bool {
+// cut is whether the file says that the packet was longer. What counts is what
+// the IP header says, since only padding may be missing.
+func (d *decoder) ip(at time.Time, b []byte, cut bool) bool {
 	var src, dst netip.Addr
 	var proto byte
 	switch b[0] >> 4 {
@@ -294,9 +294,9 @@ func (d *decoder) ip(at time.Time, b []byte) bool {
 		if len(b) < 20 || head < 20 || len(b) < head {
 			return false
 		}
-		// Ethernet pads short packets.
-		if n := int(binary.BigEndian.Uint16(b[2:])); n >= head && n < len(b) {
-			b = b[:n]
+		if n := int(binary.BigEndian.Uint16(b[2:])); n >= head { // 0 when the network card splits it
+			cut = n > len(b)
+			b = b[:min(n, len(b))] // Ethernet pads short packets
 		}
 		src, _ = netip.AddrFromSlice(b[12:16])
 		dst, _ = netip.AddrFromSlice(b[16:20])
@@ -310,8 +310,9 @@ func (d *decoder) ip(at time.Time, b []byte) bool {
 		if len(b) < 40 {
 			return false
 		}
-		if n := 40 + int(binary.BigEndian.Uint16(b[4:])); n > 40 && n < len(b) {
-			b = b[:n]
+		if n := 40 + int(binary.BigEndian.Uint16(b[4:])); n > 40 {
+			cut = n > len(b)
+			b = b[:min(n, len(b))]
 		}
 		src, _ = netip.AddrFromSlice(b[8:24])
 		dst, _ = netip.AddrFromSlice(b[24:40])
@@ -347,6 +348,14 @@ func (d *decoder) ip(at time.Time, b []byte) bool {
 		return false
 	}
 	from, to := netip.AddrPortFrom(src, sp), netip.AddrPortFrom(dst, dp)
+	if cut && (proto == 17 || proto == 6) {
+		d.Cut++
+		if f := (flow{from, to}); d.streams[f] != nil { // what follows does not fit any more
+			d.Lost++
+			delete(d.streams, f)
+		}
+		return true
+	}
 	switch proto {
 	case 17:
 		d.message(at, from, to, "udp", b[8:])
@@ -386,12 +395,59 @@ type stream struct {
 	buf     []byte
 	pending map[uint32][]byte // segments that came early
 	size    int
+	last    time.Time
 }
 
 const (
-	maxStreams = 65536
-	maxPending = 1 << 18
+	maxStreams  = 65536
+	maxPending  = 1 << 18
+	maxSegments = 1024 // waiting in one stream
+	streamIdle  = 2 * time.Minute
 )
+
+// open starts a stream. When there are too many, the ones without traffic for
+// long are forgotten: their end may not have been captured.
+func (d *decoder) open(at time.Time, f flow, next uint32) *stream {
+	if len(d.streams) >= maxStreams && at.Sub(d.swept).Abs() >= streamIdle/10 {
+		d.swept = at // a pass for each new stream would be too slow
+		for k, s := range d.streams {
+			if at.Sub(s.last) >= streamIdle {
+				if len(s.pending) > 0 {
+					d.Lost++
+				}
+				delete(d.streams, k)
+			}
+		}
+	}
+	if len(d.streams) >= maxStreams {
+		return nil
+	}
+	s := &stream{next: next, pending: map[uint32][]byte{}}
+	d.streams[f] = s
+	return s
+}
+
+// take removes the segment that continues the stream. It may have started
+// before, when segments overlap.
+func (s *stream) take() []byte {
+	if seg, ok := s.pending[s.next]; ok {
+		delete(s.pending, s.next)
+		s.size -= len(seg)
+		return seg
+	}
+	for seq, seg := range s.pending {
+		old := int32(s.next - seq)
+		if old <= 0 {
+			continue // still early
+		}
+		delete(s.pending, seq)
+		s.size -= len(seg)
+		if int(old) < len(seg) {
+			return seg[old:]
+		}
+	}
+	return nil
+}
 
 func (d *decoder) tcp(at time.Time, f flow, seq uint32, flags byte, b []byte) {
 	const fin, syn, rst = 1, 2, 4
@@ -401,22 +457,26 @@ func (d *decoder) tcp(at time.Time, f flow, seq uint32, flags byte, b []byte) {
 		delete(d.streams, f)
 		return
 	case flags&syn != 0:
-		if len(d.streams) >= maxStreams {
+		if s != nil && len(s.pending) > 0 {
+			d.Lost++
+		}
+		delete(d.streams, f)
+		if s = d.open(at, f, seq+1); s == nil {
 			return
 		}
-		s = &stream{next: seq + 1, pending: map[uint32][]byte{}}
-		d.streams[f] = s
 		seq++
 	case s == nil:
 		// The capture started in the middle: a segment that starts with a
 		// whole message is where to begin.
-		if len(b) < 14 || len(d.streams) >= maxStreams || int(binary.BigEndian.Uint16(b)) != len(b)-2 {
+		if len(b) < 14 || int(binary.BigEndian.Uint16(b)) != len(b)-2 {
 			return
 		}
-		s = &stream{next: seq, pending: map[uint32][]byte{}}
-		d.streams[f] = s
+		if s = d.open(at, f, seq); s == nil {
+			return
+		}
 	}
-	if len(b) > 0 && s.size+len(b) < maxPending {
+	s.last = at
+	if len(b) > 0 && s.size+len(b) < maxPending && len(s.pending) < maxSegments {
 		if diff := int32(seq - s.next); diff < 0 {
 			// Sent again, maybe with something new at the end.
 			if int(-diff) >= len(b) {
@@ -434,23 +494,21 @@ func (d *decoder) tcp(at time.Time, f flow, seq uint32, flags byte, b []byte) {
 		delete(d.streams, f)
 		return
 	}
-	for {
-		seg, ok := s.pending[s.next]
-		if !ok {
-			break
-		}
-		delete(s.pending, s.next)
-		s.size -= len(seg)
+	for seg := s.take(); len(seg) > 0; seg = s.take() {
 		s.next += uint32(len(seg))
 		s.buf = append(s.buf, seg...)
 	}
-	for len(s.buf) >= 2 {
-		n := 2 + int(binary.BigEndian.Uint16(s.buf))
-		if len(s.buf) < n {
+	read := 0
+	for len(s.buf)-read >= 2 {
+		n := 2 + int(binary.BigEndian.Uint16(s.buf[read:]))
+		if len(s.buf)-read < n {
 			break
 		}
-		d.message(at, f.src, f.dst, "tcp", s.buf[2:n])
-		s.buf = append([]byte(nil), s.buf[n:]...)
+		d.message(at, f.src, f.dst, "tcp", s.buf[read+2:read+n])
+		read += n
+	}
+	if read > 0 {
+		s.buf = append([]byte(nil), s.buf[read:]...) // the messages keep the old one
 	}
 	if flags&fin != 0 && len(s.pending) == 0 {
 		delete(d.streams, f)

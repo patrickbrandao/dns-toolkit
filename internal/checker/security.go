@@ -3,8 +3,11 @@ package checker
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/netip"
+	"slices"
 	"strings"
+	"time"
 
 	"dnstoolkit/internal/bench"
 	"dnstoolkit/internal/client"
@@ -32,7 +35,7 @@ func checkExposure(r *report.Report, c *client.Client, cfg Config) {
 	ctx := context.Background()
 	p := exposure.Prober{Client: *c, Retries: c.UDPRetries}
 	exposed := report.StatusWarn
-	if addr, err := netip.ParseAddr(c.Server); err == nil && bench.IsLocal(addr) {
+	if onPrivateNetwork(ctx, c) {
 		exposed = report.StatusInfo
 	}
 
@@ -74,6 +77,18 @@ func checkExposure(r *report.Report, c *client.Client, cfg Config) {
 	add(r, chkAmplification, name, status, detail, rfc, largest.Latency)
 }
 
+// onPrivateNetwork reports whether every address of the server is private or of
+// this computer, as with localhost and the names of containers.
+func onPrivateNetwork(ctx context.Context, c *client.Client) bool {
+	if addr, err := netip.ParseAddr(c.Server); err == nil {
+		return bench.IsLocal(addr)
+	}
+	ctx, cancel := context.WithTimeout(ctx, max(c.Timeout, time.Second))
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip"+c.Family, c.Server)
+	return err == nil && len(addrs) > 0 && !slices.ContainsFunc(addrs, func(a netip.Addr) bool { return !bench.IsLocal(a) })
+}
+
 // checkAXFR verifies that the server refuses zone transfers for the target
 // name. A public resolver or authoritative server should not allow anonymous
 // AXFR (RFC 5936 defines the transfer; access control is deployment policy).
@@ -88,6 +103,7 @@ func checkAXFR(r *report.Report, c *client.Client, name string) {
 	if err != nil {
 		add(r, chkAXFR, name, report.StatusWarn,
 			client.DescribeErr(err)+about, "RFC 5936", lat)
+		untested(r)
 		return
 	}
 	switch rc := m.ExtRcode(); rc {
@@ -100,12 +116,14 @@ func checkAXFR(r *report.Report, c *client.Client, name string) {
 		}
 		add(r, chkAXFR, name, report.StatusWarn,
 			"AXFR answered NOERROR without records"+about, "RFC 5936", lat)
+		untested(r)
 	case dnsmsg.RcodeRefused, dnsmsg.RcodeNotAuth, dnsmsg.RcodeNotImp, dnsmsg.RcodeFormErr:
 		add(r, chkAXFR, name, report.StatusPass,
 			"zone transfer refused with "+m.ExtendedRcodeName()+about, "RFC 5936", lat)
 	default:
 		add(r, chkAXFR, name, report.StatusWarn,
 			"AXFR answered with "+m.ExtendedRcodeName()+about, "RFC 5936", lat)
+		untested(r)
 	}
 }
 
@@ -134,14 +152,14 @@ func checkVersionBind(r *report.Report, c *client.Client) {
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
 		add(r, chkVersionBind, "", report.StatusInfo,
-			client.DescribeErr(err), "RFC 1035 §3.2.3", lat)
+			client.DescribeErr(err), "RFC 4892 §2", lat)
 		return
 	}
 	if m.ExtRcode() == dnsmsg.RcodeNoError && len(m.Answers) > 0 {
 		add(r, chkVersionBind, "", report.StatusInfo,
-			"server discloses version: "+answerSummary(m, 2), "RFC 1035 §3.2.3", lat)
+			"server discloses version: "+answerSummary(m, 2), "RFC 4892 §2", lat)
 		return
 	}
 	add(r, chkVersionBind, "", report.StatusInfo,
-		"no version.bind TXT disclosed ("+m.ExtendedRcodeName()+")", "RFC 1035 §3.2.3", lat)
+		"no version.bind TXT disclosed ("+m.ExtendedRcodeName()+")", "RFC 4892 §2", lat)
 }

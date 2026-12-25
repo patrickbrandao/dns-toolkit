@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -129,7 +130,10 @@ type Config struct {
 	Anchor *validate.Anchor // compare the keys with it; nil for none
 	Files  []File           // key files, for the coverage checks
 	Period time.Duration    // how far ahead the files must cover
-	Now    time.Time
+	// Digests are the types of the DS records to show. Default: 2 and 4, and only
+	// 2 in what to give to the registry.
+	Digests []uint8
+	Now     time.Time
 }
 
 // Info describes a published key.
@@ -152,9 +156,10 @@ type Outcome struct {
 }
 
 type run struct {
-	cfg  Config
-	zone string
-	r    *report.Report
+	cfg     Config
+	zone    string
+	r       *report.Report
+	replies []Reply // the last ones
 }
 
 func (c *run) add(ck check, name string, st report.Status, format string, a ...any) {
@@ -167,6 +172,7 @@ func (c *run) fetch(zone string, typ uint16, same check) (set *dnssec.RRset, ans
 	if err != nil {
 		return nil, false, err
 	}
+	c.replies = replies
 	type group struct {
 		set     *dnssec.RRset
 		servers []string
@@ -299,6 +305,7 @@ func (c *run) online(out *Outcome) {
 		c.r.Inconclusive = "the keys of the zone could not be read: " + err.Error()
 		return
 	}
+	why := notZone(c.replies, c.zone)
 	var ds *dnssec.RRset
 	if c.zone != "." {
 		parent, err := c.parent()
@@ -322,6 +329,9 @@ func (c *run) online(out *Outcome) {
 		switch {
 		case ds != nil && len(ds.Data) > 0:
 			c.add(chkPresent, "", report.StatusFail, "none, but the parent has a DS: resolvers that validate refuse the zone")
+		case why != "":
+			c.add(chkPresent, "", report.StatusSkip, "%s", why)
+			c.r.Inconclusive = why
 		default:
 			c.add(chkPresent, "", report.StatusInfo, "the zone is not signed")
 		}
@@ -341,10 +351,33 @@ func (c *run) online(out *Outcome) {
 			out.DS = append(out.DS, dnsmsg.RDATAText(dnsmsg.TypeDS, d))
 		}
 	}
+	digests := c.cfg.Digests
+	if len(digests) == 0 {
+		digests = []uint8{2, 4}
+	}
 	for _, k := range keys {
 		out.Keys = append(out.Keys, Info{Tag: k.Tag, Role: Role(k), Flags: k.Flags, Algorithm: dnsmsg.AlgorithmName(k.Algorithm), Bits: k.Bits(),
-			Revoked: k.Revoked(), InParent: inParent[k.Tag], Signs: signing[k.Tag], DS: DS(c.zone, k, 2, 4)})
+			Revoked: k.Revoked(), InParent: inParent[k.Tag], Signs: signing[k.Tag], DS: DS(c.zone, k, digests...)})
 	}
+}
+
+// notZone explains why the name cannot have keys, from the answers about them;
+// empty when it is a zone, or may be one.
+func notZone(replies []Reply, zone string) string {
+	for _, r := range replies {
+		if r.Err != nil {
+			continue
+		}
+		if r.Msg.Rcode() == dnsmsg.RcodeNXDomain {
+			return "the name does not exist"
+		}
+		for _, rr := range r.Msg.Authorities {
+			if rr.Type == dnsmsg.TypeSOA && !dnsmsg.EqualName(rr.Name, zone) {
+				return "it is not a zone: the answer comes from zone " + dnsmsg.Dotted(rr.Name)
+			}
+		}
+	}
+	return ""
 }
 
 // parent is the zone that has the DS.
@@ -412,7 +445,7 @@ func (c *run) keyChecks(keys []dnssec.Key) {
 // signing returns the tags of the keys whose signature of the key set is good.
 func (c *run) signing(set *dnssec.RRset, keys []dnssec.Key) map[uint16]bool {
 	good := map[uint16]bool{}
-	var names, faults []string
+	var names, faults, unknown []string
 	tries := 0
 	for _, sig := range set.Sigs {
 		err := errors.New("the zone does not have that key")
@@ -433,7 +466,9 @@ func (c *run) signing(set *dnssec.RRset, keys []dnssec.Key) map[uint16]bool {
 				break
 			}
 		}
-		if err != nil {
+		if errors.Is(err, dnssec.ErrUnsupported) {
+			unknown = append(unknown, fmt.Sprintf("signature of key %d not verified: %v", sig.Tag, err))
+		} else if err != nil {
 			faults = append(faults, fmt.Sprintf("signature of key %s: %v", sig, err))
 		} else if !good[by.Tag] {
 			good[by.Tag] = true
@@ -443,12 +478,14 @@ func (c *run) signing(set *dnssec.RRset, keys []dnssec.Key) map[uint16]bool {
 	switch {
 	case len(set.Sigs) == 0:
 		c.add(chkSigned, "", report.StatusFail, "the key set is not signed")
+	case len(names)+len(faults) == 0:
+		c.add(chkSigned, "", report.StatusSkip, "%s", strings.Join(unknown, "; "))
 	case len(names) == 0:
-		c.add(chkSigned, "", report.StatusFail, "%s", strings.Join(faults, "; "))
+		c.add(chkSigned, "", report.StatusFail, "%s", strings.Join(append(faults, unknown...), "; "))
 	case len(faults) > 0:
-		c.add(chkSigned, "", report.StatusWarn, "%s; %s", strings.Join(names, ", "), strings.Join(faults, "; "))
+		c.add(chkSigned, "", report.StatusWarn, "%s; %s", strings.Join(names, ", "), strings.Join(append(faults, unknown...), "; "))
 	default:
-		c.add(chkSigned, "", report.StatusPass, "%s", strings.Join(names, ", "))
+		c.add(chkSigned, "", report.StatusPass, "%s", strings.Join(append(names, unknown...), "; "))
 	}
 	return good
 }
@@ -464,7 +501,8 @@ func (c *run) parentChecks(ds *dnssec.RRset, keys []dnssec.Key, signing map[uint
 		return in
 	}
 	c.add(chkDS, "", report.StatusPass, "%s", tags(ds))
-	usable := false
+	usable, unknown := false, false
+	active := dnssec.ActiveDS(ds.Data)
 	for _, d := range ds.Data {
 		name := fmt.Sprintf("DS %d, digest %d", int(d[0])<<8|int(d[1]), d[3])
 		found := false
@@ -472,7 +510,7 @@ func (c *run) parentChecks(ds *dnssec.RRset, keys []dnssec.Key, signing map[uint
 			ok, known := dnsmsg.DSMatches(c.zone, d, k.Raw)
 			if !known {
 				c.add(chkDSMatch, name, report.StatusSkip, "the digest type is not supported here")
-				found = true
+				found, unknown = true, true
 				break
 			}
 			if !ok {
@@ -483,10 +521,13 @@ func (c *run) parentChecks(ds *dnssec.RRset, keys []dnssec.Key, signing map[uint
 			switch {
 			case k.Revoked():
 				c.add(chkDSMatch, name, report.StatusFail, "key %s is revoked", k)
+			case !signing[k.Tag] && !dnssec.Supported(k.Algorithm):
+				unknown = true
+				c.add(chkDSMatch, name, report.StatusSkip, "key %s, but whether it signs cannot be verified: the algorithm is not supported here", k)
 			case !signing[k.Tag]:
 				c.add(chkDSMatch, name, report.StatusWarn, "key %s does not sign the key set", k)
 			default:
-				usable = true
+				usable = usable || slices.ContainsFunc(active, func(x []byte) bool { return bytes.Equal(x, d) })
 				c.add(chkDSMatch, name, report.StatusPass, "key %s", k)
 			}
 			break
@@ -495,7 +536,11 @@ func (c *run) parentChecks(ds *dnssec.RRset, keys []dnssec.Key, signing map[uint
 			c.add(chkDSMatch, name, report.StatusWarn, "no key of the zone matches it")
 		}
 	}
-	if !usable {
+	switch {
+	case usable:
+	case unknown:
+		c.add(chkDSMatch, "", report.StatusSkip, "no DS could be followed to a key that signs the key set with what is supported here")
+	default:
 		c.add(chkDSMatch, "", report.StatusFail, "no DS leads to a key that signs the key set: resolvers that validate refuse the zone")
 	}
 	if w := validate.WeakDS(ds.Data); w != "" {
@@ -516,15 +561,19 @@ func (c *run) parentChecks(ds *dnssec.RRset, keys []dnssec.Key, signing map[uint
 
 // wanted are the DS records of the keys that should be in the parent.
 func (c *run) wanted(keys []dnssec.Key) []string {
+	digests := c.cfg.Digests
+	if len(digests) == 0 {
+		digests = []uint8{2}
+	}
 	var out []string
 	for _, k := range keys {
 		if k.SEP() && !k.Revoked() {
-			out = append(out, DS(c.zone, k, 2)...)
+			out = append(out, DS(c.zone, k, digests...)...)
 		}
 	}
 	if len(out) == 0 {
 		for _, k := range keys {
-			out = append(out, DS(c.zone, k, 2)...)
+			out = append(out, DS(c.zone, k, digests...)...)
 		}
 	}
 	return out
@@ -637,7 +686,7 @@ func (c *run) syncSigned(cds, ck, ds *dnssec.RRset, keys []dnssec.Key) {
 		}
 		name := dnsmsg.TypeName(set.Type)
 		var last error = errors.New("not signed")
-		good, vouched := false, false
+		good, vouched, unknown := false, false, false
 		tries := 0
 		for _, sig := range set.Sigs {
 			for _, k := range keys {
@@ -652,13 +701,16 @@ func (c *run) syncSigned(cds, ck, ds *dnssec.RRset, keys []dnssec.Key) {
 					last = dnssec.ErrTooMany
 					break
 				}
-				if err := set.Verify(sig, k); err != nil {
+				if err := set.Verify(sig, k); errors.Is(err, dnssec.ErrUnsupported) {
+					unknown = true
+					continue
+				} else if err != nil {
 					last = err
 					continue
 				}
 				good = true
 				if ds != nil {
-					for _, d := range ds.Data {
+					for _, d := range dnssec.ActiveDS(ds.Data) {
 						ok, _ := dnsmsg.DSMatches(c.zone, d, k.Raw)
 						vouched = vouched || ok
 					}
@@ -666,6 +718,8 @@ func (c *run) syncSigned(cds, ck, ds *dnssec.RRset, keys []dnssec.Key) {
 			}
 		}
 		switch {
+		case !good && unknown:
+			c.add(chkCDSSigned, name, report.StatusSkip, "the algorithm of the signature is not supported here")
 		case !good:
 			c.add(chkCDSSigned, name, report.StatusFail, "%v", last)
 		case !vouched && ds != nil && len(ds.Data) > 0:
@@ -681,7 +735,7 @@ func (c *run) anchorChecks(keys []dnssec.Key, signing map[uint16]bool) {
 	if a == nil {
 		return
 	}
-	var good, fresh []string
+	var good, fresh, unknown []string
 	present := map[uint16]bool{}
 	for _, k := range keys {
 		// Revoking a key changes its tag, so revoked keys never match a DS.
@@ -689,11 +743,15 @@ func (c *run) anchorChecks(keys []dnssec.Key, signing map[uint16]bool) {
 		switch {
 		case a.Matches(k) && signing[k.Tag] && !k.Revoked():
 			good = append(good, k.String())
+		case a.Matches(k) && !dnssec.Supported(k.Algorithm) && !k.Revoked():
+			unknown = append(unknown, k.String())
 		case !a.Matches(k) && k.SEP() && !k.Revoked():
 			fresh = append(fresh, k.String())
 		}
 	}
-	if len(good) == 0 {
+	if len(good) == 0 && len(unknown) > 0 {
+		c.add(chkAnchor, "", report.StatusSkip, "%s, but whether it signs cannot be verified: the algorithm is not supported here", strings.Join(unknown, ", "))
+	} else if len(good) == 0 {
 		c.add(chkAnchor, "", report.StatusFail, "no key that signs the key set matches the anchor (%s): update it", tagList(a.Tags()))
 	} else {
 		c.add(chkAnchor, "", report.StatusPass, "%s", strings.Join(good, ", "))

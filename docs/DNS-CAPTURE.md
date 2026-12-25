@@ -29,7 +29,7 @@ resposta), perguntas sem resposta por servidor e as tabelas `types`, `rcodes`, `
 | `-duration` | — | Para depois deste tempo |
 | `-ports` | `53` | Portas DNS |
 | `-list` | `false` | Uma linha por mensagem; com `-json` ou `-jsonl`, um objeto por linha |
-| `-filter` | — | `unknown-tlds`, `a-for-a`, `rfc1918-ptr`, `qtype-any`, `refused`, `servfail` ou `nxdomain` |
+| `-filter` | — | `unknown-tlds`, `a-for-a`, `rfc1918-ptr`, `qtype-any`, `refused`, `servfail` ou `nxdomain`. Com os três últimos só as respostas são contadas, e as tabelas saem delas |
 | `-name`, `-type`, `-host` | — | Só este nome e os abaixo dele, este tipo, este endereço ou prefixo |
 | `-levels` | `2` | Quantos rótulos do nome separar; `1` é o TLD, `0` o nome todo |
 | `-top`, `-tables` | `10`, todas | Linhas por tabela e quais tabelas |
@@ -41,8 +41,8 @@ resposta), perguntas sem resposta por servidor e as tabelas `types`, `rcodes`, `
 Capturas mostram o que as pessoas consultam. Capture só em redes suas, ou com autorização, e
 use `-anonymize` antes de compartilhar o resultado.
 
-- TCP é remontado, também fora de ordem. DoT e DoH são cifrados: só aparecem com dnstap.
-- Fragmentos IP e pacotes gravados pela metade são contados, não lidos.
+- TCP é remontado, também fora de ordem; conexões paradas há 2 minutos dão lugar a novas quando há 65 mil abertas. DoT e DoH são cifrados: só aparecem com dnstap.
+- Fragmentos IP e mensagens gravadas pela metade são contados, não lidos.
 - Cada tabela guarda até 200 mil chaves; o que passar disso aparece somado.
 - A lista de TLDs é a da IANA na data da versão.
 

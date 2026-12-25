@@ -237,7 +237,7 @@ Flags:
 	}
 
 	if o.JSON() {
-		_ = o.WriteJSON(struct {
+		err := o.WriteJSON(struct {
 			Tool       string   `json:"tool_version"`
 			Reference  string   `json:"reference"`
 			Compared   int      `json:"compared"`
@@ -248,6 +248,10 @@ Flags:
 			CheckFlags bool     `json:"check_flags"`
 			Results    []result `json:"results"`
 		}{version.Version, reference, len(results), different, ignored, forAll, opt.TTL, opt.Flags, results}, "results")
+		if err != nil {
+			fmt.Fprintln(stderr, "error: writing JSON:", err)
+			return 1
+		}
 	} else {
 		p := o.UI()
 		printText(p, stdout, reference, results, different, *all)

@@ -236,7 +236,14 @@ func Check(q answer.Question, exp Expected, resolvers []Resolver) Round {
 }
 
 func judge(q answer.Question, exp Expected, a answer.Answer) Status {
-	st := Status{Rcode: a.Rcode, LatencyMS: a.LatencyMS, Error: a.Error, TTL: a.MinTTL()}
+	st := Status{Rcode: a.Rcode, LatencyMS: a.LatencyMS, Error: a.Error}
+	// Other records, such as those after a CNAME, expire on their own and say
+	// nothing about when what is judged changes.
+	for _, r := range a.Records {
+		if (r.Type == q.Type || r.Type == "CNAME") && (exp.Values != nil || r.Name == q.Name) {
+			st.TTL = max(st.TTL, r.TTL)
+		}
+	}
 	switch a.Rcode {
 	case "NOERROR", "NXDOMAIN":
 	case "", "REFUSED", "NOTAUTH":
@@ -252,7 +259,7 @@ func judge(q answer.Question, exp Expected, a answer.Answer) Status {
 	st.State = Outdated
 	if exp.Values != nil {
 		st.Answer = a.Values(q.Type)
-		if hasAll(st.Answer, exp.Values) {
+		if _, missing := answer.Missing(q.Type, st.Answer, exp.Values); !missing && len(exp.Values) > 0 {
 			st.State = Current
 		}
 		return st
@@ -265,23 +272,4 @@ func judge(q answer.Question, exp Expected, a answer.Answer) Status {
 		}
 	}
 	return st
-}
-
-// hasAll reports whether every wanted value is in got, ignoring the letter
-// case, the final dot and the quotes around TXT strings.
-func hasAll(got, want []string) bool {
-	simple := func(s string) string {
-		s = strings.TrimSuffix(strings.TrimSpace(s), ".")
-		return strings.ToLower(strings.Trim(strings.ReplaceAll(s, `" "`, ""), `"`))
-	}
-	have := map[string]bool{}
-	for _, g := range got {
-		have[simple(g)] = true
-	}
-	for _, w := range want {
-		if !have[simple(w)] {
-			return false
-		}
-	}
-	return len(want) > 0
 }

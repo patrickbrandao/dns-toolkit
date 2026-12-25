@@ -1,6 +1,7 @@
 package report
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -91,5 +92,24 @@ func TestTopFindings(t *testing.T) {
 	}
 	if ids != "d cone a " {
 		t.Errorf("findings %q", ids)
+	}
+}
+
+func TestPercentileIsNotBelow(t *testing.T) {
+	for _, tc := range []struct{ n, p, want int }{{1, 95, 0}, {5, 95, 4}, {5, 50, 2}, {4, 50, 1}, {20, 95, 18}, {100, 95, 94}, {21, 95, 19}} {
+		if got := percentileIndex(tc.n, tc.p); got != tc.want {
+			t.Errorf("p%d of %d samples is number %d, want %d", tc.p, tc.n, got, tc.want)
+		}
+	}
+}
+
+// What was not tested is not known to be missing.
+func TestUntestedCapability(t *testing.T) {
+	r := &Report{CapabilityDefs: []CapabilityDef{{"a", "a"}, {"b", "b"}, {"c", "c"}, {"d", "d"}},
+		Results: []Result{{ID: "a", Status: StatusWarn, Untested: true, Detail: "timeout"}, {ID: "b", Status: StatusWarn},
+			{ID: "c", Status: StatusWarn, Untested: true, Detail: "timeout"}, {ID: "c", Status: StatusPass, Detail: "seen"}}}
+	want := []Capability{{"a", "unknown", "timeout"}, {"b", "unsupported", ""}, {"c", "supported", "seen"}, {"d", "unknown", ""}}
+	if got := r.Capabilities(); !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v", got)
 	}
 }

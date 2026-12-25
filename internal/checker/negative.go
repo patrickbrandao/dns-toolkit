@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"slices"
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
@@ -118,8 +119,18 @@ func checkCNAME(r *report.Report, c *client.Client, name string) {
 		detail += "; no address records returned"
 	}
 	status := report.StatusPass
-	if !hasAddr && m.RA() && m.ExtRcode() == dnsmsg.RcodeNoError {
+	if !hasAddr && m.RA() && !m.TC() && m.ExtRcode() == dnsmsg.RcodeNoError {
 		status = report.StatusWarn
+		// Many hosts have no IPv4 address, or none at all.
+		m6, _, _, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeAAAA, RD: true, EDNS: true})
+		switch {
+		case err == nil && slices.ContainsFunc(m6.Answers, func(rr dnsmsg.RR) bool { return rr.Type == dnsmsg.TypeAAAA }):
+			status = report.StatusPass
+			detail += " for A; the target only has IPv6"
+		case err == nil && hasSOA(m.Authorities) && hasSOA(m6.Authorities):
+			status = report.StatusInfo
+			detail += ", and the SOA record says that the target has none"
+		}
 	}
 	add(r, chkCNAME, name, status,
 		detail, "RFC 1034 §4.3.2", lat)

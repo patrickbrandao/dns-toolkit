@@ -339,7 +339,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if !res.NoRecv {
-		if res.Answered == 0 || res.LossPercent > *maxLoss {
+		if res.Answered == 0 || res.Loss() > *maxLoss {
 			return 1
 		}
 	} else if res.Sent == 0 || res.NetErrors == res.Sent {
@@ -472,8 +472,8 @@ func printText(p *ui.Printer, w io.Writer, out output, maxLoss float64) {
 	switch {
 	case r.Answered == 0:
 		fmt.Fprintln(w, p.Mark(report.StatusFail, "no valid answer"))
-	case r.LossPercent > maxLoss:
-		fmt.Fprintln(w, p.Mark(report.StatusFail, fmt.Sprintf("loss of %.2f%% is above the limit of %g%%", r.LossPercent, maxLoss)))
+	case r.Loss() > maxLoss:
+		fmt.Fprintln(w, p.Mark(report.StatusFail, fmt.Sprintf("loss of %.2f%% (%d of %d) is above the limit of %g%%", r.LossPercent, r.Sent-r.Answered, r.Sent, maxLoss)))
 	case maxLoss < 100:
 		fmt.Fprintln(w, p.Mark(report.StatusPass, fmt.Sprintf("loss of %.2f%% is within the limit of %g%%", r.LossPercent, maxLoss)))
 	default:
