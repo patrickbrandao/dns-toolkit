@@ -1,5 +1,9 @@
 # Homologação
 
+Execução de 25/12/2026, versão 1.15.5, com o BIND 9.20.32: **193 casos aprovados, nenhum reprovado**.
+Outros 17 não se aplicam ao ambiente. Os casos são os mesmos, com a falha simulada `reject-edns` a mais.
+A tabela no fim deste documento ainda é a da 1.15.2.
+
 Execução de 25/12/2026, versão 1.15.2, com o BIND 9.20.32: **193 casos aprovados, nenhum reprovado**.
 Outros 17 não se aplicam ao ambiente. Criar uma medição no RIPE Atlas continua sem teste no serviço
 real. **Aprovada pelo responsável do projeto em 25/12/2026.** A 1.15.3 só registra a aprovação desta
