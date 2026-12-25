@@ -66,36 +66,189 @@ offline.
 
 ## Docker
 
-Há uma imagem por programa, com o nome do programa, e a `tmsoftbrasil/dns-toolkit`, com
-todos. Todas existem para amd64 e arm64:
+Há uma imagem por programa, com o nome do programa (`tmsoftbrasil/<programa>`), e a imagem
+`tmsoftbrasil/dns-toolkit`, com todas as 17 ferramentas. Todas são publicadas para `amd64` e
+`arm64` e executam sem root (usuário `65532:65532`).
 
-```bash
-docker run --rm tmsoftbrasil/dns-compliance 1.1.1.1 example.com
-docker run --rm tmsoftbrasil/dns-toolkit dns-compliance 1.1.1.1 example.com
-docker run --rm -it tmsoftbrasil/dns-toolkit   # shell com todos os programas
-
-# servidor de laboratório
-docker run --rm -p 5533:5533/udp -p 5533:5533/tcp -p 8853:8853 -p 8443:8443 \
-  tmsoftbrasil/dns-mock
-```
-
-### Shell de testes
-
-Todas as imagens têm um shell. Na `dns-toolkit` ele abre sozinho, com todos os programas. Nas
-de um programa só, peça `/bin/sh`, e o programa fica disponível pelo nome:
-
-```bash
-docker run --rm -it tmsoftbrasil/dns-toolkit            # todos os programas
-docker run --rm -it tmsoftbrasil/dns-query /bin/sh      # só o dns-query
-docker exec -it <contêiner> sh                          # em um contêiner que já roda
-```
-
-O caminho precisa ser `/bin/sh`: um `sh` sozinho vai para o programa, porque `.sh` também é uma
-zona. A pasta inicial, `/home/dns`, aceita gravação.
-
-As imagens rodam sem root. Para gerá-las localmente, use `make docker` ou, para uma só,
+Para gerar as imagens localmente, use `make docker` ou, para uma só,
 `make docker-dns-compliance`. Para outro registro, passe o prefixo:
 `make docker IMAGE_PREFIX=registro.exemplo/projeto`.
+
+Veja abaixo como usar as ferramentas em
+[Docker temporário (comando único)](#exemplos-com-docker-temporário-comando-único) ou em um
+[contêiner Docker via shell](#contêiner-docker-via-shell).
+
+## Exemplos com Docker temporário (comando único)
+
+Com `docker run --rm`, o Docker cria um contêiner descartável, executa uma única ferramenta e
+remove o contêiner ao terminar. Os exemplos abaixo usam a imagem dedicada de cada programa;
+todos também funcionam com o pacote completo usando `tmsoftbrasil/dns-toolkit <programa> ...`
+(por exemplo, `docker run --rm tmsoftbrasil/dns-toolkit dns-compliance 1.1.1.1 example.com`).
+
+Quando o comando lê arquivos locais (zona, captura `.pcap` ou configuração), monte a pasta com
+`-v "$PWD:/data:ro"`. Para gravar arquivos no host (como `-save` no `dns-compare`), acrescente
+`-u "$(id -u):$(id -g)"` e monte `-v "$PWD:/data"`. Em `dns-amp-scan`, `dns-bench` e
+`dns-resolver-burn`, alvos fora de redes privadas exigem `-yes`.
+
+```bash
+# 1. dns-compliance — testa conformidade com as RFCs (UDP, TCP, DoT, DoH, EDNS0, DNSSEC)
+docker run --rm tmsoftbrasil/dns-compliance 1.1.1.1 example.com
+
+# 2. dns-compare — compara respostas entre servidores (o primeiro é a referência)
+docker run --rm tmsoftbrasil/dns-compare -servers 1.1.1.1,8.8.8.8 example.com
+
+# 3. dns-delegation — verifica a delegação de uma zona desde os servidores raiz
+docker run --rm tmsoftbrasil/dns-delegation example.com
+
+# 4. dns-monitor — faz uma verificação única de saúde do servidor
+docker run --rm tmsoftbrasil/dns-monitor -once 1.1.1.1 example.com
+
+# 5. dns-propagation — verifica propagação nos resolvedores públicos
+docker run --rm tmsoftbrasil/dns-propagation www.example.com
+
+# 6. dns-amp-scan — detecta resolvedor aberto e amplificação na rede local
+docker run --rm tmsoftbrasil/dns-amp-scan 192.168.0.53
+
+# 7. dns-bench — mede taxa, perda e latência sob carga fixa na rede local
+docker run --rm tmsoftbrasil/dns-bench -qps 200 -duration 10s 192.168.0.53 example.com
+
+# 8. dns-resolver-burn — gera estresse de alto desempenho no resolvedor da rede local
+docker run --rm tmsoftbrasil/dns-resolver-burn -profile water-torture -qps 5000 -duration 15s 192.168.0.53 example.com
+
+# 9. dns-query — consulta DNS detalhada (suporta UDP, tcp://, dot:// e https://)
+docker run --rm tmsoftbrasil/dns-query @1.1.1.1 example.com A AAAA MX
+
+# 10. dns-trace — segue as delegações da raiz até os servidores autoritativos
+docker run --rm tmsoftbrasil/dns-trace www.example.com
+
+# 11. dns-validate — valida a cadeia DNSSEC da raiz até a resposta
+docker run --rm tmsoftbrasil/dns-validate -strict www.example.com
+
+# 12. dns-keys — confere chaves DNSKEY, DS, CDS e assinaturas da zona
+docker run --rm tmsoftbrasil/dns-keys example.com
+
+# 13. dns-zonecheck — valida um arquivo de zona local montado no contêiner
+docker run --rm -v "$PWD:/data:ro" tmsoftbrasil/dns-zonecheck example.com /data/db.example.com
+
+# 14. dns-update — testa se o servidor aceita atualizações dinâmicas (RFC 2136) sem alterar a zona
+docker run --rm tmsoftbrasil/dns-update 192.168.0.53 example.com
+
+# 15. dns-capture — analisa um arquivo pcap/pcapng/dnstap (ao vivo no Linux: --network host --cap-add NET_RAW -u 0 -i any -duration 1m)
+docker run --rm -v "$PWD:/data:ro" tmsoftbrasil/dns-capture /data/trafego.pcap
+
+# 16. dns-mdns — descobre serviços mDNS na rede local (--network host necessário no Linux)
+docker run --rm --network host tmsoftbrasil/dns-mdns
+
+# 17. dns-mock — sobe servidor DNS de laboratório (UDP/TCP/DoT/DoH; encerre com Ctrl-C)
+docker run --rm -p 5533:5533/udp -p 5533:5533/tcp -p 8853:8853 -p 8443:8443 tmsoftbrasil/dns-mock
+```
+
+## Contêiner Docker via shell
+
+Para rodar várias ferramentas em sequência, combinar saídas ou manter um ambiente de testes
+aberto, use o shell embutido nas imagens. A pasta inicial `/home/dns` aceita gravação e todos
+os programas da imagem já ficam no `PATH`.
+
+### Criar, rodar e obter o shell
+
+**Sessão interativa temporária** (cria, abre o shell com todos os 17 programas e remove ao sair):
+
+```bash
+docker run --rm -it --name dns-lab tmsoftbrasil/dns-toolkit
+```
+
+**Contêiner persistente** (criar, rodar em segundo plano e abrir o shell quantas vezes quiser):
+
+```bash
+# 1. Criar o contêiner (montando a pasta atual em /home/dns/work para ler/gravar arquivos)
+docker create -it --name dns-lab -v "$PWD:/home/dns/work" tmsoftbrasil/dns-toolkit
+
+# 2. Rodar (iniciar) o contêiner em segundo plano
+docker start dns-lab
+
+# (Opcional: os passos 1 e 2 podem ser feitos juntos com um único comando)
+# docker run -dit --name dns-lab -v "$PWD:/home/dns/work" tmsoftbrasil/dns-toolkit
+
+# 3. Obter o shell no contêiner em execução
+docker exec -it dns-lab /bin/sh
+```
+
+Dentro do shell, `exit` fecha apenas o terminal sem derrubar o contêiner persistente. Quando
+terminar, você pode pausar ou remover o contêiner no host:
+
+```bash
+docker stop dns-lab     # para o contêiner (pode iniciar de novo com "docker start dns-lab")
+docker rm -f dns-lab    # remove o contêiner
+```
+
+**Shell em uma imagem individual** (um programa só): passe explicitamente `/bin/sh` — um `sh`
+sozinho é repassado como argumento ao programa, porque `.sh` também é uma zona DNS:
+
+```bash
+docker run --rm -it tmsoftbrasil/dns-query /bin/sh
+```
+
+> **Rede local e captura ao vivo (Linux):** para usar `dns-mdns` dentro do shell, crie o
+> contêiner com `--network host`. Para capturar pacotes ao vivo com `dns-capture -i`, inclua
+> também `--cap-add NET_RAW -u 0`.
+
+### Exemplos de comandos dentro do shell
+
+Já dentro do prompt do contêiner (`dns-toolkit:~$`), basta chamar cada programa pelo nome (um
+exemplo por ferramenta):
+
+```sh
+# 1. dns-compliance — conformidade RFC de um resolvedor
+dns-compliance 1.1.1.1 example.com
+
+# 2. dns-compare — compara respostas entre dois servidores
+dns-compare -servers 1.1.1.1,8.8.8.8 example.com
+
+# 3. dns-delegation — verifica delegação completa a partir da raiz
+dns-delegation example.com
+
+# 4. dns-monitor — checagem pontual de disponibilidade
+dns-monitor -once 1.1.1.1 example.com
+
+# 5. dns-propagation — confere propagação nos resolvedores públicos
+dns-propagation www.example.com
+
+# 6. dns-amp-scan — testa resolvedor aberto e fator de amplificação na rede local
+dns-amp-scan 192.168.0.53
+
+# 7. dns-bench — mede taxa e latência em servidor da rede local
+dns-bench -qps 200 -duration 10s 192.168.0.53 example.com
+
+# 8. dns-resolver-burn — estresse de alto desempenho no resolvedor da rede local
+dns-resolver-burn -profile water-torture -qps 5000 -duration 15s 192.168.0.53 example.com
+
+# 9. dns-query — consulta registros A, AAAA e MX diretamente em 1.1.1.1
+dns-query @1.1.1.1 example.com A AAAA MX
+
+# 10. dns-trace — traça o caminho da raiz até a resposta autoritativa
+dns-trace www.example.com
+
+# 11. dns-validate — valida DNSSEC da raiz até o nome consultado
+dns-validate -strict www.example.com
+
+# 12. dns-keys — inspeciona chaves DNSKEY, DS e CDS da zona
+dns-keys example.com
+
+# 13. dns-zonecheck — valida um registro ou um arquivo de zona (ex.: dns-zonecheck example.com ~/work/db.example.com)
+dns-zonecheck -record "www.example.com 300 A 192.0.2.10"
+
+# 14. dns-update — verifica se o servidor aceita atualizações RFC 2136 sem alterar a zona
+dns-update 192.168.0.53 example.com
+
+# 15. dns-capture — resume tráfego DNS de um arquivo montado em ~/work
+dns-capture ~/work/trafego.pcap
+
+# 16. dns-mdns — descobre serviços mDNS na rede local (requer --network host no Linux)
+dns-mdns
+
+# 17. dns-mock — inicia o servidor de laboratório (use "&" para testar localmente em 127.0.0.1:5533)
+dns-mock -port 5533 -tls-port 8853 -doh-port 8443
+```
 
 ## Uso
 
