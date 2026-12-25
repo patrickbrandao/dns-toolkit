@@ -241,6 +241,9 @@ func buildConfig(o options, fs *flag.FlagSet) (config, error) {
 		if err := dec.Decode(&cfg); err != nil {
 			return cfg, fmt.Errorf("%s: %w", o.configPath, err)
 		}
+		if _, err := dec.Token(); err != io.EOF {
+			return cfg, fmt.Errorf("%s: there is something after the end of the configuration; check the braces", o.configPath)
+		}
 	} else {
 		if fs.NArg() < 2 {
 			return cfg, fmt.Errorf("need -config, or a DNS server and at least one name (see -h)")

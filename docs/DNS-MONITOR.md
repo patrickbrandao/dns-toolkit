@@ -58,8 +58,8 @@ que não os definirem. O timeout padrão é 2s, ou o intervalo, se for menor.
 | `max_latency` | Limite de latência, como `"300ms"` |
 | `interval`, `timeout`, `failures` | Substituem os valores do topo |
 
-Campos desconhecidos são recusados, para que um erro de digitação não passe
-despercebido. Alvos repetidos em um sensor contam uma vez.
+Campos desconhecidos e texto depois do fim da configuração são recusados, para que um erro
+de digitação não passe despercebido. Alvos repetidos em um sensor contam uma vez.
 
 Com `doh_url`, a conexão vai para `server`, na porta da URL, que precisa começar com `https://`. O
 nome da URL vale para o certificado, salvo se houver `tls_server_name`, e para o cabeçalho `Host`.

@@ -35,11 +35,23 @@ func TestUsageErrors(t *testing.T) {
 	if err := os.WriteFile(bad, []byte(`{"sensorz":[]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	write := func(name, text string) string {
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	const sensors = `{"sensors":[{"name":"s","kind":"recursive","names":["a.test"]}]}` // without server
 	cases := []struct {
 		args []string
 		code int
 		want string
 	}{
+		{[]string{"-config", write("brace.json", sensors+"}")}, 2, "brace.json: there is something after the end"},
+		{[]string{"-config", write("notify.json", sensors+`, "notify": {"webhook": {"url": "https://x.test/"}}}`)}, 2, "after the end"},
+		{[]string{"-config", write("two.json", sensors+"\n"+sensors)}, 2, "after the end"},
+		{[]string{"-config", write("blank.json", sensors+"\n\n \t\n")}, 2, "missing server"}, // read to the end
 		{[]string{"-h"}, 0, "Usage:"},
 		{nil, 2, "need -config"},
 		{[]string{"127.0.0.1"}, 2, "need -config"},
