@@ -36,6 +36,22 @@ TXT em 32 nomes próprios, abaixo de `_dns-bench-<aleatório>`, e os apagam no f
 falhar, o programa informa o que ficou. Cada atualização muda o serial da zona, então prefira
 uma zona de teste.
 
+## Comparar com o dnsperf
+
+`-external dnsperf` repete o teste com o `dnsperf`, se ele já estiver instalado, e anexa o
+resultado, identificado como de terceiros. Ele nunca roda sem essa opção, não vem nas nossas
+imagens Docker e não muda o código de saída. Se faltar ou falhar, aparece como `SKIP`.
+
+```bash
+dns-bench -qps 1000 -external dnsperf 192.168.0.53 example.com
+```
+
+A carga dele é a mesma: servidor já conferido, nomes, taxa, duração, consultas em aberto, EDNS e DO,
+com os mesmos limites e a mesma exigência de `-yes`. Ela vem **depois** da nossa, então o servidor
+recebe o dobro de consultas no total. O `dnsperf` sempre pede recursão (RD=1), mesmo com `-norecurse`.
+A opção só vale para consultas por UDP e TCP: ele não confere certificados, e a chave TSIG iria nos
+argumentos, à vista de outros usuários. Também não combina com `-ramp`.
+
 ## Limites de segurança
 
 - Padrão de 100 consultas/s por 10 s. O máximo é 50.000 consultas/s por 1 hora.
@@ -62,6 +78,7 @@ uma zona de teste.
 | `-update-zone` | — | Envia atualizações desta zona |
 | `-tsig`, `-tsig-file` | — | Assina com TSIG |
 | `-max-loss` | `100` | Sai com 1 se a perda, em %, passar deste valor |
+| `-external` | — | Repete o teste com o `dnsperf`, se instalado |
 | `-yes` | `false` | Confirma que você pode testar um servidor fora de redes privadas |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |

@@ -60,6 +60,7 @@ type testCase struct {
 	internet   bool
 	alone      bool
 	slow       bool
+	limit      time.Duration // default 90 s
 	run        func(*C)
 }
 
@@ -343,7 +344,11 @@ func homologate(ctx context.Context, names []string, filter string, offline bool
 }
 
 func runCase(ctx context.Context, tc testCase, t *target) outcome {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	limit := tc.limit
+	if limit == 0 {
+		limit = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	c := &C{t: t, ctx: ctx}
 	start := time.Now()

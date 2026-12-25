@@ -23,7 +23,7 @@ first. Summary:
   Delegation: `internal/iterate`, `internal/delegation`. Profiles: `internal/profile`. Comparable answers: `internal/answer`,
   `internal/compare`, `internal/propagation`.
   DNSSEC: `internal/dnssec`, `internal/validate`, `internal/keys`. Zones: `internal/zonefile`,
-  `internal/zonecheck`. Captures: `internal/capture`; sent again: `internal/replay` (keep its limits). Common flags: `internal/cli`.
+  `internal/zonecheck`. Captures: `internal/capture`; sent again: `internal/replay` (keep its limits). Tools of others: `internal/external`. Common flags: `internal/cli`.
   Load: `internal/bench` (keep its limits). Amplification: `internal/exposure` (keep its limits).
 - Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and

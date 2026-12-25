@@ -83,7 +83,6 @@ O que já está definido:
 
 Recomendações do relatório ainda não atendidas, ou só em parte:
 
-- Chamar `zonemaster-cli`, `dnsviz` ou `dnsperf`, se instalados (§7.3.2).
 - Consultas a partir de outros lugares, por RIPE Atlas ou DNS-LG (§7.3.3).
 - DNS sobre QUIC (§7.2.2): inviável só com a biblioteca padrão do Go.
 

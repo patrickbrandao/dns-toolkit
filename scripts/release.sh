@@ -85,8 +85,10 @@ git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag -a "$TAG" -m "$
 git push origin main "$TAG"
 
 step "Docker Hub"
+# latest is moved on the server: a "make docker" at the same time changes the local tag.
 push_image() {
-  docker push -q "$(image "$1"):$VERSION" && docker push -q "$(image "$1"):latest"
+  docker push -q "$(image "$1"):$VERSION" &&
+    docker buildx imagetools create -t "$(image "$1"):latest" "$(image "$1"):$VERSION" >/dev/null 2>&1
 }
 each push_image
 

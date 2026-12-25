@@ -63,6 +63,8 @@ Run against the built-in mock (offline):
   `checks.go`.
 - `internal/answer/` — asks a server and normalizes the response so that it can
   be compared. `internal/compare/` — differences and snapshots of `dns-compare`.
+  `internal/external/` — installed tools of other projects (`-external`): no shell, limited time and
+  output, never by default, never in our images, and no effect on the exit code.
   `internal/replay/` — queries of a capture sent again (`dns-compare -replay`): only opcode QUERY,
   never to an address of the capture, and with its own limits, which must be kept.
 - `internal/propagation/` — the current answer of a name and the state of each

@@ -63,9 +63,10 @@ Um item que não é objeto, como um registro de AXFR, vem em `value`.
 | Programa | Valores de `line`, além de `summary` |
 |---|---|
 | `dns-amp-scan` | `results` |
-| `dns-bench` | `steps`, com `-ramp`, à medida que cada degrau termina |
+| `dns-bench` | `steps`, com `-ramp`, à medida que cada degrau termina; `external`, com `-external` |
 | `dns-capture` | `latency`, `server_performance` e `tables`, com o nome da tabela em `table` |
-| `dns-compare`, `dns-compliance`, `dns-delegation` | `results` |
+| `dns-compare`, `dns-compliance` | `results` |
+| `dns-delegation` | `results`; `external`, com `-external` |
 | `dns-keys` | `results`, `keys`, `parent_ds` e `files`; `hashes` com `-nsec3hash` |
 | `dns-mdns` | `answers`, `services`, `conflicts` e `malformed` |
 | `dns-mock` | só `summary`, com os endereços; `servers` e `zones` com `-lab` |

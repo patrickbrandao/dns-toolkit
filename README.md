@@ -440,7 +440,7 @@ docs/report.schema.json  esquema do JSON dos relatórios
 
 ## Limitações
 
-- O `dns-compliance` não substitui ferramentas como `zonemaster`/`dnsviz`, nem com `-profile`; é um smoke test de
+- O `dns-compliance` não substitui ferramentas como `zonemaster`/`dnsviz`, nem com `-profile`; o `dns-delegation -external` pode chamá-las, se instaladas; é um smoke test de
   conformidade e interoperabilidade, não uma validação exaustiva de cada RFC.
 - O `dns-compliance` e o `dns-delegation` testam o que está publicado nos servidores. Para
   conferir o arquivo de zona, use o `dns-zonecheck`.

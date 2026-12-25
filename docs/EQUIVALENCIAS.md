@@ -59,7 +59,7 @@ nosso faz cada **teste ou verificação** que eles fazem, e o que ficou de fora.
 | `unbound-anchor`, `dnssec-root` | `dns-keys .` confere a âncora com a raiz publicada | não |
 | `dnstop` | [`dns-capture`](DNS-CAPTURE.md) | sim, sobre UDP: esta compilação do `dnstop` não contou o TCP |
 | `dnstracer` | `dns-trace` | sim |
-| `dnsperf` | [`dns-bench`](DNS-BENCH.md); atualizações com `-update-zone` | sim, nas consultas |
+| `dnsperf` | [`dns-bench`](DNS-BENCH.md); atualizações com `-update-zone`; `-external dnsperf` roda os dois | sim, nas consultas |
 | `resperf` | `dns-bench -ramp` | não |
 | `mquery`, `mdnsd` | [`dns-mdns`](DNS-MDNS.md) | com `mdnsd` e Avahi, em multicast |
 | `unbound`, `dnsfunnel` (servidores) | [`dns-compliance`](RFC-CHECKLIST.md), `dns-monitor`, `dns-bench` os testam | não |

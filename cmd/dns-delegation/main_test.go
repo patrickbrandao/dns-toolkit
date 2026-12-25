@@ -3,17 +3,23 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"runtime"
 	"strings"
 	"testing"
 
+	"dnstoolkit/internal/cli"
+	"dnstoolkit/internal/external"
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/report"
 )
 
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"a.test", "b.test"}, {"."}, {"bad..name"}, {"-root", "ns.example", "a.test"},
 		{"-port", "0", "a.test"}, {"-timeout", "0s", "a.test"}, {"-nope"},
+		{"-external", "dnsperf", "a.test"}, {"-external", "dnsviz", "-root", "127.0.0.1", "a.test"}, {"-external", "dnsviz", "-port", "54", "a.test"},
+		{"-external", "dnsviz", "-external-timeout", "0s", "a.test"},
 	} {
 		var out, errOut bytes.Buffer
 		if code := run(args, &out, &errOut); code != 2 || errOut.Len() == 0 || out.Len() != 0 {
@@ -44,6 +50,31 @@ func TestLabOverSockets(t *testing.T) {
 		code := run([]string{"-json", "-timeout", "500ms", "-root", mockdns.LabRoot, "-port", "15533", zone}, &out, &errOut)
 		if code != want || !json.Valid(out.Bytes()) {
 			t.Errorf("%s: exit %d, want %d; stdout %s", zone, code, want, out.String())
+		}
+	}
+}
+
+// Whatever an external tool says, the exit code is the one of this program.
+func TestExternalResults(t *testing.T) {
+	results := []external.Result{{Tool: external.Zonemaster, Notice: external.Notice, Status: report.StatusInfo, Detail: "1 CRITICAL",
+		Findings: []external.Finding{{Severity: "CRITICAL", Code: "X", Text: "very bad"}}}, {Tool: external.DNSViz, Status: report.StatusSkip, Detail: "not installed"}}
+	for _, format := range []string{"text", "json", "jsonl"} {
+		var out, errOut bytes.Buffer
+		fs := flag.NewFlagSet("", flag.ContinueOnError)
+		o := cli.OutputFlags(fs, &out)
+		if err := fs.Parse([]string{"-format", format}); err != nil {
+			t.Fatal(err)
+		}
+		r := &report.Report{Names: []string{"a.test"}}
+		r.Add(report.Result{ID: "zone.exists", Status: report.StatusPass, Required: true})
+		r.Compute()
+		if code := finish(o, r, results, true, &errOut); code != 0 {
+			t.Errorf("%s: exit %d %s", format, code, errOut.String())
+		}
+		for _, want := range []string{"very bad", "not installed", external.Notice} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: no %q in %s", format, want, out.String())
+			}
 		}
 	}
 }

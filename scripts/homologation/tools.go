@@ -52,6 +52,9 @@ func toolCases() []testCase {
 		{tool: "dns-capture", name: "captura ao vivo de consultas do dig", only: "docker", why: "só funciona no Linux", run: captureLive},
 		{tool: "dns-mdns", name: "respondedor direto e erro sem respostas", run: mdnsDirect},
 		{tool: "dns-compare", name: "-subnets com servidor que usa, que responde a todos igual e que ignora", internet: true, slow: true, run: compareSubnets},
+		{tool: "dns-delegation", name: "dnsviz de verdade anexado", only: "docker", why: inContainer, internet: true, slow: true, limit: 5 * time.Minute, run: externalDNSViz},
+		{tool: "dns-delegation", name: "zonemaster-cli de verdade anexado", only: "docker", why: inContainer, internet: true, slow: true, limit: 8 * time.Minute, run: externalZonemaster},
+		{tool: "dns-bench", name: "dnsperf de verdade anexado", only: "docker", why: inContainer, internet: true, alone: true, limit: 5 * time.Minute, run: externalDNSPerf},
 		{tool: "dns-bench", name: "-ramp até o limite pedido", alone: true, run: benchRamp},
 		{tool: "dns-bench", name: "-update-zone contado no BIND", alone: true, run: benchUpdates},
 	}

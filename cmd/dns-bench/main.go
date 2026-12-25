@@ -18,6 +18,7 @@ import (
 	"dnstoolkit/internal/bench"
 	"dnstoolkit/internal/cli"
 	"dnstoolkit/internal/dnsmsg"
+	"dnstoolkit/internal/external"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/tsig"
 	"dnstoolkit/internal/ui"
@@ -54,6 +55,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		updZone   = fs.String("update-zone", "", "send dynamic updates of this zone instead of queries; it writes TXT records with a name of its own and removes them at the end")
 		key       = fs.String("tsig", "", "sign with this key, [algorithm:]name:secret; other users of the computer can see it, so prefer -tsig-file")
 		keyFile   = fs.String("tsig-file", "", "file with the TSIG key, as written by tsig-keygen")
+		tools     = fs.String("external", "", "then make the same run with this installed tool of another project, and attach what it says: "+external.DNSPerf)
 		yes       = fs.Bool("yes", false, "confirm that you may load-test a server outside private networks")
 		showVer   = fs.Bool("version", false, "print version and exit")
 	)
@@ -153,6 +155,18 @@ Flags:
 	if err := cfg.Validate(); err != nil {
 		return fail("%v", err)
 	}
+	others, err := external.Parse(*tools, external.DNSPerf)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if len(others) > 0 {
+		if *ramp > 0 {
+			return fail("-external does not go with -ramp")
+		}
+		if err := external.CheckLoad(cfg); err != nil {
+			return fail("%v", err)
+		}
+	}
 	outside, err := bench.Pin(ctx, &cfg.Server, *timeout)
 	if err != nil {
 		return fail("%v", err)
@@ -175,17 +189,26 @@ Flags:
 		return fail("%v", err)
 	}
 	res.Server = fs.Arg(0)
+	var attached []external.Result
+	if len(others) > 0 && ctx.Err() == nil {
+		fmt.Fprintf(stderr, "Sending the same load with %s\n", external.DNSPerf)
+		attached = []external.Result{external.Load(ctx, cfg)}
+	}
 	if o.JSON() {
 		err := o.WriteJSON(struct {
 			Tool string `json:"tool_version"`
 			bench.Result
-		}{version.Version, res})
+			External []external.Result `json:"external,omitempty"`
+		}{version.Version, res, attached}, "external")
 		if err != nil {
 			fmt.Fprintln(stderr, "error: writing JSON:", err)
 			return 1
 		}
 	} else {
 		printText(o.UI(), stdout, res, *maxLoss)
+		if len(attached) > 0 {
+			external.Print(o.UI(), stdout, attached)
+		}
 	}
 	if res.Answered == 0 || res.LossPercent > *maxLoss || res.Leftover != "" || cfg.UpdateZone != "" && res.Rcodes["NOERROR"] == 0 {
 		return 1

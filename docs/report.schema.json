@@ -38,6 +38,34 @@
         "not_covered": { "type": "array", "items": { "type": "string" }, "description": "Cases of that suite that no check of this report is about." }
       }
     },
+    "external": {
+      "type": "array",
+      "description": "Only with -external, in dns-delegation: what installed tools of other projects said. They are not results of this report and do not change the verdict or the exit code.",
+      "items": {
+        "type": "object",
+        "required": ["tool", "notice", "status", "detail"],
+        "properties": {
+          "tool": { "type": "string" },
+          "notice": { "type": "string" },
+          "status": { "enum": ["INFO", "SKIP"], "description": "SKIP when it is missing, failed or did not finish in time." },
+          "detail": { "type": "string" },
+          "version": { "type": "string" },
+          "commands": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+          "seconds": { "type": "number", "minimum": 0 },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["severity", "text"],
+              "properties": { "severity": { "type": "string" }, "code": { "type": "string" }, "text": { "type": "string" } }
+            }
+          },
+          "findings_not_listed": { "$ref": "#/$defs/count" },
+          "output": { "type": "string", "description": "What the tool wrote, up to 1 MiB." },
+          "output_truncated": { "type": "boolean" }
+        }
+      }
+    },
     "inconclusive": { "type": "string", "description": "Why the server could not be judged; absent when it could." },
     "verdict": { "enum": ["compliant", "compliant-core", "inconclusive", "non-compliant"] },
     "score": {
