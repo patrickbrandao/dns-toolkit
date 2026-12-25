@@ -159,11 +159,11 @@ func TestDenial(t *testing.T) {
 	}
 	for _, zone := range []string{"p256", "rsasha512"} {
 		ds := denials(t, zone)
-		if err := ProveExpansion(ds, "x.wild.example.test", "*.wild.example.test"); err != nil {
+		if _, err := ProveExpansion(ds, "x.wild.example.test", "*.wild.example.test"); err != nil {
 			t.Error(zone, err)
 		}
 		for _, name := range []string{"www.example.test", "x.www.example.test", "x.y.wild.example.test", "nonterminal.example.test"} {
-			if err := ProveExpansion(ds, name, "*.example.test"); err == nil {
+			if _, err := ProveExpansion(ds, name, "*.example.test"); err == nil {
 				t.Error(zone, name, "accepted a wildcard that does not apply")
 			}
 		}

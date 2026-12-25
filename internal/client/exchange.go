@@ -157,26 +157,11 @@ func (c *Client) ExchangeTLS(spec QuerySpec) (*dnsmsg.Message, *TLSSession, erro
 // ExchangeDoH performs a DoH exchange. RFC 8484 recommends ID 0 for HTTP
 // cache friendliness, so the query is packed with ID 0.
 func (c *Client) ExchangeDoH(spec QuerySpec, post bool) (*dnsmsg.Message, *DoHResult, error) {
-	name := spec.Name
-	m, err := dnsmsg.NewQuery(0, name, spec.Type)
+	raw, _, err := BuildQuery(spec)
 	if err != nil {
 		return nil, nil, err
 	}
-	m.Flags = 0
-	if spec.RD {
-		m.Flags |= dnsmsg.FlagRD
-	}
-	if spec.EDNS {
-		size := spec.UDPSize
-		if size == 0 {
-			size = 1232
-		}
-		m.AddOPT(size, spec.DO, 0, 0, spec.Options)
-	}
-	raw, err := m.Pack()
-	if err != nil {
-		return nil, nil, err
-	}
+	raw[0], raw[1] = 0, 0
 	var res *DoHResult
 	if post {
 		res, err = c.QueryDoHPost(raw)

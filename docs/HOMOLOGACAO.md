@@ -1,5 +1,10 @@
 # Homologação
 
+Execução de 25/12/2026, versão 1.13.1, com o BIND 9.20.32: **188 casos aprovados, nenhum
+reprovado**. Outros 14 não se aplicam ao ambiente. As respostas forjadas que esta versão passou a
+recusar são conferidas nos testes do código, e não na homologação, porque exigem um servidor que
+minta. A aprovação do responsável do projeto ainda não foi registrada.
+
 Execução de 25/12/2026, versão 1.13.0, com o BIND 9.20.32: **188 casos aprovados, nenhum
 reprovado**. Outros 14 não se aplicam ao ambiente. O caso novo reenvia ao BIND, em 127.0.0.1, as
 consultas gravadas pelo dnstap dele, com `dns-compare -replay`: no mesmo servidor as respostas são
@@ -156,68 +161,68 @@ diferença na 1.3.1; grave-os de novo.
 
 | Ferramenta | Caso | Ambiente | Resultado | Evidência |
 |---|---|---|---|---|
-| `dns-amp-scan` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-amp-scan` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-amp-scan` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-amp-scan` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-amp-scan` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-amp-scan` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-bench` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-bench` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-bench` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-bench` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-bench` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-bench` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-capture` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-capture` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
-| `dns-compare` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-compare` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-capture` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-capture` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
+| `dns-compare` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-compare` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-compare` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-compare` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-compliance` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-compliance` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-compliance` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-compliance` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-compliance` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-compliance` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-delegation` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-delegation` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-delegation` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-delegation` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-delegation` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-delegation` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-keys` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-keys` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-keys` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-keys` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-keys` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-keys` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-mdns` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-mdns` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
-| `dns-mock` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-mock` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-mdns` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-mdns` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
+| `dns-mock` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-mock` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-mock` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-mock` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-monitor` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-monitor` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-monitor` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-monitor` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-monitor` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-monitor` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-propagation` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-propagation` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-propagation` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-propagation` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-propagation` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-propagation` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-query` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-query` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-query` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-query` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-query` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-query` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-resolver-burn` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-resolver-burn` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-resolver-burn` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-resolver-burn` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-resolver-burn` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-resolver-burn` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-trace` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-trace` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-trace` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-trace` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-trace` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-trace` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-update` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-update` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-update` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-update` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-update` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-update` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-validate` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-validate` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-validate` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-validate` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-validate` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-validate` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
-| `dns-zonecheck` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.0 |
-| `dns-zonecheck` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.0 |
+| `dns-zonecheck` | versão, ajuda e erros de uso | mac | PASS | versão 1.13.1 |
+| `dns-zonecheck` | versão, ajuda e erros de uso | docker | PASS | versão 1.13.1 |
 | `dns-zonecheck` | texto, JSON e JSON Lines, com e sem cor | mac | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-zonecheck` | texto, JSON e JSON Lines, com e sem cor | docker | PASS | texto, JSON e JSON Lines, com e sem cor |
 | `dns-compliance` | 1.1.1.1 com certificado válido | mac | PASS | compliant |
@@ -270,8 +275,8 @@ diferença na 1.3.1; grave-os de novo.
 | `dns-zonecheck` | aceita e recusa como dnssec-verify | docker | PASS | 11 zonas com NSEC e NSEC3, 2 aceitas pelos dois |
 | `dns-zonecheck` | forma canônica igual à do named-compilezone | mac | PASS | 103 registros iguais |
 | `dns-zonecheck` | forma canônica igual à do named-compilezone | docker | PASS | 103 registros iguais |
-| `dns-capture` | dnstap igual ao do dnstap-read | mac | PASS | 656 mensagens iguais às do dnstap-read |
-| `dns-capture` | dnstap igual ao do dnstap-read | docker | PASS | 850 mensagens iguais às do dnstap-read |
+| `dns-capture` | dnstap igual ao do dnstap-read | mac | PASS | 475 mensagens iguais às do dnstap-read |
+| `dns-capture` | dnstap igual ao do dnstap-read | docker | PASS | 662 mensagens iguais às do dnstap-read |
 | `dns-capture` | captura ao vivo de consultas do dig | mac | N/A | só funciona no Linux |
 | `dns-capture` | captura ao vivo de consultas do dig | docker | PASS | 4 consultas por UDP e 4 por TCP, todas vistas uma vez |
 | `dns-mdns` | respondedor direto e erro sem respostas | mac | PASS | sem multicast, que o Docker não repassa ao Mac |
@@ -333,21 +338,21 @@ diferença na 1.3.1; grave-os de novo.
 | `dns-propagation` | estado de cada resolvedor | mac | PASS | current, outdated, failing e unavailable |
 | `dns-propagation` | estado de cada resolvedor | docker | PASS | current, outdated, failing e unavailable |
 | `dns-propagation` | -wait até a mudança chegar | mac | PASS | completou 5 s depois de iniciar; a mudança foi aos 3 s |
-| `dns-propagation` | -wait até a mudança chegar | docker | PASS | completou 5 s depois de iniciar; a mudança foi aos 3 s |
+| `dns-propagation` | -wait até a mudança chegar | docker | PASS | completou 6 s depois de iniciar; a mudança foi aos 3 s |
 | `dns-propagation` | resposta atual a partir da raiz | mac | N/A | endereços da rede do Docker, inalcançáveis a partir do Mac |
 | `dns-propagation` | resposta atual a partir da raiz | docker | PASS | A, CNAME e NXDOMAIN; zona divergente não completa |
-| `dns-propagation` | resolvedores públicos | mac | PASS | 16 de 17 com a resposta atual, 1 sem resposta |
-| `dns-propagation` | resolvedores públicos | docker | PASS | 16 de 17 com a resposta atual, 1 sem resposta |
+| `dns-propagation` | resolvedores públicos | mac | PASS | 15 de 17 com a resposta atual, 2 sem resposta |
+| `dns-propagation` | resolvedores públicos | docker | PASS | 17 de 17 com a resposta atual, 0 sem resposta |
 | `dns-bench` | consultas contadas no servidor | mac | PASS | 6000 enviadas, 6000 contadas no servidor, 2000/s |
 | `dns-bench` | consultas contadas no servidor | docker | PASS | 6000 enviadas, 6000 contadas no servidor, 2000/s |
 | `dns-bench` | perda conhecida de 10% | mac | PASS | mediu 10.00% |
 | `dns-bench` | perda conhecida de 10% | docker | PASS | mediu 10.00% |
-| `dns-bench` | BIND nos quatro transportes | mac | PASS | 127.0.0.1 p50 1.1 ms; tcp p50 0.5 ms; dot p50 0.5 ms; https p50 0.6 ms |
-| `dns-bench` | BIND nos quatro transportes | docker | PASS | r p50 0.1 ms; tcp p50 0.1 ms; dot p50 0.1 ms; https p50 0.1 ms |
+| `dns-bench` | BIND nos quatro transportes | mac | PASS | 127.0.0.1 p50 1.1 ms; tcp p50 0.4 ms; dot p50 0.5 ms; https p50 0.6 ms |
+| `dns-bench` | BIND nos quatro transportes | docker | PASS | r p50 0.1 ms; tcp p50 0.1 ms; dot p50 0.1 ms; https p50 0.2 ms |
 | `dns-bench` | limites, -yes e Ctrl-C | mac | PASS | recusou 3 endereços externos sem -yes |
 | `dns-bench` | limites, -yes e Ctrl-C | docker | PASS | recusou 3 endereços externos sem -yes |
 | `dns-resolver-burn` | contagem, water-torture e fire-and-forget com canário | mac | PASS | water-torture: 1000 enviadas, 1987/s, pico 0.5 MB |
-| `dns-resolver-burn` | contagem, water-torture e fire-and-forget com canário | docker | PASS | water-torture: 1000 enviadas, 1987/s, pico 0.7 MB |
+| `dns-resolver-burn` | contagem, water-torture e fire-and-forget com canário | docker | PASS | water-torture: 1000 enviadas, 1986/s, pico 0.7 MB |
 | `dns-resolver-burn` | BIND nos quatro transportes, -yes e Ctrl-C | mac | PASS | 4 transportes no BIND, recusou externos sem -yes e tratou Ctrl-C |
 | `dns-resolver-burn` | BIND nos quatro transportes, -yes e Ctrl-C | docker | PASS | 4 transportes no BIND, recusou externos sem -yes e tratou Ctrl-C |
 | `dns-amp-scan` | resolvedor e autoritativos BIND, tamanhos conferidos com o dig | mac | PASS | 4 tamanhos iguais aos do dig; zona assinada até 21.1x |

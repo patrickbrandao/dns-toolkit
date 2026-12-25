@@ -30,7 +30,8 @@ func (m *Message) ResponseIssues(name string, qtype uint16) []string {
 	switch rc := m.ExtRcode(); rc {
 	case RcodeNoError, RcodeNXDomain, RcodeServFail,
 		RcodeRefused, RcodeNotImp, RcodeFormErr,
-		RcodeNotAuth, RcodeBadVers, RcodeBadCookie:
+		RcodeNotAuth, RcodeBadVers, RcodeBadCookie,
+		RcodeYXDomain: // a DNAME made the name too long (RFC 6672 section 2.2)
 	default:
 		issues = append(issues, fmt.Sprintf("unexpected RCODE %s", RcodeName(rc)))
 	}

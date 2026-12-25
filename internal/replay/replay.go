@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"dnstoolkit/internal/answer"
@@ -285,6 +286,7 @@ func Run(ctx context.Context, servers []answer.Server, queries []*Query, l Limit
 	tick := time.NewTicker(time.Second / time.Duration(l.QPS))
 	defer tick.Stop()
 	slots := make(chan struct{}, l.Parallel)
+	var wait sync.WaitGroup
 	for ; sent < len(queries); sent++ {
 		if sent > 0 { // a late tick is not made up for, so the rate is never above
 			select {
@@ -301,14 +303,15 @@ func Run(ctx context.Context, servers []answer.Server, queries []*Query, l Limit
 		if ctx.Err() != nil {
 			break
 		}
+		wait.Add(1)
 		go func(i int) {
+			defer wait.Done()
 			defer func() { <-slots }()
 			pool.Run(len(servers), len(servers), func(s int) { answers[s][i] = ask(servers[s], queries[i].spec) })
 		}(sent)
 	}
-	for i := 0; i < cap(slots); i++ { // wait for the last answers
-		slots <- struct{}{}
-	}
+	// Not by filling the slots: the end may come right after one was taken, unused.
+	wait.Wait()
 	return answers, sent, nil
 }
 

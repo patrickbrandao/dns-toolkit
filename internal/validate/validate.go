@@ -161,7 +161,7 @@ func (v *Validator) validate(name string, typ uint16) *Answer {
 		// there settles that nothing is delegated, as the DS answer did not
 		// (RFC 4035 section 5.3.1).
 		if n := len(chain) - 1; n > 0 && chain[n].unproved {
-			if above := v.hop(chain[n-1], name, typ); above.Status == Secure {
+			if above := v.hop(chain[n-1], name, typ); above.Status == Secure && !above.atCut() {
 				chain, h = chain[:n], above
 			}
 		}
@@ -193,6 +193,26 @@ func (v *Validator) validate(name string, typ uint16) *Answer {
 		}
 		name = h.target
 	}
+}
+
+// atCut reports whether the records are those that the zone above signs at a
+// delegation, its DS and NSEC: they do not deny that something is delegated.
+func (h *Hop) atCut() bool {
+	for _, s := range h.Sets {
+		if s.Type == dnsmsg.TypeDS {
+			return true
+		}
+		if s.Type != dnsmsg.TypeNSEC {
+			continue
+		}
+		for _, data := range s.Data {
+			d, err := dnssec.ParseDenial(s.Type, s.Name, data)
+			if err != nil || d.Types[dnsmsg.TypeNS] && !d.Types[dnsmsg.TypeSOA] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *Answer) until(t time.Time) {
@@ -562,6 +582,7 @@ func (v *Validator) hop(z *Zone, name string, typ uint16) *Hop {
 	if z.Status != Secure {
 		return h
 	}
+	optOut := ""
 	for _, s := range found {
 		sig, err := v.verify(s, z)
 		if err != nil {
@@ -573,8 +594,9 @@ func (v *Validator) hop(z *Zone, name string, typ uint16) *Hop {
 		set(Secure, "signed by key %s", sig)
 		if w, ok := s.Expanded(sig); ok {
 			ds, exp, err := v.denials(m, z)
+			open := false
 			if err == nil {
-				err = dnssec.ProveExpansion(ds, name, w)
+				open, err = dnssec.ProveExpansion(ds, name, w)
 			}
 			if err != nil {
 				return set(fault(err), "the answer comes from the wildcard %s: %v", w, err)
@@ -584,7 +606,14 @@ func (v *Validator) hop(z *Zone, name string, typ uint16) *Hop {
 			}
 			h.Wildcard = w
 			set(Secure, "from the wildcard %s, signed by key %s", w, sig)
+			if open {
+				optOut = w
+			}
 		}
+	}
+	if optOut != "" {
+		// An unsigned delegation may be there, and hide behind the wildcard.
+		return set(Insecure, "from the wildcard %s, but the proof that the name does not exist allows unsigned names (opt-out)", optOut)
 	}
 	if len(found) > 0 {
 		return h

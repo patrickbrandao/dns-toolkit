@@ -14,6 +14,7 @@ import (
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/pool"
 )
 
 const zone = "@ SOA ns.a.test h.a.test 1 2 1 9 1\n@ NS ns.a.test\nwww.a.test A 192.0.2.1\nsub.a.test NS ns.sub.a.test\nns.sub.a.test A 192.0.2.5"
@@ -190,5 +191,29 @@ func TestRunRateAndDuration(t *testing.T) {
 	}
 	if _, sent, _ = Run(context.Background(), []answer.Server{srv}, queries, Limits{Queries: 21, QPS: 10, Duration: 250 * time.Millisecond, Parallel: 4}); sent < 1 || sent > 4 {
 		t.Errorf("%d sent in 250 ms at 10 per second", sent)
+	}
+}
+
+// The end of the time may come just as a query was about to be sent.
+func TestRunAlwaysEnds(t *testing.T) {
+	queries := make([]*Query, 50)
+	for i := range queries {
+		queries[i] = &Query{spec: client.QuerySpec{Name: strings.Repeat("a", 64), Type: dnsmsg.TypeA}} // too long to be sent
+	}
+	srv, err := answer.ParseServer("127.0.0.1:9", time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan bool)
+	go func() {
+		pool.Run(20000, 64, func(int) {
+			_, _, _ = Run(context.Background(), []answer.Server{srv}, queries, Limits{Queries: 50, QPS: 1000, Duration: 3 * time.Millisecond, Parallel: 4})
+		})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("a run did not end")
 	}
 }

@@ -14,7 +14,7 @@ dns-validate -dane mail.example.com:25                 # certificado contra o TL
 | Resultado | Significado |
 |---|---|
 | `secure` | Provado, da âncora até a resposta, também quando a resposta é "não existe" |
-| `insecure` | A cadeia prova que a zona não é assinada |
+| `insecure` | A cadeia prova que a zona não é assinada, ou só que ali pode haver nomes sem assinatura (NSEC3 com opt-out) |
 | `bogus` | A prova falha: assinatura errada ou vencida, DS sem chave, negação sem prova |
 | `indeterminate` | Nada pôde ser provado, por falta de resposta ou por um algoritmo sem suporte |
 

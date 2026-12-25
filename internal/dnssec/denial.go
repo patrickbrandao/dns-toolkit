@@ -143,6 +143,13 @@ func absent(d Denial, qtype uint16) (cut bool, err error) {
 	if d.Types[dnsmsg.TypeCNAME] {
 		return false, fmt.Errorf("the denial record of %s lists CNAME", d.Owner)
 	}
+	if qtype == dnsmsg.TypeANY {
+		for t := range d.Types {
+			if t != dnsmsg.TypeRRSIG && t != dnsmsg.TypeNSEC {
+				return false, fmt.Errorf("the denial record of %s lists %s", d.Owner, dnsmsg.TypeName(t))
+			}
+		}
+	}
 	cut = d.Types[dnsmsg.TypeNS] && !d.Types[dnsmsg.TypeSOA]
 	if cut && qtype != dnsmsg.TypeDS {
 		return false, fmt.Errorf("the denial record of %s comes from the parent zone", d.Owner)
@@ -259,8 +266,10 @@ func proveNSEC3(ds []Denial, name string, qtype uint16) (Proof, error) {
 
 // ProveExpansion checks that name itself does not exist and that wildcard is
 // the one below its closest encloser, which allows an answer expanded from it
-// (RFC 4035 section 5.3.4, RFC 4592 section 3.3.1, RFC 5155 section 8.8).
-func ProveExpansion(ds []Denial, name, wildcard string) error {
+// (RFC 4035 section 5.3.4, RFC 4592 section 3.3.1, RFC 5155 section 8.8). With
+// optOut the name may still be an unsigned delegation (RFC 5155 section 6), so the
+// answer is not secure (section 9.2).
+func ProveExpansion(ds []Denial, name, wildcard string) (optOut bool, err error) {
 	closest := strings.TrimPrefix(wildcard, "*.")
 	n := len(dnsmsg.Labels(closest))
 	if wildcard == "*" {
@@ -271,16 +280,16 @@ func ProveExpansion(ds []Denial, name, wildcard string) error {
 			// The NSEC also shows the closest existing ancestor of name. When
 			// it is below the parent of wildcard, the wildcard does not apply.
 			if d.Covers(name) && enclosing(name, d) == ancestor(name, n) {
-				return nil
+				return false, nil
 			}
 			continue
 		}
 		if d.Iterations > MaxIterations {
-			return errMixed
+			return false, errMixed
 		}
 		if h, err := NSEC3Hash(ancestor(name, n+1), d.Salt, d.Iterations); err == nil && d.CoversHash(h) {
-			return nil
+			return d.OptOut, nil
 		}
 	}
-	return fmt.Errorf("nothing proves that %s does not exist, so the wildcard may not apply", name)
+	return false, fmt.Errorf("nothing proves that %s does not exist, so the wildcard may not apply", name)
 }
