@@ -47,6 +47,10 @@ func TestRun(t *testing.T) {
 	if code, out, _ := exec("-port", good, "-zone", "example.test", "127.0.0.1"); code != 1 || !strings.Contains(out, "✗ amplifier") || !strings.Contains(out, "example.test. TXT, ") {
 		t.Errorf("amplifier: %d\n%s", code, out)
 	}
+	// Blanks around a name are not part of it.
+	if code, out, _ := exec("-port", good, "-zone", " example.test ", "127.0.0.1"); code != 1 || !strings.Contains(out, "example.test. TXT, ") {
+		t.Errorf("-zone with blanks: %d\n%s", code, out)
+	}
 	if code, out, _ := exec("-port", good, "-zone", "example.test", "-min-factor", "60", "127.0.0.1"); code != 0 {
 		t.Errorf("-min-factor: %d\n%s", code, out)
 	}
@@ -91,7 +95,7 @@ func TestJSON(t *testing.T) {
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"example.com"}, {"10.0.0.0/8"}, {"-file", "/nonexistent"}, {"-rate", "100000", "127.0.0.1"}, {"-name", ".", "127.0.0.1"},
-		{"-zone", "a..b", "127.0.0.1"}, {"-min-factor", "NaN", "127.0.0.1"}, {"-timeout", "0s", "127.0.0.1"},
+		{"-zone", "a..b", "127.0.0.1"}, {"-min-factor", "NaN", "127.0.0.1"}, {"-min-factor", "inf", "127.0.0.1"}, {"-min-factor", "1", "127.0.0.1"}, {"-zone", " . ", "127.0.0.1"}, {"-timeout", "0s", "127.0.0.1"},
 		{"192.0.2.1"}, {"127.0.0.1", "192.0.2.0/30"}, // not private, and without -yes
 	} {
 		if code, out, errOut := exec(args...); code != 2 || out != "" || !strings.HasPrefix(errOut, "error: ") {

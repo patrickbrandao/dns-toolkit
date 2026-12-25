@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"slices"
 	"strings"
@@ -83,8 +84,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("the rate must be between 1 and %d queries per second", MaxRate)
 	case c.Parallel < 1 || c.Parallel > MaxParallel:
 		return fmt.Errorf("between 1 and %d addresses can be asked at the same time", MaxParallel)
-	case !(c.MinFactor > 1):
-		return errors.New("the factor must be greater than 1")
+	case !(c.MinFactor > 1) || math.IsInf(c.MinFactor, 1): // also refuses NaN
+		return errors.New("the factor must be a finite number greater than 1")
 	case len(c.Zones) > MaxZones:
 		return fmt.Errorf("%d zones are too many: the limit is %d", len(c.Zones), MaxZones)
 	}

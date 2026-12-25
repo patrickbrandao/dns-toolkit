@@ -95,12 +95,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return a.Fail("%v", err)
 	}
-	for _, n := range append([]string{*name}, zones...) {
-		if s, err := dnsmsg.SanitizeName(n); err != nil || dnsmsg.Fqdn(s) == "." {
-			return a.Fail("invalid name %q", n)
+	clean := func(n string) (string, bool) {
+		s, err := dnsmsg.SanitizeName(n)
+		return s, err == nil && dnsmsg.Fqdn(s) != "."
+	}
+	asked, ok := clean(*name)
+	if !ok {
+		return a.Fail("invalid name %q", *name)
+	}
+	for i, z := range zones {
+		if zones[i], ok = clean(z); !ok {
+			return a.Fail("invalid name %q", z)
 		}
 	}
-	cfg := exposure.Config{Targets: targets, Port: *port, Name: strings.TrimSpace(*name), Zones: zones, MinFactor: *factor,
+	cfg := exposure.Config{Targets: targets, Port: *port, Name: asked, Zones: zones, MinFactor: *factor,
 		MDNS: *mdns, MDNSPort: *mdnsPort, Timeout: *timeout, Retries: *retries, Rate: *rate, Parallel: *parallel}
 	if err := cfg.Validate(); err != nil {
 		return a.Fail("%v", err)
