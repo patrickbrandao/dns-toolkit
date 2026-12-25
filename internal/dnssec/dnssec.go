@@ -67,8 +67,8 @@ func (k Key) String() string {
 func (k Key) Bits() int {
 	switch k.Algorithm {
 	case 5, 7, 8, 10:
-		if pub, err := rsaKey(k.Public); err == nil {
-			return pub.N.BitLen()
+		if _, n, err := rsaParts(k.Public); err == nil {
+			return n.BitLen()
 		}
 		return 0
 	}
@@ -82,6 +82,34 @@ func Supported(algorithm uint8) bool {
 	switch algorithm {
 	case 5, 7, 8, 10, 13, 14, 15:
 		return true
+	}
+	return false
+}
+
+// Verifiable reports whether signatures made with the key can be verified here:
+// the standard library also refuses RSA exponents of more than 31 bits.
+func (k Key) Verifiable() bool {
+	if !Supported(k.Algorithm) {
+		return false
+	}
+	switch k.Algorithm {
+	case 5, 7, 8, 10:
+		_, err := rsaKey(k.Public)
+		return !errors.Is(err, ErrUnsupported)
+	}
+	return true
+}
+
+// MayVouch reports whether a DS refers to the key with a digest that is not
+// supported here, so that nothing can be said about it.
+func MayVouch(ds [][]byte, k Key) bool {
+	for _, d := range ds {
+		if len(d) < 5 || binary.BigEndian.Uint16(d) != k.Tag || d[2] != k.Algorithm {
+			continue
+		}
+		if _, known := dnsmsg.DSMatches(".", d, k.Raw); !known {
+			return true
+		}
 	}
 	return false
 }
@@ -305,23 +333,31 @@ func (s *RRset) signedData(sig Sig) ([]byte, error) {
 	return out, nil
 }
 
-func rsaKey(b []byte) (*rsa.PublicKey, error) {
+// rsaParts reads the exponent and the modulus of a key.
+func rsaParts(b []byte) (e, n *big.Int, err error) {
 	bad := errors.New("malformed RSA key")
 	if len(b) < 3 {
-		return nil, bad
+		return nil, nil, bad
 	}
-	n, off := int(b[0]), 1
-	if n == 0 {
-		n, off = int(binary.BigEndian.Uint16(b[1:])), 3
+	size, off := int(b[0]), 1
+	if size == 0 {
+		size, off = int(binary.BigEndian.Uint16(b[1:])), 3
 	}
-	if n == 0 || off+n >= len(b) {
-		return nil, bad
+	if size == 0 || off+size >= len(b) {
+		return nil, nil, bad
 	}
-	e := new(big.Int).SetBytes(b[off : off+n])
+	return new(big.Int).SetBytes(b[off : off+size]), new(big.Int).SetBytes(b[off+size:]), nil
+}
+
+func rsaKey(b []byte) (*rsa.PublicKey, error) {
+	e, n, err := rsaParts(b)
+	if err != nil {
+		return nil, err
+	}
 	if e.BitLen() > 31 {
 		return nil, fmt.Errorf("RSA exponent of %d bits: %w", e.BitLen(), ErrUnsupported)
 	}
-	return &rsa.PublicKey{N: new(big.Int).SetBytes(b[off+n:]), E: int(e.Int64())}, nil
+	return &rsa.PublicKey{N: n, E: int(e.Int64())}, nil
 }
 
 func verify(key Key, data, sig []byte) error {

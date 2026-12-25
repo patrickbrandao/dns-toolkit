@@ -45,6 +45,8 @@ Algoritmos conferidos: RSA (SHA-1, SHA-256, SHA-512), ECDSA P-256 e P-384 e Ed25
 GOST e Ed448 não existem na biblioteca padrão do Go e contam como sem suporte:
 o resultado é `indeterminate`, porque outro validador pode aceitar a resposta. Um DS com SHA-1 é
 ignorado quando há outro com SHA-256 (RFC 4509 §3) ou, pelo mesmo motivo, SHA-384.
+Uma âncora só com DS de digest sem suporte e chaves RSA com expoente de mais de 31 bits também dão
+`indeterminate`.
 
 Para que uma zona hostil não prenda o programa, uma resposta com mais de 64 registros NSEC ou NSEC3,
 ou com mais de duas combinações de salt e iterações, é recusada, e o resultado é `bogus`

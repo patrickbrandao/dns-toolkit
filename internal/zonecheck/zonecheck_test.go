@@ -1,6 +1,7 @@
 package zonecheck
 
 import (
+	"bytes"
 	"fmt"
 	"net/netip"
 	"os"
@@ -195,6 +196,32 @@ func TestDNSSEC(t *testing.T) {
 	}
 }
 
+// The standard library refuses RSA keys with a large exponent, here 2^32+1.
+func TestSignaturesThatCannotBeVerified(t *testing.T) {
+	raw := append([]byte{1, 1, 3, 8, 5, 1, 0, 0, 0, 1}, bytes.Repeat([]byte{0xFF}, 256)...)
+	key, _ := dnssec.ParseKey(raw)
+	rrs := signed(t)
+	for i, rr := range rrs {
+		switch rr.Type {
+		case dnsmsg.TypeDNSKEY:
+			rrs[i].Data = raw
+		case dnsmsg.TypeRRSIG:
+			rr.Data[2], rr.Data[16], rr.Data[17] = key.Algorithm, byte(key.Tag>>8), byte(key.Tag)
+		}
+	}
+	r := runChecked(t, Config{Zone: "x.test", Records: wrap(rrs)})
+	if got := bad(r); got != "" {
+		t.Errorf("%q", got)
+	}
+	skipped := false
+	for _, res := range r.Results {
+		skipped = skipped || res.ID == "dnssec.signatures" && res.Status == report.StatusSkip
+	}
+	if !skipped {
+		t.Error("nothing says that the signatures were not verified")
+	}
+}
+
 // Empty RDATA cannot come from a file, but it can come in a transfer.
 func TestEmptyNSEC3PARAM(t *testing.T) {
 	rrs := append(signed(t), dnsmsg.RR{Name: "x.test", Type: dnsmsg.TypeNSEC3PARAM, Class: 1})
@@ -286,30 +313,62 @@ www A %s
 	}
 }
 
-// The servers of the parent answer from the data of the zone when they serve it too.
-func TestLiveWithTheParentOnTheSameServer(t *testing.T) {
-	const zone = "@ SOA ns1.x h.x 1 7200 3600 1209600 3600\n@ NS ns1.x\nns1.x A 192.0.2.1\n"
+// liveX checks x and its child y.x, which one server serves together with the root.
+// It returns the results of a check.
+func liveX(t *testing.T, id, file, inRoot, inChild string) []string {
+	t.Helper()
+	const apex = "SOA ns1.x h.x 1 7200 3600 1209600 3600"
 	a, err := mockdns.NewAuthority(
-		mockdns.Zone{Name: ".", Records: "@ SOA r.root h.root 1 2 1 9 1\n@ NS r.root\nr.root A 192.0.2.1\nx NS ns1.x\nns1.x A 192.0.2.1"},
-		mockdns.Zone{Name: "x", Records: zone})
+		mockdns.Zone{Name: ".", Records: "@ " + apex + "\n@ NS ns1.x\nx NS ns1.x\nns1.x A 192.0.2.1\n" + inRoot},
+		mockdns.Zone{Name: "x", Records: "@ " + apex + "\n@ NS ns1.x\nns1.x A 192.0.2.1"},
+		mockdns.Zone{Name: "y.x", Records: "@ " + apex + "\n@ NS ns1.x\n" + inChild})
 	if err != nil {
 		t.Fatal(err)
 	}
 	exchange := func(_ netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
 		return a.Exchange(spec)
 	}
-	for name, extra := range map[string]string{"same NS": "", "one more NS in the file": "@ NS ns2.x.\nns2 A 192.0.2.1\n"} {
-		records, errs := zonefile.Parse(strings.NewReader("$TTL 300\n@ SOA ns1 h 1 7200 3600 1209600 3600\n@ NS ns1\nns1 A 192.0.2.1\n"+extra), "zone", "x", false)
-		r := runChecked(t, Config{Zone: "x", Records: records, Errors: errs, Live: &Live{Walker: &iterate.Walker{Exchange: exchange,
-			Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr("192.0.2.1")}}}}})
-		var got []string
-		for _, res := range r.Results {
-			if res.ID == "live.parent" {
-				got = append(got, res.Name+" "+string(res.Status)+" "+res.Detail)
-			}
+	records, errs := zonefile.Parse(strings.NewReader("$TTL 300\n@ SOA ns1 h 1 7200 3600 1209600 3600\n@ NS ns1\nns1 A 192.0.2.1\n"+file), "zone", "x", false)
+	r := runChecked(t, Config{Zone: "x", Records: records, Errors: errs, Live: &Live{Walker: &iterate.Walker{Exchange: exchange,
+		Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr("192.0.2.1")}}}}})
+	var out []string
+	for _, res := range r.Results {
+		if res.ID == id {
+			out = append(out, strings.TrimSpace(res.Name+" "+string(res.Status)+" "+res.Detail))
 		}
-		if len(got) != 2 || !strings.HasPrefix(got[0], "NS SKIP the parent's servers also serve") || !strings.HasSuffix(got[1], "PASS only the DS was compared, 0 DS") {
+	}
+	return out
+}
+
+// The servers of the parent answer from the data of the zone when they serve it too.
+func TestLiveWithTheParentOnTheSameServer(t *testing.T) {
+	for name, file := range map[string]string{"same NS": "", "one more NS in the file": "@ NS ns2.x.\nns2 A 192.0.2.1\n"} {
+		got := liveX(t, "live.parent", file, "", "")
+		if len(got) != 2 || !strings.HasPrefix(got[0], "NS SKIP the parent's servers also serve") || got[1] != "PASS 0 DS" {
 			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// Nobody can tell whether a digest that is not supported here is good.
+func TestLiveWithUnsupportedDigest(t *testing.T) {
+	key := dnssec.NewSigner("a", time.Now(), time.Now()).Key
+	dnskey := "DNSKEY " + dnsmsg.RDATAText(dnsmsg.TypeDNSKEY, key.Raw) + "\n"
+	for name, tc := range map[string]struct {
+		tag              uint16
+		digest           int
+		parent, children string
+	}{
+		"unsupported":            {key.Tag, 6, "DS SKIP a digest of the DS is not supported here", "PASS 1 of 1|DS SKIP 1 with a DS whose digest is not supported here"},
+		"wrong":                  {key.Tag, 2, "WARN the parent has a DS that matches no key of the zone", "FAIL y.x: the DS matches no key"},
+		"unsupported, other key": {key.Tag + 1, 6, "WARN the parent has a DS that matches no key of the zone", "FAIL y.x: the DS matches no key"},
+	} {
+		ds := fmt.Sprintf("DS %d %d %d %064d\n", tc.tag, key.Algorithm, tc.digest, 0)
+		if got := liveX(t, "live.parent", "@ "+dnskey, "x "+ds, ""); len(got) != 2 || got[1] != tc.parent {
+			t.Errorf("%s: %q, want %q", name, got, tc.parent)
+		}
+		if got := strings.Join(liveX(t, "live.children", "y NS ns1\ny "+ds, "", "@ "+dnskey), "|"); got != tc.children {
+			t.Errorf("%s: %q, want %q", name, got, tc.children)
 		}
 	}
 }

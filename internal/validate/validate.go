@@ -357,6 +357,12 @@ func unusable(ds [][]byte) string {
 // keys fetches and proves the DNSKEY set of z, from its DS or an anchor.
 func (v *Validator) keys(z *Zone, a *Anchor) {
 	fail := func(s Status, format string, args ...any) { z.Status, z.Reason = s, fmt.Sprintf(format, args...) }
+	if a != nil && len(a.Keys) == 0 && len(a.DS) > 0 {
+		if why := unusable(a.DS); why != "" {
+			fail(Indeterminate, "trust anchor: %s", why)
+			return
+		}
+	}
 	m, err := v.Ask(z.Name, z.Name, dnsmsg.TypeDNSKEY)
 	if err != nil {
 		fail(Indeterminate, "no DNSKEY answer: %v", err)

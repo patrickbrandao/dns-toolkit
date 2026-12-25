@@ -1,7 +1,9 @@
 package keys
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -184,33 +186,56 @@ func TestCheckIDsAreUnique(t *testing.T) {
 func TestUnsupportedAlgorithm(t *testing.T) {
 	now := time.Now()
 	signer := dnssec.NewSigner("a", now.Add(-time.Hour), now.Add(time.Hour))
-	raw := append([]byte(nil), signer.Key.Raw...)
-	raw[3] = 16
-	key, _ := dnssec.ParseKey(raw)
-	ds := DS("x.test", key, 2)[0]
-	ask := zone(t, signer, "@ CDS "+ds, "@ CDS "+ds, "x.test DS "+ds)
-	anchor := validate.Anchor{Zone: "x.test", Keys: []dnssec.Key{key}}
-	r, _ := runChecked(t, Config{Zone: "x.test", Anchor: &anchor, Ask: func(z, name string, typ uint16) ([]Reply, error) {
-		replies, err := ask(z, name, typ)
-		for i, r := range replies {
-			m := &dnsmsg.Message{Flags: r.Msg.Flags, Questions: r.Msg.Questions, Authorities: nil}
-			for _, rr := range r.Msg.Answers {
-				if rr.Data, err = r.Msg.Expand(rr); err != nil {
-					return nil, err
+	ed448 := append([]byte(nil), signer.Key.Raw...)
+	ed448[3] = 16
+	// The exponent is 2^32+1.
+	rsa := append([]byte{1, 1, 3, 8, 5, 1, 0, 0, 0, 1}, bytes.Repeat([]byte{0xFF}, 256)...)
+	for name, raw := range map[string][]byte{"Ed448": ed448, "RSA with a large exponent": rsa} {
+		key, _ := dnssec.ParseKey(raw)
+		ds := DS("x.test", key, 2)[0]
+		ask := zone(t, signer, "@ CDS "+ds, "@ CDS "+ds, "x.test DS "+ds)
+		anchor := validate.Anchor{Zone: "x.test", Keys: []dnssec.Key{key}}
+		r, _ := runChecked(t, Config{Zone: "x.test", Anchor: &anchor, Ask: func(z, name string, typ uint16) ([]Reply, error) {
+			replies, err := ask(z, name, typ)
+			for i, r := range replies {
+				m := &dnsmsg.Message{Flags: r.Msg.Flags, Questions: r.Msg.Questions, Authorities: nil}
+				for _, rr := range r.Msg.Answers {
+					if rr.Data, err = r.Msg.Expand(rr); err != nil {
+						return nil, err
+					}
+					switch rr.Type {
+					case dnsmsg.TypeDNSKEY:
+						rr.Data = raw
+					case dnsmsg.TypeRRSIG:
+						rr.Data[2], rr.Data[16], rr.Data[17] = key.Algorithm, byte(key.Tag>>8), byte(key.Tag)
+					}
+					m.Answers = append(m.Answers, rr)
 				}
-				switch rr.Type {
-				case dnsmsg.TypeDNSKEY:
-					rr.Data[3] = 16
-				case dnsmsg.TypeRRSIG:
-					rr.Data[2], rr.Data[16], rr.Data[17] = 16, byte(key.Tag>>8), byte(key.Tag)
-				}
-				m.Answers = append(m.Answers, rr)
+				replies[i].Msg = m
 			}
-			replies[i].Msg = m
+			return replies, err
+		}})
+		for _, id := range []string{"keys.signed", "ds.match", "cds.signed", "anchor.match"} {
+			if res := r.Find(id); res == nil || res.Status != report.StatusSkip {
+				t.Errorf("%s: %s: %+v", name, id, res)
+			}
 		}
-		return replies, err
-	}})
-	for _, id := range []string{"keys.signed", "ds.match", "cds.signed", "anchor.match"} {
+		if r.Summary.Fail != 0 || r.Summary.Warn != 0 {
+			t.Errorf("%s: %s", name, summary(r))
+		}
+	}
+}
+
+// Nobody can tell whether a digest that is not supported here is good.
+func TestUnsupportedDigest(t *testing.T) {
+	now := time.Now()
+	signer := dnssec.NewSigner("a", now.Add(-time.Hour), now.Add(time.Hour))
+	good := DS("x.test", signer.Key, 2)[0]
+	other := fmt.Sprintf("%d %d 6 %064d", signer.Key.Tag, signer.Key.Algorithm, 0)
+	data := append([]byte{byte(signer.Key.Tag >> 8), byte(signer.Key.Tag), signer.Key.Algorithm, 6}, make([]byte, 32)...)
+	r, _ := runChecked(t, Config{Zone: "x.test", Anchor: &validate.Anchor{Zone: "x.test", DS: [][]byte{data}},
+		Ask: zone(t, signer, "@ CDS "+good, "@ CDS "+good, "x.test DS "+other)})
+	for _, id := range []string{"cds.signed", "anchor.match"} {
 		if res := r.Find(id); res == nil || res.Status != report.StatusSkip {
 			t.Errorf("%s: %+v", id, res)
 		}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"runtime"
 	"slices"
@@ -108,7 +109,7 @@ func (c *run) signatures(keys []dnssec.Key, algs map[uint8]bool) {
 					}
 				}
 			}
-			if err != nil && !dnssec.Supported(sig.Algorithm) {
+			if errors.Is(err, dnssec.ErrUnsupported) || err != nil && !dnssec.Supported(sig.Algorithm) {
 				o.unsupported = append(o.unsupported, dnsmsg.AlgorithmName(sig.Algorithm))
 				good[sig.Algorithm] = true // it cannot be judged
 				continue
@@ -151,7 +152,7 @@ func (c *run) signatures(keys []dnssec.Key, algs map[uint8]bool) {
 	}
 	c.settle(chkSigs, report.StatusFail, bad, fmt.Sprintf("%d sets", len(todo)))
 	for u := range unsupported {
-		c.add(chkSigs, u, report.StatusSkip, "signatures with this algorithm are not verified here")
+		c.add(chkSigs, u, report.StatusSkip, "there are signatures with this algorithm that cannot be verified here")
 	}
 	c.settle(chkSigTTL, report.StatusFail, ttl, "")
 	if until.IsZero() {

@@ -58,31 +58,51 @@ func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
 		ns = append(ns, targetOf(dnsmsg.TypeNS, d))
 	}
 	sort.Strings(ns)
-	detail := fmt.Sprintf("%d NS", len(ns))
+	var compared []string
 	if cut.Authoritative {
-		detail = "only the DS was compared"
 		c.add(chkParent, "NS", report.StatusSkip, "the parent's servers also serve the zone, so the delegation cannot be seen separately")
-	} else if got := strings.Join(cut.NS, ", "); got != strings.Join(ns, ", ") {
-		bad.add("the parent lists %s, the zone %s", got, strings.Join(ns, ", "))
+	} else {
+		compared = append(compared, fmt.Sprintf("%d NS", len(ns)))
+		if got := strings.Join(cut.NS, ", "); got != strings.Join(ns, ", ") {
+			bad.add("the parent lists %s, the zone %s", got, strings.Join(ns, ", "))
+		}
 	}
 	ds, err := lookupDS(w, cut)
 	keys := c.get(c.zone, dnsmsg.TypeDNSKEY)
-	match := false
-	for _, d := range dnssec.ActiveDS(ds) {
-		for _, k := range keys {
-			ok, _ := dnsmsg.DSMatches(c.zone, d, k)
-			match = match || ok
-		}
+	match, known := vouched(c.zone, ds, keys)
+	if err == nil && !match && !known {
+		c.add(chkParent, "DS", report.StatusSkip, "a digest of the DS is not supported here")
+	} else {
+		compared = append(compared, fmt.Sprintf("%d DS", len(ds)))
 	}
 	switch {
 	case err != nil:
 		bad.add("no DS answer: %v", err)
+	case !match && !known:
 	case len(ds) > 0 && !match:
 		bad.add("the parent has a DS that matches no key of the zone")
 	case len(ds) == 0 && len(keys) > 0:
 		bad.add("the zone is signed but the parent has no DS")
 	}
-	c.settle(chkParent, report.StatusWarn, bad, fmt.Sprintf("%s, %d DS", detail, len(ds)))
+	if len(compared) > 0 {
+		c.settle(chkParent, report.StatusWarn, bad, strings.Join(compared, ", "))
+	}
+}
+
+// vouched tells whether a DS vouches for one of the keys. known is false when no
+// DS does, but one refers to a key with a digest that is not supported here.
+func vouched(zone string, ds, keys [][]byte) (match, known bool) {
+	known = true
+	for _, d := range dnssec.ActiveDS(ds) {
+		for _, k := range keys {
+			ok, _ := dnsmsg.DSMatches(zone, d, k)
+			match = match || ok
+			if key, err := dnssec.ParseKey(k); err == nil && dnssec.MayVouch([][]byte{d}, key) {
+				known = false
+			}
+		}
+	}
+	return match, known || match
 }
 
 func lookupDS(w *iterate.Walker, cut *iterate.Cut) ([][]byte, error) {
@@ -184,7 +204,7 @@ func contents(typ uint16, data [][]byte) string {
 func (c *run) liveChildren(w *iterate.Walker) {
 	var bad issues
 	ck := chkChildren.citing(report.None("RFC 1034 §4.2.1")) // until a DS is wrong
-	asked, total := 0, 0
+	asked, total, unknown := 0, 0, 0
 	for _, n := range c.names {
 		if !c.cuts[n] || c.hidden(n) {
 			continue
@@ -211,15 +231,11 @@ func (c *run) liveChildren(w *iterate.Walker) {
 			continue
 		}
 		keys, err := lookup(w, servers, n, dnsmsg.TypeDNSKEY)
-		match := false
-		for _, d := range dnssec.ActiveDS(ds) {
-			for _, k := range keys {
-				ok, _ := dnsmsg.DSMatches(n, d, k)
-				match = match || ok
-			}
-		}
+		match, known := vouched(n, ds, keys)
 		if err != nil {
 			bad.add("%s: no DNSKEY: %v", n, err)
+		} else if !match && !known {
+			unknown++
 		} else if !match {
 			ck = chkChildren
 			bad.add("%s: the DS matches no key", n)
@@ -230,6 +246,9 @@ func (c *run) liveChildren(w *iterate.Walker) {
 			ck = chkChildren
 		}
 		c.settle(ck, report.StatusFail, bad, fmt.Sprintf("%d of %d", asked, total))
+		if unknown > 0 {
+			c.add(chkChildren, "DS", report.StatusSkip, "%d with a DS whose digest is not supported here", unknown)
+		}
 	}
 }
 

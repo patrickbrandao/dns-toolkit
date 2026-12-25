@@ -532,9 +532,9 @@ func (c *run) parentChecks(ds *dnssec.RRset, keys []dnssec.Key, signing map[uint
 			switch {
 			case k.Revoked():
 				c.add(chkDSMatch, name, report.StatusFail, "key %s is revoked", k)
-			case !signing[k.Tag] && !dnssec.Supported(k.Algorithm):
+			case !signing[k.Tag] && !k.Verifiable():
 				unknown = true
-				c.add(chkDSMatch, name, report.StatusSkip, "key %s, but whether it signs cannot be verified: the algorithm is not supported here", k)
+				c.add(chkDSMatch, name, report.StatusSkip, "key %s, but whether it signs cannot be verified: its algorithm or exponent is not supported here", k)
 			case !signing[k.Tag]:
 				c.add(chkDSMatch, name, report.StatusWarn, "key %s does not sign the key set", k)
 			default:
@@ -697,7 +697,7 @@ func (c *run) syncSigned(cds, ck, ds *dnssec.RRset, keys []dnssec.Key) {
 		}
 		name := dnsmsg.TypeName(set.Type)
 		var last error = errors.New("not signed")
-		good, vouched, unknown := false, false, false
+		good, vouched, maybe, unknown := false, false, false, false
 		tries := 0
 		for _, sig := range set.Sigs {
 			for _, k := range keys {
@@ -725,6 +725,7 @@ func (c *run) syncSigned(cds, ck, ds *dnssec.RRset, keys []dnssec.Key) {
 						ok, _ := dnsmsg.DSMatches(c.zone, d, k.Raw)
 						vouched = vouched || ok
 					}
+					maybe = maybe || dnssec.MayVouch(ds.Data, k)
 				}
 			}
 		}
@@ -733,6 +734,8 @@ func (c *run) syncSigned(cds, ck, ds *dnssec.RRset, keys []dnssec.Key) {
 			c.add(chkCDSSigned, name, report.StatusSkip, "the algorithm of the signature is not supported here")
 		case !good:
 			c.add(chkCDSSigned, name, report.StatusFail, "%v", last)
+		case !vouched && maybe:
+			c.add(chkCDSSigned, name, report.StatusSkip, "signed, but the digest of the DS is not supported here")
 		case !vouched && ds != nil && len(ds.Data) > 0:
 			c.add(chkCDSSigned, name, report.StatusWarn, "signed, but not by a key that the DS vouches for: the parent must ignore it")
 		default:
@@ -754,14 +757,14 @@ func (c *run) anchorChecks(keys []dnssec.Key, signing map[uint16]bool) {
 		switch {
 		case a.Matches(k) && signing[k.Tag] && !k.Revoked():
 			good = append(good, k.String())
-		case a.Matches(k) && !dnssec.Supported(k.Algorithm) && !k.Revoked():
+		case a.Matches(k) && !k.Verifiable() && !k.Revoked(), !a.Matches(k) && dnssec.MayVouch(a.DS, k) && !k.Revoked():
 			unknown = append(unknown, k.String())
 		case !a.Matches(k) && k.SEP() && !k.Revoked():
 			fresh = append(fresh, k.String())
 		}
 	}
 	if len(good) == 0 && len(unknown) > 0 {
-		c.add(chkAnchor, "", report.StatusSkip, "%s, but whether it signs cannot be verified: the algorithm is not supported here", strings.Join(unknown, ", "))
+		c.add(chkAnchor, "", report.StatusSkip, "%s, but it cannot be verified: an algorithm, exponent or digest is not supported here", strings.Join(unknown, ", "))
 	} else if len(good) == 0 {
 		c.add(chkAnchor, "", report.StatusFail, "no key that signs the key set matches the anchor (%s): update it", tagList(a.Tags()))
 	} else {

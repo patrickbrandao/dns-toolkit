@@ -249,3 +249,28 @@ func TestNSEC3Work(t *testing.T) {
 		t.Errorf("ProveExpansion: %v", err)
 	}
 }
+
+// The size of an RSA key does not depend on whether its exponent is supported.
+func TestVerifiable(t *testing.T) {
+	rsa := func(exponent ...byte) []byte {
+		return append(append([]byte{1, 1, 3, 8, byte(len(exponent))}, exponent...), bytes.Repeat([]byte{0xFF}, 256)...)
+	}
+	for name, tc := range map[string]struct {
+		raw  []byte
+		want bool
+		bits int
+	}{
+		"RSA":                       {rsa(1, 0, 1), true, 2048},
+		"RSA with a large exponent": {rsa(1, 0, 0, 0, 1), false, 2048},
+		"broken RSA":                {[]byte{1, 1, 3, 8, 9, 9}, true, 0}, // known to be bad
+		"Ed448":                     {append([]byte{1, 1, 3, 16}, make([]byte, 57)...), false, -1},
+	} {
+		k, err := ParseKey(tc.raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k.Verifiable() != tc.want || tc.bits >= 0 && k.Bits() != tc.bits {
+			t.Errorf("%s: %v, %d bits", name, k.Verifiable(), k.Bits())
+		}
+	}
+}

@@ -462,6 +462,35 @@ func TestUnsupportedAlgorithm(t *testing.T) {
 	}
 }
 
+// Nobody can tell whether a digest that is not supported here is good.
+func TestAnchorWithUnsupportedDigest(t *testing.T) {
+	p, c := signers()
+	ds := func(digest uint8) []byte {
+		sum, known := dnsmsg.DSDigest("test", p.Key.Raw, digest)
+		if !known {
+			sum = make([]byte, 32)
+		}
+		return append([]byte{byte(p.Key.Tag >> 8), byte(p.Key.Tag), p.Key.Algorithm, digest}, sum...)
+	}
+	wrong := ds(2)
+	wrong[4]++
+	for name, tc := range map[string]struct {
+		ds   [][]byte
+		want Status
+	}{
+		"supported":             {[][]byte{ds(2)}, Secure},
+		"unsupported":           {[][]byte{ds(6)}, Indeterminate},
+		"both":                  {[][]byte{ds(6), ds(2)}, Secure},
+		"unsupported and wrong": {[][]byte{ds(6), wrong}, Bogus},
+	} {
+		v := below(t, p, c, dsText(c.Key, 2, true))
+		v.Anchors = []Anchor{{Zone: "test", DS: tc.ds}}
+		if a := v.Validate("www.x.test", dnsmsg.TypeA); a.Status != tc.want {
+			t.Errorf("%s: %s, %s", name, a.Status, a.Reason)
+		}
+	}
+}
+
 // The proof that there is nothing closer than a wildcard also ends.
 func TestWildcardProofExpires(t *testing.T) {
 	p, c := signers()
