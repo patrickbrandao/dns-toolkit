@@ -130,8 +130,11 @@ For each finished change:
 `scripts/release.sh` needs `gh` and `docker` signed in on this computer; no secret is kept
 in GitHub. Everything published is public: never commit credentials, personal data or a
 file the owner left out of git. `tmp/` (reports) and `tasks/` are local only: read them
-when useful, never add them to git. `tasks/` has only what is still to do; move the files
-to `tmp/old-tasks/` when all of it is solved.
+when useful, never add them to git. `tasks/open/` has the problems still to solve,
+`tasks/closed/` the finished ones and `tasks/notes/` one short note per audit round: move a
+task to `tasks/closed/` as soon as it is finished. Search them by explicit path, because
+searches from the root skip ignored folders. Record decisions that must last, with their
+reason, in `docs/DECISIONS.md` (create it with the first one); it is public, like the rest.
 
 ## Out of scope for now
 
