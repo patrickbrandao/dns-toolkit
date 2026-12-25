@@ -121,6 +121,44 @@ func TestReplay(t *testing.T) {
 	}
 }
 
+// Ctrl-C leaves queries that were not compared, so the result is not that all is
+// equal. The time limit does too, but the user chose it.
+func TestReplayStoppedBefore(t *testing.T) {
+	file := record(t, serve(t, replayZone))
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: "a.test", Records: replayZone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		signal   bool
+		duration string
+		code     int
+	}{"Ctrl-C": {true, "20s", 1}, "-replay-duration": {false, "300ms", 0}} {
+		s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+			if tc.signal {
+				_ = self.Signal(os.Interrupt) // the program is sending, so it handles the signal
+			}
+			return a.Handle(req)
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, out, errOut := exec("-replay", file, "-servers", s.UDPAddr, "-replay-qps", "5", "-replay-duration", tc.duration, "-json")
+		s.Stop()
+		var doc struct {
+			Different int
+			Replay    replayed
+		}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || code != tc.code || doc.Different != 0 || !doc.Replay.Interrupted || doc.Replay.Sent == 0 {
+			t.Errorf("%s: %d, want %d, %v\n%s%s", name, code, tc.code, err, out, errOut)
+		}
+	}
+}
+
 func TestReplayUsage(t *testing.T) {
 	server := serve(t, replayZone)
 	file := record(t, server)

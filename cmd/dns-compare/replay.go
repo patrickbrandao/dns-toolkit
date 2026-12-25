@@ -209,7 +209,8 @@ func (r *replayOptions) run(fs *flag.FlagSet, servers []answer.Server, parallel 
 				"%d queries have more than one answer in the capture; the last one was used", doc.Varied)))
 		}
 	}
-	if different > 0 || sent == 0 {
+	// The duration is a limit that the user chose, as -replay-max; a signal is not.
+	if different > 0 || sent == 0 || doc.Interrupted && ctx.Err() != nil {
 		return 1
 	}
 	return 0

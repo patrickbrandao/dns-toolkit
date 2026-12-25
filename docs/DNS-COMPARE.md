@@ -126,8 +126,10 @@ mudaram depois da captura, balanceamento e CDN também aparecem como diferença.
 
 `-save` não grava nada se alguma consulta ficar sem resposta.
 
-Códigos de saída: `0` = tudo igual; `1` = alguma diferença ou servidor sem resposta; `2` =
-erro de uso ou de arquivo.
+Códigos de saída: `0` = tudo o que foi comparado é igual; `1` = alguma diferença, servidor sem
+resposta ou reenvio interrompido por Ctrl-C; `2` = erro de uso ou de arquivo. Com `-replay`, as
+consultas que passam de `-replay-max` ou `-replay-duration` não são comparadas e não mudam o
+código; o resumo diz quantas foram.
 
 ## Docker
 
