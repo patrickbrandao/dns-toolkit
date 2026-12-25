@@ -34,7 +34,7 @@ func TestUsageErrors(t *testing.T) {
 // The chain is tested in internal/validate; here a signed root is enough.
 func TestValidate(t *testing.T) {
 	signer := dnssec.NewSigner("x", time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
-	a, err := mockdns.NewAuthority(mockdns.Zone{Name: ".", Signer: signer, Records: "@ SOA a.root h.root 1 2 1 9 1\n@ NS a.root\nwww A 192.0.2.80"})
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: ".", Signer: signer, Records: "@ SOA a.root h.root 1 2 1 9 1\n@ NS a.root\nwww A 192.0.2.80\nsala\\0322 A 192.0.2.81"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +51,10 @@ func TestValidate(t *testing.T) {
 	lab := []string{"-root", "127.0.0.1", "-port", port, "-anchor", anchor}
 	if code, out, errOut := exec(append(lab, "-strict", "www", "A", "MX")...); code != 0 || !strings.Contains(out, "www. 300 IN A 192.0.2.80") {
 		t.Errorf("secure = %d\n%s%s", code, out, errOut)
+	}
+	// The name typed with a space is the one with \032 in the answer.
+	if code, out, errOut := exec(append(lab, "-strict", "sala 2")...); code != 0 || !strings.Contains(out, "192.0.2.81") {
+		t.Errorf("name with a space = %d\n%s%s", code, out, errOut)
 	}
 	if code, out, _ := exec(append(lab, "-strict", "-expires", "7d", "www")...); code != 1 || !strings.Contains(out, "WARN") {
 		t.Errorf("-expires = %d\n%s", code, out)

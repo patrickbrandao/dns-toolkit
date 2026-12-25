@@ -253,14 +253,17 @@ func ToggleCase(name string) string {
 	return sb.String()
 }
 
-// SanitizeName validates a user-supplied name and returns it normalised.
+// SanitizeName validates a user-supplied name and returns it as DecodeName writes
+// it, so that it can be compared as text with the names of a message.
 func SanitizeName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", errors.New("empty domain name")
 	}
-	if _, err := EncodeName(nil, name); err != nil {
+	wire, err := EncodeName(nil, name)
+	if err != nil {
 		return "", err
 	}
-	return name, nil
+	name, _, err = DecodeName(wire, 0)
+	return name, err
 }

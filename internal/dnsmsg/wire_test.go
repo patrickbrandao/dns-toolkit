@@ -51,6 +51,21 @@ func TestNameValidation(t *testing.T) {
 	}
 }
 
+// The same name can be written in more than one way.
+func TestSanitizeName(t *testing.T) {
+	for in, want := range map[string]string{".": ".", " a.test ": "a.test", "a.test.": "a.test", "A.Test": "A.Test", "a b.test": `a\032b.test`,
+		`a\032b.test`: `a\032b.test`, `\065.test`: "A.test", "é.test": `\195\169.test`, `a\.b.test`: `a\.b.test`} {
+		if got, err := SanitizeName(in); err != nil || got != want {
+			t.Errorf("SanitizeName(%q) = %q, %v, want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", " ", "a..b", "a..", `a\`} {
+		if got, err := SanitizeName(in); err == nil {
+			t.Errorf("SanitizeName(%q) = %q", in, got)
+		}
+	}
+}
+
 // RFC 1035 section 3.1: 255 octets, with the lengths and the root.
 func TestNameLimit(t *testing.T) {
 	name := func(sizes ...int) []byte {
