@@ -568,12 +568,15 @@ func TestZipfWithDifferentTypes(t *testing.T) {
 // Nothing is received for a while and each query brings back an ICMP error.
 // When the server returns, its answers must count.
 func TestServerThatComesBack(t *testing.T) {
-	srv, err := mockdns.Start(mockdns.Options{UDP: true})
+	// A socket connected to another port keeps this one for the test: to the others it
+	// is a closed port, and no other program can be given it.
+	local := net.IPv4(127, 0, 0, 1)
+	hold, err := net.DialUDP("udp", &net.UDPAddr{IP: local}, &net.UDPAddr{IP: local, Port: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := srv.UDPAddr
-	srv.Stop()
+	defer hold.Close()
+	addr := hold.LocalAddr().String()
 	target, err := answer.ParseServer(addr, 200*time.Millisecond, false)
 	if err != nil {
 		t.Fatal(err)
@@ -583,6 +586,7 @@ func TestServerThatComesBack(t *testing.T) {
 
 	back := make(chan *mockdns.Server, 1)
 	time.AfterFunc(400*time.Millisecond, func() {
+		hold.Close()
 		s, err := mockdns.Start(mockdns.Options{UDP: true, UDPPort: int(port)})
 		if err != nil {
 			t.Error(err)
@@ -596,10 +600,14 @@ func TestServerThatComesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Answered < 50 {
+	if res.Answered < 50 || !strings.Contains(res.LastError, "refused") {
 		t.Errorf("answered %d of %d after the server came back (%s)", res.Answered, res.Sent, res.LastError)
 	}
 
+	// Port 1 is closed, and is never given to a program that asks for any port.
+	if cfg.Server, err = answer.ParseServer("127.0.0.1:1", 200*time.Millisecond, false); err != nil {
+		t.Fatal(err)
+	}
 	cfg.Duration = 300 * time.Millisecond
 	start := time.Now()
 	if res, err = Run(context.Background(), cfg); err != nil || res.Answered != 0 || time.Since(start) > 3*time.Second {
