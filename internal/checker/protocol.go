@@ -17,9 +17,9 @@ func runProtocol(r *report.Report, c *client.Client, cfg Config) {
 		checkTruncation(r, c, name)
 	}
 	if cfg.Profile.Has(chkANY.ID) {
-		checkANY(r, c, name)
+		checkANY(r, c, name, !cfg.noEDNS)
 	}
-	checkCaseEcho(r, c, name)
+	checkCaseEcho(r, c, name, !cfg.noEDNS)
 }
 
 // checkTruncation requests answers likely larger than 512 bytes with a 512
@@ -75,8 +75,8 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 }
 
 // checkANY verifies that ANY does not dump the whole zone (RFC 8482).
-func checkANY(r *report.Report, c *client.Client, name string) {
-	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeANY, RD: true, EDNS: true}
+func checkANY(r *report.Report, c *client.Client, name string, edns bool) {
+	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeANY, RD: true, EDNS: edns}
 	m, raw, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
 		add(r, chkANY, name, report.StatusWarn,
@@ -116,8 +116,8 @@ func checkANY(r *report.Report, c *client.Client, name string) {
 // checkCaseEcho sends a mixed-case QNAME (DNS 0x20) and reports whether the
 // server echoes the exact case. Case preservation is a security feature, not
 // a hard requirement, so the result is informational.
-func checkCaseEcho(r *report.Report, c *client.Client, name string) {
-	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true, CaseMix: true}
+func checkCaseEcho(r *report.Report, c *client.Client, name string, edns bool) {
+	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: edns, CaseMix: true}
 	m, _, lat, err := c.ExchangeUDP(spec)
 	if err != nil {
 		add(r, chkCaseEcho, name, report.StatusInfo,

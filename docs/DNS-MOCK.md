@@ -40,6 +40,7 @@ menos onde indicado, e podem ser combinadas.
 | `oversize` | Por UDP, ignora o tamanho aceito pelo cliente e nunca usa TC |
 | `wrong-id` | Responde com outro ID |
 | `no-edns` | Ignora o EDNS, como servidores muito antigos |
+| `reject-edns` | Responde FORMERR, só com o cabeçalho, a consultas com EDNS |
 | `badvers` | Responde BADVERS a qualquer versão de EDNS |
 | `unknown-option`, `unknown-flag` | Responde FORMERR a opções ou flags EDNS desconhecidas |
 | `echo-flags` | Copia flags EDNS desconhecidas para a resposta |

@@ -235,7 +235,7 @@ func TestDoHMethods(t *testing.T) {
 			_, _ = w.Write(data)
 		}))
 		r := &report.Report{}
-		checkDoH(r, &client.Client{DoHURL: doh.URL + "/dns-query", Insecure: true, Timeout: 3 * time.Second}, "a.test")
+		checkDoH(r, &client.Client{DoHURL: doh.URL + "/dns-query", Insecure: true, Timeout: 3 * time.Second}, "a.test", true)
 		doh.Close()
 		reporttest.Results(t, r.Results)
 		for id, want := range map[string]report.Status{"transport.doh-post": tc.post, "transport.doh-get": tc.get} {

@@ -400,6 +400,7 @@ func mockFaults(c *C) {
 		"echo-flags":     {"+ednsflags=0x40", "MBZ: 0x0040", ""},
 		"always-opt":     {"+noedns", "OPT PSEUDOSECTION", ""},
 		"no-edns":        {"", "192.0.2.20", "OPT PSEUDOSECTION"},
+		"reject-edns":    {"", "status: FORMERR", "192.0.2.20"},
 		"drop":           {"", "timed out", "192.0.2.20"},
 		"wrong-id":       {"", "ID mismatch", "192.0.2.20"},
 		"delay=300ms":    {"", "Query time: 3", ""},

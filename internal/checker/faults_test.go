@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/profile"
 	"dnstoolkit/internal/report"
@@ -26,6 +27,8 @@ func TestFaultsAreFound(t *testing.T) {
 		{"echo-flags", map[string]report.Status{"edns.unknown-flag": warn, "edns.no-opt": pass}, 0},
 		{"unknown-option", map[string]report.Status{"edns.unknown-option": fail, "edns.unknown-flag": pass}, 0},
 		{"no-edns", map[string]report.Status{"edns.support": warn, "edns.unknown-flag": info, "edns.no-opt": pass}, 0},
+		{"reject-edns", map[string]report.Status{"transport.udp": pass, "transport.header": pass, "transport.rcode": pass, "transport.tcp": pass,
+			"transport.tcp-reuse": pass, "types.a": pass, "negative.nxdomain": pass, "protocol.any": pass, "edns.support": warn, "edns.no-opt": pass}, 0},
 		{"oversize", map[string]report.Status{"protocol.truncation": fail}, 0},
 		{"badvers", map[string]report.Status{"edns.unknown-flag": fail, "edns.no-opt": pass}, 0},
 		{"servfail", map[string]report.Status{"transport.rcode": warn}, 0},
@@ -57,6 +60,38 @@ func TestFaultsAreFound(t *testing.T) {
 		}
 		if got := rep.ExitCode(false); got != tc.exit {
 			t.Errorf("%q: exit code %d, want %d", tc.fault, got, tc.exit)
+		}
+	}
+}
+
+// EDNS is optional, so a server that drops the queries with it still answers over
+// UDP. A server that is silent to all of them fails.
+func TestServerThatDropsEDNS(t *testing.T) {
+	for _, silent := range []bool{false, true} {
+		srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+			resp := &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | dnsmsg.FlagRA, Questions: req.Questions}
+			if _, edns := req.OPT(); edns || silent {
+				resp.Questions = []dnsmsg.Question{{Name: strings.Repeat("a", 64)}} // cannot be packed, so nothing is sent
+			}
+			return resp
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, port := splitHostPort(t, srv.UDPAddr)
+		timeout := 100 * time.Millisecond
+		if silent {
+			timeout = 10 * time.Millisecond
+		}
+		rep := runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/",
+			Timeout: timeout, Names: []string{"example.test"}, Types: []uint16{1}, Samples: 1})
+		srv.Stop()
+		res, want := rep.Find("transport.udp"), map[bool]report.Status{false: report.StatusPass, true: report.StatusFail}[silent]
+		if res == nil || res.Status != want || strings.Contains(res.Detail, "without EDNS") == silent {
+			t.Errorf("silent %v: %+v", silent, res)
+		}
+		if res := rep.Find("edns.support"); res == nil || res.Status != report.StatusWarn {
+			t.Errorf("silent %v: %+v", silent, res)
 		}
 	}
 }

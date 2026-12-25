@@ -16,7 +16,7 @@ import (
 func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 	for _, name := range cfg.Names {
 		for _, t := range cfg.Types {
-			spec := client.QuerySpec{Name: name, Type: t, RD: true, EDNS: true}
+			spec := client.QuerySpec{Name: name, Type: t, RD: true, EDNS: !cfg.noEDNS}
 			m, raw, lat, err := c.ExchangeUDP(spec)
 			if err != nil {
 				add(r, typeCheck(t), name, report.StatusWarn,
@@ -28,7 +28,7 @@ func runRecordTypes(r *report.Report, c *client.Client, cfg Config) {
 			}
 			note := ""
 			if m.TC() {
-				tm, traw, tlat, terr := c.ExchangeTCP(client.QuerySpec{Name: name, Type: t, RD: true, EDNS: true})
+				tm, traw, tlat, terr := c.ExchangeTCP(spec)
 				if terr != nil {
 					add(r, typeCheck(t), name, report.StatusWarn,
 						"TC=1 over UDP and TCP retry failed: "+client.DescribeErr(terr), report.Must("RFC 7766 §5"), lat)

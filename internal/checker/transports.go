@@ -57,7 +57,7 @@ func answerSummary(m *dnsmsg.Message, max int) string {
 
 func runTransports(r *report.Report, c *client.Client, cfg Config) {
 	name := cfg.Names[0]
-	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
+	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: !cfg.noEDNS}
 
 	// --- UDP (mandatory) ---------------------------------------------------
 	m, raw, lat, err := c.ExchangeUDP(spec)
@@ -72,6 +72,9 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 		}
 		if c.Resent > 0 {
 			detail += "; the first query got no answer, this is the second"
+		}
+		if cfg.noEDNS {
+			detail += "; asked without EDNS, which the server does not accept"
 		}
 		add(r, chkUDP, name, report.StatusPass,
 			detail, report.Must("RFC 1035 §4.2.1, RFC 7766 §5"), lat)
@@ -106,21 +109,21 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 
 	// --- TCP connection reuse (recommended, RFC 7766 §6.2.1) --------------
 	if tcpOK && cfg.Profile.Has(chkTCPReuse.ID) {
-		checkTCPReuse(r, c, name)
+		checkTCPReuse(r, c, name, !cfg.noEDNS)
 	}
 
 	// --- DNS-over-TLS ------------------------------------------------------
 	if cfg.Profile.Has(chkDoT.ID) {
-		checkDoT(r, c, name)
+		checkDoT(r, c, name, !cfg.noEDNS)
 	}
 
 	// --- DNS-over-HTTPS ----------------------------------------------------
 	if cfg.Profile.Has(chkDoHPost.ID) {
-		checkDoH(r, c, name)
+		checkDoH(r, c, name, !cfg.noEDNS)
 	}
 
 	// --- Recursion flag behaviour -----------------------------------------
-	noRD := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: false, EDNS: true}
+	noRD := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: false, EDNS: !cfg.noEDNS}
 	if rm, _, rlat, err := c.ExchangeUDP(noRD); err == nil {
 		detail := fmt.Sprintf("RD=0 answered with RCODE=%s, answers=%d, AA=%v, RA=%v",
 			rm.ExtendedRcodeName(), len(rm.Answers), rm.AA(), rm.RA())
@@ -157,7 +160,7 @@ func checkRcode(r *report.Report, m *dnsmsg.Message, name string) {
 	}
 }
 
-func checkTCPReuse(r *report.Report, c *client.Client, name string) {
+func checkTCPReuse(r *report.Report, c *client.Client, name string, edns bool) {
 	tc, _, err := c.DialTCP()
 	if err != nil {
 		add(r, chkTCPReuse, name, report.StatusWarn,
@@ -169,7 +172,7 @@ func checkTCPReuse(r *report.Report, c *client.Client, name string) {
 	ok := 0
 	var idErrs []string
 	for i := 0; i < 2; i++ {
-		spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
+		spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: edns}
 		raw, id, err := client.BuildQuery(spec)
 		if err != nil {
 			idErrs = append(idErrs, err.Error())
@@ -208,8 +211,8 @@ func checkTCPReuse(r *report.Report, c *client.Client, name string) {
 // alpnRFC is where "dot" comes from: RFC 7858 itself does not mention it.
 var alpnRFC = report.None("RFC 7858 (IANA ALPN registry)")
 
-func checkDoT(r *report.Report, c *client.Client, name string) {
-	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
+func checkDoT(r *report.Report, c *client.Client, name string, edns bool) {
+	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: edns}
 	m, sess, err := c.ExchangeTLS(spec)
 	serverName := c.TLSServerName
 	if serverName == "" {
@@ -266,8 +269,8 @@ type dohExchange struct {
 
 // checkDoH tries both methods before it judges them: offering DNS over HTTPS is
 // optional, but a server that does must accept POST and GET.
-func checkDoH(r *report.Report, c *client.Client, name string) {
-	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true}
+func checkDoH(r *report.Report, c *client.Client, name string, edns bool) {
+	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: edns}
 	ask := func(post bool) dohExchange {
 		if u, err := url.Parse(c.DoHURL); err != nil || u.Scheme != "https" {
 			return dohExchange{err: errNotHTTPS}

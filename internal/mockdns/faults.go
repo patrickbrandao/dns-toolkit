@@ -24,6 +24,7 @@ type Faults struct {
 	Oversize      bool          // over UDP, ignore the client's buffer size: TC is never set
 	WrongID       bool          // change the ID of the answers
 	NoEDNS        bool          // ignore the OPT record, as servers before EDNS
+	RejectEDNS    bool          // answer FORMERR, with only the header, to queries with EDNS
 	BadVers       bool          // answer BADVERS to every EDNS version
 	UnknownOption bool          // answer FORMERR to EDNS options that are not known
 	UnknownFlag   bool          // answer FORMERR to EDNS flags that are not known
@@ -42,6 +43,7 @@ var FaultNames = [][2]string{
 	{"oversize", "over UDP, ignore the client's buffer size and never set TC"},
 	{"wrong-id", "answer with another ID"},
 	{"no-edns", "ignore EDNS, as very old servers"},
+	{"reject-edns", "answer FORMERR to queries with EDNS, as servers without it must"},
 	{"badvers", "answer BADVERS to every EDNS version"},
 	{"unknown-option", "answer FORMERR to unknown EDNS options"},
 	{"unknown-flag", "answer FORMERR to unknown EDNS flags"},
@@ -90,6 +92,8 @@ func ParseFaults(s string) (Faults, error) {
 			f.WrongID = true
 		case "no-edns":
 			f.NoEDNS = true
+		case "reject-edns":
+			f.RejectEDNS = true
 		case "badvers":
 			f.BadVers = true
 		case "unknown-option":
@@ -180,6 +184,9 @@ func (s *Server) faultyAnswer(req *dnsmsg.Message) *dnsmsg.Message {
 	switch {
 	case f.Rcode != 0:
 		resp = fail(f.Rcode)
+	case edns && f.RejectEDNS:
+		resp = &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | req.Flags&(dnsmsg.FlagRD|0x7800)}
+		resp.SetRcode(dnsmsg.RcodeFormErr)
 	case edns && f.BadVers:
 		resp = fail(dnsmsg.RcodeBadVers)
 	case edns && f.UnknownFlag && info.Z != 0, edns && f.UnknownOption && hasUnknownOption(info):

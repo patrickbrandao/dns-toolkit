@@ -9,7 +9,7 @@ default exit code; optional findings are reported but do not fail a run unless
 
 | Check | RFC | Req |
 |---|---|---|
-| UDP query answered | RFC 1035 §4.2.1, RFC 7766 §5 | yes |
+| UDP query answered; ordinary queries leave EDNS out when the server only answers without it | RFC 1035 §4.2.1, RFC 7766 §5, RFC 6891 §7 | yes |
 | TCP query answered | RFC 1035 §4.2.2, RFC 7766 §5 | yes |
 | Response header QR/opcode/question echo/RCODE | RFC 1035 §4.1.1 | yes |
 | Server answers for the test name (NOERROR/NXDOMAIN, and not only a referral to other servers); otherwise the verdict is inconclusive | RFC 1035 §4.1.1 | no |

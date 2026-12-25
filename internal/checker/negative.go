@@ -15,17 +15,17 @@ import (
 // required for negative caching (RFC 2308).
 func runNegative(r *report.Report, c *client.Client, cfg Config) {
 	for _, name := range cfg.Names {
-		checkNXDomain(r, c, name)
-		checkNoData(r, c, name)
-		checkCNAME(r, c, name)
+		checkNXDomain(r, c, name, !cfg.noEDNS)
+		checkNoData(r, c, name, !cfg.noEDNS)
+		checkCNAME(r, c, name, !cfg.noEDNS)
 	}
 }
 
-func checkNXDomain(r *report.Report, c *client.Client, name string) {
+func checkNXDomain(r *report.Report, c *client.Client, name string, edns bool) {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	probe := fmt.Sprintf("nx-%s.%s", hex.EncodeToString(b[:]), dnsmsg.Fqdn(name))
-	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: probe, Type: dnsmsg.TypeA, RD: true, EDNS: true})
+	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: probe, Type: dnsmsg.TypeA, RD: true, EDNS: edns})
 	if err != nil {
 		add(r, chkNXDomain, name, report.StatusFail,
 			client.DescribeErr(err), report.None("RFC 2308 §2"), lat)
@@ -56,8 +56,8 @@ func checkNXDomain(r *report.Report, c *client.Client, name string) {
 	}
 }
 
-func checkNoData(r *report.Report, c *client.Client, name string) {
-	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeNAPTR, RD: true, EDNS: true})
+func checkNoData(r *report.Report, c *client.Client, name string, edns bool) {
+	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeNAPTR, RD: true, EDNS: edns})
 	if err != nil {
 		add(r, chkNoData, name, report.StatusWarn,
 			client.DescribeErr(err), report.None("RFC 2308 §2.2"), lat)
@@ -92,8 +92,8 @@ func checkNoData(r *report.Report, c *client.Client, name string) {
 }
 
 // checkCNAME reports how CNAME chains are answered.
-func checkCNAME(r *report.Report, c *client.Client, name string) {
-	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: true})
+func checkCNAME(r *report.Report, c *client.Client, name string, edns bool) {
+	m, _, lat, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: edns})
 	if err != nil {
 		return
 	}
@@ -122,7 +122,7 @@ func checkCNAME(r *report.Report, c *client.Client, name string) {
 	if !hasAddr && m.RA() && !m.TC() && m.ExtRcode() == dnsmsg.RcodeNoError {
 		status = report.StatusWarn
 		// Many hosts have no IPv4 address, or none at all.
-		m6, _, _, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeAAAA, RD: true, EDNS: true})
+		m6, _, _, err := c.ExchangeUDP(client.QuerySpec{Name: name, Type: dnsmsg.TypeAAAA, RD: true, EDNS: edns})
 		switch {
 		case err == nil && slices.ContainsFunc(m6.Answers, func(rr dnsmsg.RR) bool { return rr.Type == dnsmsg.TypeAAAA }):
 			status = report.StatusPass
