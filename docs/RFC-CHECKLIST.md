@@ -178,7 +178,7 @@ the result goes against the cited section.
 | `negative.nodata` | NONE | RFC 2308 §2.2 | describes the answers |
 | `negative.cname` | NONE | RFC 1034 §4.3.2 | before RFC 2119 |
 | `dnssec.dnskey-query` | NONE, MUST | RFC 4035 §4.1 | the section is about resolvers; MUST when an answer with TC cannot be had over TCP (RFC 7766 §5) |
-| `dnssec.do-bit` | MUST | RFC 3225 §3 | the DO bit MUST be copied in the response |
+| `dnssec.do-bit` | MUST, NONE | RFC 3225 §3 | the DO bit MUST be copied in the response; NONE when the response has no OPT record |
 | `dnssec.dnskey` | MUST, NONE | RFC 4035 §2.2 | every set of a signed zone MUST have an RRSIG; NONE when the zone is not signed or did not answer |
 | `dnssec.ad-flag` | NONE | RFC 4035 §3.2.3 | only informs the value |
 | `security.axfr` | SHOULD, NONE | RFC 5936 §5 | the default policy SHOULD NOT be open to all; NONE when the policy was not seen |

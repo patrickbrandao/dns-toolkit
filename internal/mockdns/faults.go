@@ -30,6 +30,7 @@ type Faults struct {
 	UnknownFlag   bool          // answer FORMERR to EDNS flags that are not known
 	EchoFlags     bool          // copy unknown EDNS flags to the answer
 	AlwaysOPT     bool          // send an OPT record to clients without EDNS
+	ClearDO       bool          // do not copy the DO bit to the answer
 	OpenResolver  bool          // answer about names outside the zone, instead of REFUSED
 }
 
@@ -49,6 +50,7 @@ var FaultNames = [][2]string{
 	{"unknown-flag", "answer FORMERR to unknown EDNS flags"},
 	{"echo-flags", "copy unknown EDNS flags to the answer"},
 	{"always-opt", "send an OPT record also to clients without EDNS"},
+	{"clear-do", "do not copy the DO bit of the query"},
 	{"open-resolver", "resolve any name for anyone, with large answers"},
 }
 
@@ -104,6 +106,8 @@ func ParseFaults(s string) (Faults, error) {
 			f.EchoFlags = true
 		case "always-opt":
 			f.AlwaysOPT = true
+		case "clear-do":
+			f.ClearDO = true
 		case "open-resolver":
 			f.OpenResolver = true
 		default:
@@ -200,11 +204,15 @@ func (s *Server) faultyAnswer(req *dnsmsg.Message) *dnsmsg.Message {
 	if !edns && f.AlwaysOPT {
 		resp.AddOPT(1232, false, 0, 0, nil)
 	}
-	if f.EchoFlags {
-		for i := range resp.Additionals {
-			if resp.Additionals[i].Type == dnsmsg.TypeOPT {
-				resp.Additionals[i].TTL |= uint32(info.Z)
-			}
+	for i := range resp.Additionals {
+		if resp.Additionals[i].Type != dnsmsg.TypeOPT {
+			continue
+		}
+		if f.EchoFlags {
+			resp.Additionals[i].TTL |= uint32(info.Z)
+		}
+		if f.ClearDO {
+			resp.Additionals[i].TTL &^= 0x8000
 		}
 	}
 	return resp

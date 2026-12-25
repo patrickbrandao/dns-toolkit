@@ -21,12 +21,13 @@ func TestFaultsAreFound(t *testing.T) {
 		want  map[string]report.Status
 		exit  int
 	}{
-		{"", map[string]report.Status{"edns.no-opt": pass, "edns.unknown-flag": pass, "edns.unknown-option": pass}, 0},
+		{"", map[string]report.Status{"dnssec.do-bit": pass, "edns.no-opt": pass, "edns.unknown-flag": pass, "edns.unknown-option": pass}, 0},
 		{"always-opt", map[string]report.Status{"edns.no-opt": fail, "edns.unknown-flag": pass}, 0},
 		{"unknown-flag", map[string]report.Status{"edns.unknown-flag": fail, "edns.unknown-option": pass}, 0},
 		{"echo-flags", map[string]report.Status{"edns.unknown-flag": warn, "edns.no-opt": pass}, 0},
 		{"unknown-option", map[string]report.Status{"edns.unknown-option": fail, "edns.unknown-flag": pass}, 0},
-		{"no-edns", map[string]report.Status{"edns.support": warn, "edns.unknown-flag": info, "edns.no-opt": pass}, 0},
+		{"clear-do", map[string]report.Status{"dnssec.do-bit": warn, "dnssec.dnskey": info, "edns.support": pass}, 0},
+		{"no-edns", map[string]report.Status{"dnssec.do-bit": info, "edns.support": warn, "edns.unknown-flag": info, "edns.no-opt": pass}, 0},
 		{"reject-edns", map[string]report.Status{"transport.udp": pass, "transport.header": pass, "transport.rcode": pass, "transport.tcp": pass,
 			"transport.tcp-reuse": pass, "types.a": pass, "negative.nxdomain": pass, "protocol.any": pass, "edns.support": warn,
 			"edns.badvers": info, "edns.unknown-option": info, "edns.unknown-flag": info, "edns.no-opt": pass}, 0},

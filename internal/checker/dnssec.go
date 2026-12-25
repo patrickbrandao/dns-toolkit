@@ -30,9 +30,16 @@ func runDNSSEC(r *report.Report, c *client.Client, cfg Config) {
 			}
 			m, lat = tm, lat+tlat
 		}
-		if info, ok := optInfo(m); ok && info.DO {
+		switch info, ok := optInfo(m); {
+		case !ok:
+			add(r, chkDOBit, name, report.StatusInfo,
+				"no OPT record in the "+m.ExtendedRcodeName()+" response, so it has no DO bit", report.None("RFC 3225 §3"), 0)
+		case info.DO:
 			add(r, chkDOBit, name, report.StatusPass,
 				"DO bit echoed", report.Must("RFC 3225 §3"), 0)
+		default:
+			add(r, chkDOBit, name, report.StatusWarn,
+				"DO=1 was sent but the response has DO=0", report.Must("RFC 3225 §3"), 0)
 		}
 		var keys, sigs int
 		for _, rr := range m.Answers {

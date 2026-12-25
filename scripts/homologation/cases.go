@@ -399,6 +399,7 @@ func mockFaults(c *C) {
 		"unknown-option": {"+ednsopt=65001:00", "status: FORMERR", ""},
 		"echo-flags":     {"+ednsflags=0x40", "MBZ: 0x0040", ""},
 		"always-opt":     {"+noedns", "OPT PSEUDOSECTION", ""},
+		"clear-do":       {"+dnssec", "flags:; udp", "flags: do"},
 		"no-edns":        {"", "192.0.2.20", "OPT PSEUDOSECTION"},
 		"reject-edns":    {"", "status: FORMERR", "192.0.2.20"},
 		"drop":           {"", "timed out", "192.0.2.20"},
@@ -415,7 +416,7 @@ func mockFaults(c *C) {
 		c.check(strings.Contains(out, tc.want) && (tc.not == "" || !strings.Contains(out, tc.not)), "%s: %s", fault, clip(out))
 	}
 	c.exit(c.run("dns-mock", "-fault", "nope"), 2)
-	c.note("12 falhas vistas pelo dig")
+	c.note("13 falhas vistas pelo dig")
 }
 
 func mockDig(c *C) {

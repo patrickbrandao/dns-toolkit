@@ -45,6 +45,7 @@ menos onde indicado, e podem ser combinadas.
 | `unknown-option`, `unknown-flag` | Responde FORMERR a opções ou flags EDNS desconhecidas |
 | `echo-flags` | Copia flags EDNS desconhecidas para a resposta |
 | `always-opt` | Manda OPT também a quem não usa EDNS |
+| `clear-do` | Não copia o bit DO da consulta para a resposta |
 | `open-resolver` | Resolve qualquer nome para qualquer um, com dados inventados e respostas grandes |
 
 **Não exponha o `dns-mock` à internet.** Mesmo sem falhas simuladas, ele responde a qualquer
