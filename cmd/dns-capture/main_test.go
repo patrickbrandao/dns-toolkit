@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -78,6 +79,22 @@ func TestFile(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 || res.Queries != 1 || res.Capture.Packets != 2 || len(res.Latency) != 1 || res.Latency[0].Min <= 0 {
 		t.Errorf("-json = %d, %v\n%s", code, err, out)
+	}
+	// With the QR bit of both messages wrong, the client is still masked.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.Replace(data, []byte("\x00\x01\x01\x00\x00\x01"), []byte("\x00\x01\x81\x00\x00\x01"), 1)
+	data = bytes.Replace(data, []byte("\x00\x01\x81\x80\x00\x01"), []byte("\x00\x01\x01\x80\x00\x01"), 1)
+	wrong := filepath.Join(t.TempDir(), "wrong.pcap")
+	if err := os.WriteFile(wrong, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-anonymize", wrong}, {"-anonymize", "-list", wrong}} {
+		if code, out, errOut := exec(args...); code != 0 || !strings.Contains(out, "10.0.0.0/24") || regexp.MustCompile(`10\.0\.0\.1\b`).MatchString(out) {
+			t.Errorf("%q = %d\n%s%s", args, code, out, errOut)
+		}
 	}
 	if code, _, errOut := exec("-name", "example.org", path); code != 1 || !strings.Contains(errOut, "no DNS message") {
 		t.Errorf("nothing found = %d %s", code, errOut)

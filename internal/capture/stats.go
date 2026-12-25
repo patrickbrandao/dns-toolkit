@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -144,6 +145,7 @@ type pending struct {
 	id             uint16
 	name           string
 	typ            uint16
+	doubt          bool // the ports say that the server is the other end
 }
 
 // Stats counts messages.
@@ -154,6 +156,8 @@ type Stats struct {
 	// ByResponse counts names, clients and servers from the responses, for when
 	// only they are chosen.
 	ByResponse bool
+	// Ports are those of DNS servers. With them, Mask notices a wrong QR bit.
+	Ports []uint16
 
 	first, last                                time.Time
 	queries, responses, malformed, truncated   int
@@ -205,6 +209,16 @@ func (s *Stats) host(a netip.Addr, client bool) string {
 	return a.String()
 }
 
+// doubtful reports whether the ports contradict the QR bit about which end is
+// the client, so that neither may be shown in full.
+func (s *Stats) doubtful(e Event) bool {
+	client, srv := e.Src, e.Dst
+	if e.Msg.QR() {
+		client, srv = srv, client
+	}
+	return slices.Contains(s.Ports, client.Port()) && !slices.Contains(s.Ports, srv.Port())
+}
+
 // Level cuts a name to its last n labels.
 func Level(name string, n int) string {
 	l := dnsmsg.Labels(dnsmsg.LowerName(name))
@@ -240,8 +254,9 @@ func (s *Stats) Add(e Event) {
 	if m.QR() {
 		client, srv = srv, client
 	}
-	key := pending{client, srv, e.Proto, m.ID, dnsmsg.LowerName(q.Name), q.Type}
-	at := s.host(srv.Addr(), false)
+	doubt := s.doubtful(e)
+	key := pending{client, srv, e.Proto, m.ID, dnsmsg.LowerName(q.Name), q.Type, doubt}
+	at := s.host(srv.Addr(), doubt)
 	if srv.IsValid() && s.byServer[at] == nil && len(s.byServer) < maxKeys {
 		s.byServer[at] = &server{}
 	}
@@ -263,7 +278,7 @@ func (s *Stats) Add(e Event) {
 			s.truncated++
 		}
 		if s.ByResponse {
-			s.about(e, srv, client)
+			s.about(e, srv, client, doubt)
 			return
 		}
 		if !ok {
@@ -289,7 +304,7 @@ func (s *Stats) Add(e Event) {
 			s.do++
 		}
 	}
-	s.about(e, srv, client)
+	s.about(e, srv, client, doubt)
 	if ok {
 		s.repeated++
 		return // measured from the first
@@ -304,10 +319,10 @@ func (s *Stats) Add(e Event) {
 }
 
 // about counts who asked what and to whom.
-func (s *Stats) about(e Event, srv, client netip.AddrPort) {
+func (s *Stats) about(e Event, srv, client netip.AddrPort, doubt bool) {
 	s.table("opcodes").add(query.OpcodeName(e.Msg.Opcode()))
 	s.table("transports").add(transport(e))
-	who, at := s.host(client.Addr(), true), s.host(srv.Addr(), false)
+	who, at := s.host(client.Addr(), true), s.host(srv.Addr(), doubt)
 	s.table("clients").add(who)
 	s.table("servers").add(at)
 	s.table("flows").add(who + " → " + at)
@@ -346,7 +361,7 @@ func sizeClass(n int) string {
 // lose counts a query as without an answer.
 func (s *Stats) lose(k pending) {
 	s.unanswered++
-	if p := s.byServer[s.host(k.server.Addr(), false)]; p != nil {
+	if p := s.byServer[s.host(k.server.Addr(), k.doubt)]; p != nil {
 		p.lost++
 	}
 	delete(s.waiting, k)
@@ -460,8 +475,8 @@ func (s *Stats) Describe(e Event) Line {
 	}
 	l := Line{Proto: e.Proto, Size: e.Size, Kind: "malformed"}
 	response := e.Msg != nil && e.Msg.QR()
-	// Nothing tells which end of a message that cannot be read is the client.
-	unknown := e.Msg == nil
+	// The client is not known when the message cannot be read, or lies about it.
+	unknown := e.Msg == nil || s.doubtful(e)
 	l.Src, l.Dst = side(e.Src, unknown || !response), side(e.Dst, unknown || response)
 	if !e.Time.IsZero() {
 		l.Time = e.Time.UTC().Format("2006-01-02T15:04:05.000000Z")

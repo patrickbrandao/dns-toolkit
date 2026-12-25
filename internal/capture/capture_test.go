@@ -3,6 +3,7 @@ package capture
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
@@ -357,6 +358,45 @@ func TestMask(t *testing.T) {
 	v := s.View(0)
 	if len(v.Tables["servers"]) != 2 || len(v.Slowest) != 2 || v.Tables["clients"][0].Key != "192.0.2.0/24" {
 		t.Errorf("servers %+v, clients %+v", v.Tables["servers"], v.Tables["clients"])
+	}
+}
+
+// The QR bit may be wrong: when the ports disagree, no end is shown in full.
+func TestMaskWithWrongQR(t *testing.T) {
+	c6, s6 := netip.MustParseAddrPort("[2001:db8:1:2::1]:40000"), netip.MustParseAddrPort("[2001:db8:3:4::53]:53")
+	fromServer := netip.AddrPortFrom(client.Addr(), 53)
+	for name, tc := range map[string]struct {
+		src, dst netip.AddrPort
+		qr       bool
+		server   string // as it is shown
+	}{
+		"query":                     {client, srvAddr, false, "198.51.100.53"},
+		"answer":                    {srvAddr, client, true, "198.51.100.53"},
+		"port 53 at both ends":      {fromServer, srvAddr, false, "198.51.100.53"},
+		"answer from the client":    {client, srvAddr, true, "198.51.100.0/24"},
+		"query from the server":     {srvAddr, client, false, "198.51.100.0/24"},
+		"answer from the client, 6": {c6, s6, true, "2001:db8:3::/48"},
+		"query from the server, 6":  {s6, c6, false, "2001:db8:3::/48"},
+	} {
+		m, err := dnsmsg.Unpack(message(t, 1, "www.example.com", dnsmsg.TypeA, tc.qr, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := Event{Time: epoch, Src: tc.src, Dst: tc.dst, Proto: "udp", Msg: m}
+		for _, byResponse := range []bool{false, true} {
+			s := &Stats{Mask: true, Timeout: time.Second, Ports: []uint16{53}, ByResponse: byResponse}
+			s.Add(e)
+			l := s.Describe(e)
+			all := fmt.Sprintf("%+v %+v", l, s.View(0))
+			for _, a := range []netip.AddrPort{client, c6} {
+				if strings.Contains(all, a.Addr().String()+" ") || strings.Contains(all, a.Addr().String()+":") || strings.Contains(all, a.Addr().String()+"]") {
+					t.Errorf("%s: the client is shown: %s", name, all)
+				}
+			}
+			if !strings.HasPrefix(l.Src, tc.server) && !strings.HasPrefix(l.Dst, tc.server) {
+				t.Errorf("%s: server in %+v, want %s", name, l, tc.server)
+			}
+		}
 	}
 }
 

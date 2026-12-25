@@ -96,6 +96,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		o.ports = append(o.ports, uint16(n))
 	}
+	o.stats.Ports = o.ports
 	if *name != "" {
 		n, err := dnsmsg.SanitizeName(*name)
 		if err != nil {
