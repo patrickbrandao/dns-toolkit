@@ -103,8 +103,12 @@ func (c *run) checkAll() {
 	hosts := c.lookupHosts(cut.NS)
 	c.probeAll(hosts)
 	// Servers known only to the zone itself are checked too.
+	child := c.childNS()
+	if len(child) > iterate.MaxNS {
+		child = nil // a hostile zone may list thousands; checkConsistency says so
+	}
 	var extra []string
-	for _, h := range c.childNS() {
+	for _, h := range child {
 		if !contains(cut.NS, h) {
 			extra = append(extra, h)
 		}
@@ -426,6 +430,12 @@ func (c *run) checkConsistency() {
 	ok := c.serving()
 	child := c.childNS()
 	switch {
+	case len(child) > iterate.MaxNS:
+		add(c.r, chkParentChild, "", report.StatusWarn, fmt.Sprintf("the zone lists %d nameservers; more than %d are not followed, so those only in the zone were not tested",
+			len(child), iterate.MaxNS), 0)
+		if len(minus(c.cut.NS, child)) == 0 {
+			variant(c.r, "extra")
+		}
 	case c.cut.Authoritative:
 		add(c.r, chkParentChild, "", report.StatusSkip, "the parent's servers also serve the zone, so the delegation cannot be seen separately", 0)
 	case len(child) == 0:

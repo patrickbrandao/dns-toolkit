@@ -2,9 +2,11 @@ package delegation
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -290,4 +292,45 @@ func runChecked(t *testing.T, cfg Config) *report.Report {
 	r := Run(cfg)
 	reporttest.Results(t, r.Results)
 	return r
+}
+
+// A hostile zone may list thousands of nameservers, to keep us busy or to make us
+// query someone else. The list of the parent has the same limit in iterate.
+func TestTooManyNameserversInTheZone(t *testing.T) {
+	root := mockdns.Zone{Name: ".", Records: soa + "@ NS a.root\na.root A 127.0.0.1\ntest NS ns1.test\nns1.test A 127.0.1.1\n" +
+		"other NS ns.other\nns.other A 127.0.1.9\n"}
+	for _, tc := range []struct {
+		total    int
+		followed bool
+	}{{iterate.MaxNS, true}, {iterate.MaxNS + 1, false}} {
+		zone, other := soa+"@ NS ns1.test\nns1.test A 127.0.1.1\n", soa+"@ NS ns.other\nns.other A 127.0.1.9\n"
+		for i := 1; i < tc.total; i++ {
+			zone += fmt.Sprintf("@ NS n%d.other.\n", i)
+			other += fmt.Sprintf("n%d A 127.0.3.%d\n", i, i)
+		}
+		cfg := labConfig("test")
+		ask := exchange(t, map[string][]mockdns.Zone{mockdns.LabRoot: {root},
+			"127.0.1.1": {{Name: "test", Records: zone}}, "127.0.1.9": {{Name: "other", Records: other}}})
+		var mu sync.Mutex
+		extra := 0
+		cfg.Exchange = func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+			if dnsmsg.SubdomainOf(spec.Name, "other") || strings.HasPrefix(addr.String(), "127.0.3.") {
+				mu.Lock()
+				extra++
+				mu.Unlock()
+			}
+			return ask(addr, transport, spec)
+		}
+		r := runChecked(t, cfg)
+		if (extra > 0) != tc.followed {
+			t.Errorf("%d nameservers: %d queries about those only in the zone", tc.total, extra)
+		}
+		res := find(r, "consistency.parent-child", "")
+		if res == nil || res.Status != report.StatusWarn || strings.Contains(res.Detail, "more than 64 are not followed") == tc.followed {
+			t.Errorf("%d nameservers: %+v", tc.total, res)
+		}
+		if res := find(r, "ns.udp", "ns1.test"); res == nil || res.Status != report.StatusPass {
+			t.Errorf("%d nameservers: the server of the parent: %+v", tc.total, res)
+		}
+	}
 }
