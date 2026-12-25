@@ -85,6 +85,8 @@ que não serve para o tipo é erro de configuração.
   tentados até 3 vezes; depois disso o evento é descartado, com erro em stderr.
   Redirecionamentos 307 e 308 são seguidos; 301, 302 e 303 são erro, porque não
   repetem o POST: configure a URL final.
+  Uma porta impossível ou um cabeçalho com quebra de linha são erro ao iniciar. `Host` em
+  `headers` escolhe o servidor virtual.
 - **JSON Lines:** o arquivo é reaberto a cada evento, então pode ser rotacionado
   sem sinal.
 

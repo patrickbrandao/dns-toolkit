@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"dnstoolkit/internal/monitor"
@@ -38,7 +39,29 @@ func NewWebhook(c WebhookConfig) (*Webhook, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("webhook: url must be an http:// or https:// address")
 	}
+	if !validPort(u.Port()) {
+		return nil, errors.New("webhook: invalid port in the url")
+	}
+	for name, value := range c.Headers {
+		if err := checkHeader(name, value); err != nil {
+			return nil, err
+		}
+	}
 	return &Webhook{cfg: c, client: &http.Client{Timeout: webhookTimeout, CheckRedirect: keepPost}, backoff: time.Second}, nil
+}
+
+// checkHeader refuses at start what net/http would refuse at every event. It does
+// not show the value, which may be a secret.
+func checkHeader(name, value string) error {
+	if name == "" || strings.ContainsFunc(name, func(r rune) bool {
+		return r <= ' ' || r >= 127 || strings.ContainsRune(`"(),/:;<=>?@[\]{}`, r)
+	}) {
+		return fmt.Errorf("webhook: invalid header name %q", name)
+	}
+	if strings.ContainsFunc(value, func(r rune) bool { return r < ' ' && r != '\t' || r == 127 }) {
+		return fmt.Errorf("webhook: the header %q has a line break or another control character", name)
+	}
+	return nil
 }
 
 // keepPost follows only the redirects that repeat the POST (307 and 308). After
@@ -86,6 +109,10 @@ func (w *Webhook) post(ctx context.Context, body []byte) (retry bool, err error)
 	}
 	req.Header.Set("User-Agent", "dns-toolkit/"+version.Version)
 	for k, v := range w.cfg.Headers {
+		if strings.EqualFold(k, "Host") { // net/http ignores it in Header
+			req.Host = v
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	req.Header.Set("Content-Type", "application/json")

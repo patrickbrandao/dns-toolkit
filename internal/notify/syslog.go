@@ -83,6 +83,9 @@ func NewSyslog(c SyslogConfig) (*Syslog, error) {
 	}
 	switch {
 	case (u.Scheme == "udp" || u.Scheme == "tcp") && u.Hostname() != "":
+		if !validPort(u.Port()) {
+			return nil, fmt.Errorf("syslog: invalid port in %q", c.Address)
+		}
 		port := u.Port()
 		if port == "" {
 			port = "514"

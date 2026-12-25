@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -52,6 +53,13 @@ func (c Config) Build() ([]Notifier, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+// validPort reports whether p, the port of a URL, may be used. Without one, the
+// default is used.
+func validPort(p string) bool {
+	n, err := strconv.Atoi(p)
+	return p == "" || err == nil && n >= 1 && n <= 65535
 }
 
 // Text renders an event as one line, without the time.

@@ -170,7 +170,8 @@ func TestSyslogUnixSocket(t *testing.T) {
 
 func TestSyslogRejects(t *testing.T) {
 	for _, c := range []SyslogConfig{{}, {Address: "http://x"}, {Address: "udp://"},
-		{Address: "udp://x", Facility: "nope"}, {Address: "udp://x", Tag: "a b"}} {
+		{Address: "udp://x", Facility: "nope"}, {Address: "udp://x", Tag: "a b"},
+		{Address: "udp://x:65999"}, {Address: "tcp://x:0"}} {
 		if _, err := NewSyslog(c); err == nil {
 			t.Errorf("accepted %+v", c)
 		}
@@ -207,6 +208,39 @@ func TestWebhook(t *testing.T) {
 	status = []int{403, 403, 403}
 	if err := w.Notify(context.Background(), event(monitor.Failure)); err == nil || calls.Load() != 1 {
 		t.Errorf("HTTP 403: err=%v after %d calls, want one failed call", err, calls.Load())
+	}
+}
+
+// What could never be delivered is refused at start, not at the first failure of
+// the DNS. The error does not show what may be a secret.
+func TestWebhookRejects(t *testing.T) {
+	for _, c := range []WebhookConfig{
+		{URL: "x"}, {URL: "ftp://x/"}, {URL: "https://"}, {URL: "https://x:65999/secret"}, {URL: "https://x:0/secret"},
+		{URL: "https://x/secret", Headers: map[string]string{"Authorization": "secret\n"}},
+		{URL: "https://x/secret", Headers: map[string]string{"Authorization": "a\rsecret"}},
+		{URL: "https://x/secret", Headers: map[string]string{"X Token": "secret"}},
+		{URL: "https://x/secret", Headers: map[string]string{"": "secret"}},
+	} {
+		if _, err := NewWebhook(c); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	if _, err := NewWebhook(WebhookConfig{URL: "https://[2001:db8::1]:8443/x", Headers: map[string]string{"X-Token_1": "a b\tç"}}); err != nil {
+		t.Error(err)
+	}
+}
+
+// net/http does not send a Host given among the other headers.
+func TestWebhookHost(t *testing.T) {
+	var host atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { host.Store(r.Host) }))
+	defer srv.Close()
+	w, err := NewWebhook(WebhookConfig{URL: srv.URL, Headers: map[string]string{"host": "alerts.example.net"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Notify(context.Background(), event(monitor.Failure)); err != nil || host.Load() != "alerts.example.net" {
+		t.Errorf("Host %v, %v", host.Load(), err)
 	}
 }
 
