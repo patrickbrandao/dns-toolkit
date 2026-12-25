@@ -1,0 +1,61 @@
+name: fuzz
+
+# Every night, and by hand with "Run workflow". See docs/FUZZING.md.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes for each target
+        type: choice
+        options: ["5", "20", "60"]
+        default: "5"
+
+# Nothing here writes to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: FuzzUnpack, package: internal/dnsmsg }
+          - { target: FuzzRead, package: internal/capture }
+          - { target: FuzzParse, package: internal/zonefile }
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      MINUTES: ${{ inputs.minutes || '20' }}
+      TARGET: ${{ matrix.target }}
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache: false
+      - name: find the folder of the inputs already found
+        run: echo "FUZZCACHE=$(go env GOCACHE)/fuzz" >> "$GITHUB_ENV"
+      # What one night finds is where the next one starts.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.FUZZCACHE }}
+          key: fuzz-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ matrix.target }}-
+      - name: fuzz
+        run: go test -run '^$' -fuzz "^$TARGET\$" -fuzztime "${MINUTES}m" "./$PACKAGE"
+      - name: keep the input that failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ matrix.package }}/testdata/fuzz/${{ matrix.target }}/
+          if-no-files-found: warn
+          retention-days: 90

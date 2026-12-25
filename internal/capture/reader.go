@@ -294,9 +294,11 @@ func (d *decoder) ip(at time.Time, b []byte, cut bool) bool {
 		if len(b) < 20 || head < 20 || len(b) < head {
 			return false
 		}
-		if n := int(binary.BigEndian.Uint16(b[2:])); n >= head { // 0 when the network card splits it
+		if n := int(binary.BigEndian.Uint16(b[2:])); n >= head {
 			cut = n > len(b)
 			b = b[:min(n, len(b))] // Ethernet pads short packets
+		} else if n != 0 { // 0 when the network card splits it
+			return false
 		}
 		src, _ = netip.AddrFromSlice(b[12:16])
 		dst, _ = netip.AddrFromSlice(b[16:20])
@@ -358,7 +360,14 @@ func (d *decoder) ip(at time.Time, b []byte, cut bool) bool {
 	}
 	switch proto {
 	case 17:
-		d.message(at, from, to, "udp", b[8:])
+		n := int(binary.BigEndian.Uint16(b[4:]))
+		if n == 0 { // the packet says it, as in IPv6 jumbograms (RFC 2675)
+			n = len(b)
+		}
+		if n < 8 || n > len(b) {
+			return false // the receiver discards it too
+		}
+		d.message(at, from, to, "udp", b[8:n])
 	case 6:
 		head := int(b[min(12, len(b)-1)]>>4) * 4
 		if len(b) < 20 || head < 20 || len(b) < head {
@@ -477,12 +486,12 @@ func (d *decoder) tcp(at time.Time, f flow, seq uint32, flags byte, b []byte) {
 	}
 	s.last = at
 	if len(b) > 0 && s.size+len(b) < maxPending && len(s.pending) < maxSegments {
-		if diff := int32(seq - s.next); diff < 0 {
+		if old := -int64(int32(seq - s.next)); old > 0 {
 			// Sent again, maybe with something new at the end.
-			if int(-diff) >= len(b) {
+			if old >= int64(len(b)) {
 				b = nil
 			} else {
-				b, seq = b[-diff:], s.next
+				b, seq = b[old:], s.next
 			}
 		}
 		if old := s.pending[seq]; len(b) > len(old) {

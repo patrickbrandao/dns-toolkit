@@ -189,6 +189,9 @@ the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 - The mock implements EDNS (NSID, cookie, BADVERS), TC at 512 B with TCP
   fallback, minimal ANY, NXDOMAIN+SOA, NODATA+SOA, REFUSED for AXFR and CHAOS,
   and self-signed DoT/DoH. `-insecure` is required for its TLS.
+- `FuzzUnpack`, `FuzzRead` and `FuzzParse` cover what reads data from others: run
+  `make fuzz` after changing one of them, and see `docs/FUZZING.md`. An input that fails
+  stays in `testdata/fuzz/` as a test case.
 - Before finishing work: `make check` must pass, and run the CLI against the
   mock at least once to eyeball the ANSI report.
 

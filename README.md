@@ -428,8 +428,10 @@ internal/ui/         renderização ANSI
 internal/mockdns/    zona de teste + servidor mock
 docker/               entrada e shell das imagens
 scripts/homologation/  casos de homologação
+scripts/fuzzcorpus/  grava pacotes do mock como entrada do fuzzing
 docs/SAIDA.md          formatos de saída
 docs/RFC-CHECKLIST.md  mapa verificação → RFC
+docs/FUZZING.md        entradas ao acaso nos leitores, local e toda noite no GitHub
 docs/report.schema.json  esquema do JSON dos relatórios
 ```
 

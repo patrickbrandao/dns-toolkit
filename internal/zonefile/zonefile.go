@@ -295,11 +295,11 @@ func (p *parser) record(e entry, file, origin, owner string) string {
 		return owner
 	}
 	rr := dnsmsg.RR{Name: owner, Class: p.class}
-	haveTTL := false
+	haveTTL, haveClass := false, false
 	for len(words) > 0 { // TTL and class come in any order
 		w := strings.ToUpper(words[0].Text)
-		if c, ok := dnsmsg.ClassByName(w); ok {
-			rr.Class = c
+		if c, ok := dnsmsg.ClassByName(w); ok && !haveClass {
+			rr.Class, haveClass = c, true
 		} else if ttl, err := dnsmsg.ParsePeriod(w); err == nil && !haveTTL {
 			rr.TTL, haveTTL = ttl, true
 		} else {

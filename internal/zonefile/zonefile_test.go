@@ -166,10 +166,51 @@ func TestGenerateWithHugeStep(t *testing.T) {
 	}
 }
 
+// malformed was written by hand. Each text has at least one error.
+var malformed = []string{
+	"a A", "a A 1.2.3", "a A 1.2.3.4 5", "a IN IN A 1.2.3.4", "a 1 2 A 1.2.3.4", "a TYPE1 \\# 3 010203", "a TYPE9 \\# 9 01",
+	"a TYPE9 \\# 1 0", "a TYPE99999 \\# 0", "a..b A 1.2.3.4", strings.Repeat("a", 64) + " A 1.2.3.4", strings.Repeat("a.", 130) + " A 1.2.3.4",
+	"a TXT \"open", "a TXT \\", "a TXT \\999", "a TXT " + strings.Repeat("x", 300), "a ( A 1.2.3.4", "a A ) 1.2.3.4",
+	"  A 1.2.3.4", "a 99999999999 A 1.2.3.4", "$TTL", "$TTL x", "$ORIGIN", "$ORIGIN a..b", "$NOPE 1", "$INCLUDE /nonexistent",
+	"$GENERATE", "$GENERATE 1 a A 1.2.3.4", "$GENERATE 9-1 a$ A 1.2.3.$", "$GENERATE 1-2/0 a$ A 1.2.3.$", "$GENERATE 1-2 a${ A 1.2.3.4",
+	"$GENERATE 1-2 a${1,99999999,d} A 1.2.3.4", "$GENERATE 0-99999999 a$ A 1.2.3.4", "a SOA b c 1 2 3 4", "a SOA b c x 2 3 4 5",
+	"a NSEC b NOTATYPE", "a NSEC3 1 0 5 AB 01", "a RRSIG A 8 2 300 20301301000000 20240101000000 7 b AQID", "a DNSKEY 1 3 8 *",
+	"a DS 1 8 2 0", "a LOC 91 N 0 E 0m", "a SVCB 1 . port=99999", "a SVCB 1 . alpn=a alpn=b", "a EUI48 00-00", "a CAA 256 issue x",
+	"a CAA 0 \"\" x", "a CAA 0 " + strings.Repeat("x", 256) + " y",
+	"a NSEC3 1 0 5 AB \"\" A", "a NSEC3 1 0 5 AB " + strings.Repeat("0", 416) + " A",
+}
+
+func TestMalformed(t *testing.T) {
+	for _, text := range malformed {
+		if recs, errs := Parse(strings.NewReader("$TTL 60\n"+text+"\n"), "z", "example.test", false); len(errs) == 0 {
+			t.Errorf("%q was accepted: %v", text, recs)
+		}
+	}
+}
+
+// A field left empty is an error, or is written so that it reads back.
+func TestEmptyFields(t *testing.T) {
+	for _, line := range strings.Split(everyType, "\n") {
+		for i := range strings.Fields(line) {
+			f := strings.Fields(line)
+			f[i] = `""`
+			recs, _ := Parse(strings.NewReader("$TTL 60\n"+strings.Join(f, " ")+"\n"), "z", "example.test", false)
+			for _, r := range recs {
+				if _, err := ParseRecord(r.String(), ".", 0); err != nil {
+					t.Errorf("%q gives %q, which does not read back: %v", f, r, err)
+				}
+			}
+		}
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	f.Add("$GENERATE 0-9223372036854775807/9223372036854775807 h$ 60 A 192.0.2.1")
 	f.Add(everyType)
 	f.Add("$TTL 1\n$GENERATE 1-2 a${0,1,n} A 1.2.3.$\na ( b \"c\\")
+	for _, text := range malformed {
+		f.Add(text)
+	}
 	f.Fuzz(func(t *testing.T, s string) {
 		recs, _ := Parse(strings.NewReader(s), "z", "example.test", false)
 		for i, r := range recs {

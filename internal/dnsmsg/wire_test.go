@@ -198,20 +198,10 @@ func FuzzUnpack(f *testing.F) {
 	f.Add(wire)
 	f.Add([]byte{})
 	f.Add([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0})
-	f.Fuzz(func(t *testing.T, b []byte) {
-		m, err := Unpack(b)
-		if err != nil {
-			return
-		}
-		_, _ = m.OPT()
-		_ = m.ExtRcode()
-		for _, rr := range append(append(append([]RR{}, m.Answers...), m.Authorities...), m.Additionals...) {
-			_ = m.RRText(rr)
-			if rr.Type == TypeSOA {
-				_, _ = m.ParseSOA(rr)
-			}
-		}
-	})
+	for _, tc := range malformed {
+		f.Add(tc.wire)
+	}
+	f.Fuzz(func(t *testing.T, b []byte) { _ = useAll(b) })
 }
 
 func soaRData(t *testing.T, mname, rname string) []byte {

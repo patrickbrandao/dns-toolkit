@@ -8,7 +8,7 @@ VERSION      ?= $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/versi
 PROGRAMS := $(notdir $(wildcard cmd/*))
 IMAGES   := $(PROGRAMS) bundle
 
-.PHONY: all build $(PROGRAMS) test vet fmt check homologation demo mock run clean release docker $(IMAGES:%=docker-%)
+.PHONY: all build $(PROGRAMS) test vet fmt check fuzz homologation demo mock run clean release docker $(IMAGES:%=docker-%)
 
 all: build
 
@@ -45,6 +45,13 @@ fmt:
 	gofmt -w $$(find . -name '*.go' -not -path './vendor/*')
 
 check: fmt vet test
+
+# Random input for the parsers of what others send; see docs/FUZZING.md.
+FUZZTIME ?= 1m
+fuzz:
+	$(GO) test -run '^$$' -fuzz '^FuzzUnpack$$' -fuzztime $(FUZZTIME) ./internal/dnsmsg
+	$(GO) test -run '^$$' -fuzz '^FuzzRead$$' -fuzztime $(FUZZTIME) ./internal/capture
+	$(GO) test -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME) ./internal/zonefile
 
 # Runs the programs and the images against BIND, dig and the Internet.
 homologation: build docker

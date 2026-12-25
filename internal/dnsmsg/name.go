@@ -168,8 +168,8 @@ func DecodeName(msg []byte, off int) (string, int, error) {
 			if jumps > 64 {
 				return "", 0, fmt.Errorf("%w: pointer loop", ErrBadPointer)
 			}
-			if len(labels) > 0 && ptr >= pos {
-				// Pointers must point backwards; reject horizontal loops.
+			if ptr >= pos {
+				// Only to a prior occurrence of the name (RFC 1035 section 4.1.4).
 				return "", 0, fmt.Errorf("%w: forward pointer", ErrBadPointer)
 			}
 			pos = ptr

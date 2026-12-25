@@ -443,12 +443,81 @@ func TestSelect(t *testing.T) {
 	}
 }
 
+// broken was written by hand: files that were cut, or whose lengths lie.
+func broken(t testing.TB) map[string][]byte {
+	le, be := binary.LittleEndian, binary.BigEndian
+	q := message(t, 1, "www.example.com", dnsmsg.TypeA, false, 0)
+	good := pcap(le, linkRaw, nil, udp(client, srvAddr, q))
+	set := func(b []byte, at int, bytes ...byte) []byte {
+		b = append([]byte(nil), b...)
+		copy(b[at:], bytes)
+		return b
+	}
+	block := func(typ, length uint32, body ...byte) []byte {
+		return append(le.AppendUint32(le.AppendUint32(nil, typ), length), body...)
+	}
+	section := pcapng()
+	v6 := netip.MustParseAddrPort("[2001:db8::1]:40000")
+	withOptions := udp(v6, netip.MustParseAddrPort("[2001:db8::53]:53"), q)
+	withOptions[6] = 0 // the UDP header is read as a hop-by-hop header
+	return map[string][]byte{
+		"pcap cut in its header":            good[:20],
+		"pcap cut in a packet header":       good[:30],
+		"pcap cut in a packet":              good[:len(good)-5],
+		"pcap packet of 4 GiB":              set(good, 32, 255, 255, 255, 255),
+		"pcap packet of no bytes":           set(good, 32, 0, 0, 0, 0),
+		"pcap of an unknown link":           set(good, 20, 250),
+		"pcap in nanoseconds, big-endian":   set(pcap(be, linkRaw, nil, udp(client, srvAddr, q)), 0, 0xa1, 0xb2, 0x3c, 0x4d),
+		"IPv4 header longer than the data":  pcap(le, linkRaw, nil, set(udp(client, srvAddr, q), 0, 0x4f)[:30]),
+		"IPv4 header of 0 bytes":            pcap(le, linkRaw, nil, set(udp(client, srvAddr, q), 0, 0x40)),
+		"IPv4 total length of 1":            pcap(le, linkRaw, nil, set(udp(client, srvAddr, q), 2, 0, 1)),
+		"IP version 7":                      pcap(le, linkRaw, nil, set(udp(client, srvAddr, q), 0, 0x75)),
+		"IPv6 extension header past":        pcap(le, linkRaw, nil, set(withOptions, 41, 255)),
+		"UDP length of 7":                   pcap(le, linkRaw, nil, set(udp(client, srvAddr, q), 24, 0, 7)),
+		"UDP length past the end":           pcap(le, linkRaw, nil, set(udp(client, srvAddr, q), 24, 255, 255)),
+		"TCP header longer than the data":   pcap(le, linkRaw, nil, set(tcp(client, srvAddr, 1, 2, nil), 32, 0xf0)),
+		"TCP message longer than the rest":  pcap(le, linkRaw, nil, tcp(client, srvAddr, 1, 2, nil), tcp(client, srvAddr, 2, 0, []byte{255, 255, 1})),
+		"TCP messages of no bytes":          pcap(le, linkRaw, nil, tcp(client, srvAddr, 1, 2, nil), tcp(client, srvAddr, 2, 0, make([]byte, 9))),
+		"TCP segment half the numbers away": pcap(le, linkRaw, nil, tcp(client, srvAddr, 1, 2, nil), tcp(client, srvAddr, 2+1<<31, 0, []byte{0, 9, 1})),
+		"Ethernet with a cut VLAN":          pcap(le, linkEthernet, nil, append(make([]byte, 12), 0x81, 0, 0, 1)),
+		"pcapng cut in its first block":     section[:14],
+		"pcapng with a block of 0 bytes":    append(append([]byte(nil), section...), block(6, 0)...),
+		"pcapng with a block of 4 GiB":      append(append([]byte(nil), section...), block(6, 0xfffffffc)...),
+		"pcapng packet without interface":   append(append([]byte(nil), section...), append(block(6, 32, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 32, 0, 0, 0)...),
+		"pcapng packet longer than its own": append(append([]byte(nil), section...), append(block(6, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0), 32, 0, 0, 0)...),
+		"dnstap cut in a frame":             tapFile(t)[:40],
+		"dnstap frame of 4 GiB":             {0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2, 255, 255, 255, 255},
+		"dnstap number without end":         append([]byte{0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 12}, bytes.Repeat([]byte{255}, 12)...),
+		"dnstap field past the end":         {0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 3, 14<<3 | 2, 200, 1},
+	}
+}
+
+// Nothing in a broken file may be taken for a message, nor stop the reader
+// from ending.
+func TestBroken(t *testing.T) {
+	for name, data := range broken(t) {
+		events, _, _ := read(t, data)
+		good := 0
+		for _, e := range events {
+			if e.Msg != nil {
+				good++
+			}
+		}
+		if want := map[bool]int{true: 1}[strings.HasPrefix(name, "pcap in nano")]; good != want {
+			t.Errorf("%s: %d messages", name, good)
+		}
+	}
+}
+
 func FuzzRead(f *testing.F) {
 	q := message(f, 1, "www.example.com", dnsmsg.TypeA, false, 0)
 	f.Add(pcap(binary.LittleEndian, linkEthernet, append(make([]byte, 12), 8, 0), udp(client, srvAddr, q)))
 	f.Add(pcap(binary.BigEndian, linkRaw, nil, tcp(client, srvAddr, 1, 2, nil), tcp(client, srvAddr, 2, 0, append([]byte{0, byte(len(q))}, q...))))
 	f.Add(pcapng(udp(client, srvAddr, q)))
 	f.Add(tapFile(f))
+	for _, data := range broken(f) {
+		f.Add(data)
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		s := &Stats{Levels: 2, Timeout: time.Second}
 		_, _ = Read(bytes.NewReader(data), ports, func(e Event) {

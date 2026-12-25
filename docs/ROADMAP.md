@@ -84,7 +84,6 @@ O que já está definido:
 Recomendações do relatório ainda não atendidas, ou só em parte:
 
 - Reenviar uma captura PCAP e comparar as respostas (§7.2.3).
-- Corpus do CZ-NIC e fuzzing noturno no CI (§7.2.5).
 - Perfis como `--profile=zonemaster` (§7.3.1).
 - Chamar `zonemaster-cli`, `dnsviz` ou `dnsperf`, se instalados (§7.3.2).
 - Consultas a partir de outros lugares, por RIPE Atlas ou DNS-LG (§7.3.3).

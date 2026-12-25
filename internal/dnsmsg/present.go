@@ -295,7 +295,14 @@ var base32hex = base32.HexEncoding.WithPadding(base32.NoPadding)
 func Base32Hex(b []byte) string { return base32hex.EncodeToString(b) }
 
 // ParseBase32Hex is the inverse of Base32Hex.
-func ParseBase32Hex(s string) ([]byte, error) { return base32hex.DecodeString(strings.ToUpper(s)) }
+func ParseBase32Hex(s string) ([]byte, error) {
+	s = strings.ToUpper(s)
+	b, err := base32hex.DecodeString(s)
+	if err == nil && Base32Hex(b) != s {
+		err = errors.New("base32hex text has bits left over")
+	}
+	return b, err
+}
 
 func bitmapTypes(b []byte) ([]uint16, bool) {
 	var out []uint16
@@ -541,6 +548,9 @@ func parseField(f field, words []Token, origin string) (used int, data []byte, e
 	case fStr:
 		data, err = charString(words[0])
 	case fTag:
+		if n := len(words[0].Text); n == 0 || n > 255 { // RFC 8659 section 4.1
+			return 0, nil, fmt.Errorf("a tag has 1 to 255 characters, not %d", n)
+		}
 		data = append([]byte{byte(len(words[0].Text))}, words[0].Text...)
 		for _, c := range words[0].Text {
 			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
@@ -574,6 +584,9 @@ func parseField(f field, words []Token, origin string) (used int, data []byte, e
 		data = append([]byte{byte(len(data))}, data...)
 	case fHash:
 		data, err = ParseBase32Hex(words[0].Text)
+		if n := len(data); err == nil && (n == 0 || n > 255) { // RFC 5155 section 3.1.6
+			err = fmt.Errorf("a hash has 1 to 255 octets, not %d", n)
+		}
 		data = append([]byte{byte(len(data))}, data...)
 	case fBitmap:
 		used = len(words)
