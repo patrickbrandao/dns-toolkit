@@ -67,13 +67,12 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 		case dnsmsg.RcodeBadVers:
 			add(r, chkBadVers, name, report.StatusPass,
 				"EDNS version 1 rejected with BADVERS", report.Must("RFC 6891 §6.1.3"), lat)
-		case dnsmsg.RcodeFormErr:
-			add(r, chkBadVers, name, report.StatusWarn,
-				"EDNS version 1 answered with FORMERR instead of BADVERS", report.Must("RFC 6891 §6.1.3"), lat)
 		default:
-			add(r, chkBadVers, name, report.StatusWarn,
-				fmt.Sprintf("EDNS version 1 answered with %s instead of BADVERS", got),
-				report.Must("RFC 6891 §6.1.3"), lat)
+			status, detail := report.StatusWarn, fmt.Sprintf("EDNS version 1 answered with %s instead of BADVERS", got)
+			if rejected(rc) && rc == plain {
+				status, detail = report.StatusInfo, "version negotiation not exercised: the server answers "+got+" to version 0 too"
+			}
+			add(r, chkBadVers, name, status, detail, report.Must("RFC 6891 §6.1.3"), lat)
 		}
 	}
 
@@ -87,7 +86,7 @@ func runEDNS(r *report.Report, c *client.Client, cfg Config) {
 		silent(r, plain)
 	} else {
 		rc := m.ExtRcode()
-		if rc == dnsmsg.RcodeFormErr || rc == dnsmsg.RcodeNotImp {
+		if rc != plain && (rc == dnsmsg.RcodeFormErr || rc == dnsmsg.RcodeNotImp) {
 			add(r, chkUnknownOption, name, report.StatusFail,
 				"unknown option 65001 rejected with "+dnsmsg.RcodeName(rc), report.Must("RFC 6891 §6.1.2"), lat)
 		} else {
@@ -153,8 +152,7 @@ func checkUnknownFlag(r *report.Report, c *client.Client, name string, plain int
 		return
 	}
 	rcode := m.ExtendedRcodeName()
-	switch m.ExtRcode() {
-	case dnsmsg.RcodeFormErr, dnsmsg.RcodeNotImp, dnsmsg.RcodeBadVers:
+	if rc := m.ExtRcode(); rejected(rc) && rc != plain {
 		add(r, chkUnknownFlag, name, report.StatusFail,
 			fmt.Sprintf("reserved flag 0x%04x rejected with %s", unknownFlag, rcode), rfc, lat)
 		return

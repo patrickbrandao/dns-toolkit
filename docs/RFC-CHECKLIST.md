@@ -41,6 +41,9 @@ default exit code; optional findings are reported but do not fail a run unless
 | Unknown option ignored | RFC 6891 §6.1.2 | no |
 | Unknown flag ignored, and not copied to the answer | RFC 6891 §6.1.4 | no |
 | Query without EDNS answered without an OPT record | RFC 6891 §7 | no |
+
+The version, option and flag checks give INFO when the server answers the ordinary EDNS query
+with the same error: nothing about them was exercised, and `edns.support` already shows it.
 | NSID | RFC 5001 | no |
 | DNS Cookies | RFC 7873 §4, §5.2.3, §5.3 | no |
 
