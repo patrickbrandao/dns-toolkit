@@ -63,7 +63,7 @@ func cases() []testCase {
 		testCase{tool: "dns-monitor", name: "contínuo: queda, volta e todos os destinos", slow: true, run: monitorContinuous},
 		testCase{tool: "dns-monitor", name: "syslog local", only: "mac", why: "não há soquete de syslog no contêiner", run: monitorLocalSyslog},
 		testCase{tool: "dns-delegation", name: "zona correta e zona divergente no BIND, por IPv4 e IPv6", only: "docker", why: noContainer, run: delegationBIND},
-		testCase{tool: "dns-delegation", name: "15 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
+		testCase{tool: "dns-delegation", name: "16 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
 		testCase{tool: "dns-delegation", name: "zona real com DNSSEC quebrado e zona inexistente", internet: true, slow: true, run: delegationBroken},
 		testCase{tool: "dns-compare", name: "valores iguais aos do dig em 14 tipos", run: compareDig},
 		testCase{tool: "dns-compare", name: "diferenças entre servidores", run: compareServers},
@@ -564,6 +564,7 @@ func delegationLab(c *C) {
 		{"single", "0", "WARN", "delegation.ns-count"}, {"noglue", "1", "FAIL", "delegation.glue"}, {"badds", "0", "FAIL", "dnssec.ds"},
 		{"expired", "0", "FAIL", "dnssec.signatures"}, {"open", "0", "WARN", "ns.recursion"}, {"outside", "0", "PASS", "delegation.glue"},
 		{"loop", "1", "FAIL", "ns.address"}, {"alias", "0", "FAIL", "ns.cname"}, {"forged", "0", "PASS", "dnssec.signatures"},
+		{"badnsec", "0", "PASS", "dnssec.signatures"},
 	}
 	script := "dns-mock -lab -port 5533 >/dev/null & sleep 1\n"
 	for _, z := range zones {

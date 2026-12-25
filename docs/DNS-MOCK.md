@@ -41,6 +41,24 @@ As consultas perdidas são distribuídas por igual: com `drop=20`, exatamente um
 `-fault` não se combina com `-lab`, que tem seus próprios defeitos, entre eles assinaturas
 vencidas (`expired.test`) e dados alterados depois de assinados (`forged.test`).
 
+## Prova de inexistência defeituosa
+
+Em `badnsec.test`, do `-lab`, as chaves, o DS e todas as assinaturas estão certos, e `www`
+valida. O defeito está só nas respostas negativas: o servidor manda um NSEC verdadeiro e bem
+assinado da zona, mas de outro nome, que nada diz sobre o nome ou o tipo perguntado. Um
+validador deve recusar a resposta (RFC 4035 §5.4). Aceitá-la permitiria negar qualquer nome da
+zona com um registro copiado de outra resposta.
+
+```bash
+docker run --rm tmsoftbrasil/dns-toolkit sh -c \
+  'dns-mock -lab >/tmp/lab & sleep 1; sed -n "s/^anchor: //p" /tmp/lab >/tmp/a
+   dns-validate -anchor /tmp/a -root 127.0.0.1 -port 5533 none.badnsec.test none.good.test'
+```
+
+`none.badnsec.test` sai como `bogus`, com o motivo, e `none.good.test` como `secure`. O
+defeito fica no laboratório e não em `-fault` porque as assinaturas de `example.test` são só
+de aparência: nela a resposta seria recusada pela chave, e não pela prova.
+
 Os endereços saem em texto, ou em JSON com `-json` ou `-jsonl`, para uso em scripts
 ([Formatos de saída](SAIDA.md)).
 

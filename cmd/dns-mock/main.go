@@ -163,7 +163,7 @@ func (s started) print(out *cli.Output) {
 }
 
 var labZones = []string{"good.test", "plain.test", "lame.test", "dead.test", "stale.test", "mismatch.test", "single.test", "noglue.test",
-	"badds.test", "expired.test", "open.test", "outside.test", "loop.test", "alias.test", "forged.test"}
+	"badds.test", "expired.test", "open.test", "outside.test", "loop.test", "alias.test", "forged.test", "badnsec.test"}
 
 // runLab serves the delegation lab, which needs one address per server.
 func runLab(out *cli.Output, port int) int {

@@ -73,6 +73,7 @@ func TestLab(t *testing.T) {
 			{"delegation.glue", "", fail, "ns1.noglue.test, ns2.noglue.test"}, {"ns.address", "ns1", fail, ""}, {"ns.address", "ns2", fail, ""},
 		}},
 		{"badds.test", 0, []want{{"dnssec.ds", "", fail, "no DS matches"}, {"dnssec.signatures", "", pass, ""}}},
+		{"badnsec.test", 0, []want{{"dnssec.ds", "", pass, ""}, {"dnssec.signatures", "", pass, ""}}},
 		{"expired.test", 0, []want{{"dnssec.ds", "", pass, ""}, {"dnssec.signatures", "", fail, "expired on"}}},
 		{"open.test", 0, []want{{"ns.recursion", "ns1", pass, ""}, {"ns.recursion", "ns2", warn, "RA=1"}}},
 		{"outside.test", 0, []want{{"delegation.glue", "", pass, "not needed"}, {"ns.udp", "ns2.plain.test", pass, ""}}},

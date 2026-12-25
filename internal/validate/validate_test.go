@@ -56,6 +56,10 @@ func TestLab(t *testing.T) {
 		{"www.expired.test", dnsmsg.TypeA, Bogus, "expired"},
 		{"www.forged.test", dnsmsg.TypeA, Bogus, "does not match the data"},
 		{"ns1.forged.test", dnsmsg.TypeA, Secure, "signed by key"},
+		{"www.badnsec.test", dnsmsg.TypeA, Secure, "signed by key"},
+		{"none.badnsec.test", dnsmsg.TypeA, Bogus, "NSEC/NSEC3 records do not prove it"},
+		{"www.badnsec.test", dnsmsg.TypeMX, Bogus, "NSEC/NSEC3 records do not prove it"},
+		{"badnsec.test", dnsmsg.TypeTXT, Bogus, "NSEC/NSEC3 records do not prove it"},
 		{"www.loop.test", dnsmsg.TypeA, Indeterminate, "no answer"},
 	} {
 		a := v.Validate(tc.name, tc.typ)
@@ -65,6 +69,61 @@ func TestLab(t *testing.T) {
 	}
 	if a := v.Validate("alias.good.test", dnsmsg.TypeA); len(a.Hops) != 3 || a.Hops[0].Status != Secure {
 		t.Errorf("alias: %+v", a.Hops)
+	}
+}
+
+// The same zone is good without the defect, and the signatures are good with it.
+func TestWrongProof(t *testing.T) {
+	key := dnssec.NewSigner("k", time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	zone := mockdns.Zone{Name: "x.test", Signer: key, Records: `@ SOA ns.x.test h.x.test 1 2 1 9 60
+		@ NS ns.x.test
+		ns.x.test A 192.0.2.1
+		sub.x.test NS ns.sub.x.test
+		ns.sub.x.test A 192.0.2.2
+		www.x.test A 192.0.2.80
+		*.wild.x.test TXT any`}
+	for _, wrong := range []bool{false, true} {
+		zone.WrongProof = wrong
+		a, err := mockdns.NewAuthority(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		anchors, err := ParseAnchors(dsText(key.Key, 2, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := &Validator{Anchors: anchors, Ask: func(_, name string, typ uint16) (*dnsmsg.Message, error) {
+			m, _, err := a.Exchange(client.QuerySpec{Name: name, Type: typ, EDNS: true, DO: true})
+			return m, err
+		}}
+		if got := v.Validate("www.x.test", dnsmsg.TypeA); got.Status != Secure {
+			t.Errorf("wrong=%v, positive answer: %s, %s", wrong, got.Status, got.Reason)
+		}
+		for _, q := range []answer.Question{{Name: "none.x.test", Type: "A"}, {Name: "a.none.x.test", Type: "A"}, {Name: "zzz.x.test", Type: "A"},
+			{Name: "www.x.test", Type: "MX"}, {Name: "x.test", Type: "TXT"}, {Name: "sub.x.test", Type: "DS"}, {Name: "a.wild.x.test", Type: "TXT"}, {Name: "a.wild.x.test", Type: "A"}} {
+			typ, _ := dnsmsg.TypeByName(q.Type)
+			got, want := v.Validate(q.Name, typ), Secure
+			if wrong {
+				want = Bogus
+			}
+			if got.Status != want || wrong && !strings.Contains(got.Reason, "prove") {
+				t.Errorf("wrong=%v, %s %s: %s, %s", wrong, q.Name, q.Type, got.Status, got.Reason)
+			}
+			// What is wrong must be the proof, not the signature of the records.
+			m, _, err := a.Exchange(client.QuerySpec{Name: q.Name, Type: typ, EDNS: true, DO: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sets, err := dnssec.Sets(m, m.Authorities)
+			if err != nil || len(sets) == 0 {
+				t.Fatalf("%s: %v, %v", q.Name, sets, err)
+			}
+			for _, set := range sets {
+				if _, err := v.verifyWith(set, "x.test", []dnssec.Key{key.Key}); err != nil {
+					t.Errorf("%s: %s: %v", q.Name, set, err)
+				}
+			}
+		}
 	}
 }
 

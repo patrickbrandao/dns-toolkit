@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -39,6 +40,7 @@ func toolCases() []testCase {
 		{tool: "dns-validate", name: "veredito igual ao do delv no laboratório", run: validateDelv},
 		{tool: "dns-validate", name: "a partir da raiz do laboratório", only: "docker", why: noContainer, run: validateRoot},
 		{tool: "dns-validate", name: "zonas certas e falsas do dns-mock -lab", only: "docker", why: noLab, run: validateLab},
+		{tool: "dns-validate", name: "prova NSEC de outro nome recusada, como faz o delv", only: "docker", why: noLab, run: validateBadNSEC},
 		{tool: "dns-validate", name: "veredito igual ao do delv em zonas reais", internet: true, slow: true, run: validateReal},
 		{tool: "dns-keys", name: "DS iguais aos do dnssec-dsfromkey", run: keysDS},
 		{tool: "dns-keys", name: "hashes iguais aos do nsec3hash", run: keysNSEC3},
@@ -331,6 +333,46 @@ func validateLab(c *C) {
 	out, err := docker(c.ctx, "run", "--rm", "--label", label, image("bundle"), "sh", "-c", script)
 	c.check(err == nil && strings.TrimSpace(out) == strings.Join(want, "\n"), "%v %s", err, clip(out))
 	c.note("2 seguras e 3 falsas")
+}
+
+// validateBadNSEC compares our verdicts with those of delv in the same zone with
+// and without the defect. In both, the signatures are good.
+func validateBadNSEC(c *C) {
+	name := fmt.Sprintf("%s-lab-%d", network, os.Getpid())
+	_, err := docker(c.ctx, "run", "-d", "--rm", "--label", label, "--name", name, image("bundle"), "sh", "-c", "dns-mock -lab -port 5533 >/tmp/lab")
+	if !c.check(err == nil, "%v", err) {
+		return
+	}
+	c.cleanup(func() { _, _ = docker(context.Background(), "rm", "-f", name) })
+	questions, script := []string{}, "sleep 1; sed -n 's/^anchor: //p' /tmp/lab >/tmp/a\n"
+	theirs := ""
+	for _, zone := range []string{"good.test", "badnsec.test"} {
+		theirs += fmt.Sprintf("k=$(dig @127.0.1.1 -p 5533 +short DNSKEY %[1]s | sed 's/ /|/3; s/|/ \"/; s/$/\"/'); echo \"trust-anchors { %[1]s. static-key $k; };\" >/tmp/%[1]s\n", zone)
+		for _, q := range []string{"www." + zone + " A", "none." + zone + " A", "www." + zone + " MX", zone + " TXT"} {
+			questions = append(questions, q)
+			script += fmt.Sprintf("echo '@@'; dns-validate -json -anchor /tmp/a -root 127.0.0.1 -port 5533 %s\n", q)
+			theirs += fmt.Sprintf("echo '@@'; delv @127.0.1.1 -p 5533 -a /tmp/%[1]s +root=%[1]s %[2]s 2>&1\n", zone, q)
+		}
+	}
+	out, err := docker(c.ctx, "exec", name, "sh", "-c", script)
+	c.check(err == nil, "%v", err)
+	ours := strings.Split(out, "@@")[1:]
+	out, _ = docker(c.ctx, "run", "--rm", "--label", label, "--network", "container:"+name, "--entrypoint", "sh", bindImage, "-c", theirs)
+	delv := strings.Split(out, "@@")[1:]
+	if !c.check(len(ours) == len(questions) && len(delv) == len(questions), "%d and %d answers: %s", len(ours), len(delv), clip(out)) {
+		return
+	}
+	for i, q := range questions {
+		var r report
+		if !c.check(json.Unmarshal([]byte(ours[i]), &r) == nil, "%s: %s", q, clip(ours[i])) {
+			continue
+		}
+		good := !strings.Contains(q, "badnsec") || strings.HasPrefix(q, "www") && strings.HasSuffix(q, " A")
+		c.check((r.status("answer.secure", "") == "PASS") == good, "%s: %s", q, clip(ours[i]))
+		c.check(good || strings.Contains(r.failures(), "NSEC/NSEC3 records do not prove it"), "%s: another reason: %s", q, r.failures())
+		c.check(strings.Contains(delv[i], "fully validated") == good, "delv %s: %s", q, clip(delv[i]))
+	}
+	c.note("%d respostas, 3 recusadas pela prova; delv concorda", len(questions))
 }
 
 func validateReal(c *C) {

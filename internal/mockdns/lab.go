@@ -33,6 +33,8 @@ const LabRoot = "127.0.0.1"
 //	loop.test      nameserver names that depend on loop2.test and vice versa
 //	alias.test     a nameserver name that is a CNAME
 //	forged.test    signed, but www was changed after signing
+//	badnsec.test   signed, but the NSEC records of its negative answers, although
+//	               well signed, are about other names
 //
 // The root and test are signed too, so LabAnchor validates the whole tree.
 // good.test also has a wildcard and an alias to an unsigned zone.
@@ -65,11 +67,11 @@ func Lab() map[string]*Authority {
 	for zone, addrs := range map[string][2]string{
 		"good.test": {ns1, ns2}, "plain.test": {ns1, ns2}, "lame.test": {ns1, ns2}, "dead.test": {ns1, absent},
 		"stale.test": {ns1, ns2}, "badds.test": {ns1, ns2}, "expired.test": {ns1, ns2}, "open.test": {ns1, ns3},
-		"mismatch.test": {ns1, ns2}, "forged.test": {ns1, ns2},
+		"mismatch.test": {ns1, ns2}, "forged.test": {ns1, ns2}, "badnsec.test": {ns1, ns2},
 	} {
 		tld += fmt.Sprintf("%[1]s NS ns1.%[1]s\n%[1]s NS ns2.%[1]s\nns1.%[1]s A %[2]s\nns2.%[1]s A %[3]s\n", zone, addrs[0], addrs[1])
 	}
-	for zone, k := range map[string]*dnssec.Signer{"good.test": key, "expired.test": key, "forged.test": key, "badds.test": rogue} {
+	for zone, k := range map[string]*dnssec.Signer{"good.test": key, "expired.test": key, "forged.test": key, "badnsec.test": key, "badds.test": rogue} {
 		tld += zone + " DS " + dsText(zone, k.Key) + "\n"
 	}
 
@@ -115,13 +117,15 @@ func Lab() map[string]*Authority {
 	good, badds := signed("good.test", key), signed("badds.test", key)
 	good.Records += "*.wild.good.test TXT from the wildcard\nalias.good.test CNAME www.plain.test\n"
 	expired, forged := signed("expired.test", expiredKey), signed("forged.test", key)
+	badnsec := signed("badnsec.test", key)
+	badnsec.WrongProof = true
 	servers := map[string][]Zone{
 		LabRoot: {{Name: ".", Signer: valid("root"), Records: "@ SOA a.root hostmaster.root 1 7200 3600 1209600 3600\n@ NS a.root\na.root A " + LabRoot +
 			"\ntest NS ns.test\nns.test A 127.0.0.2\ntest DS " + dsText("test", valid("test").Key)}},
 		"127.0.0.2": {{Name: "test", Records: tld, Signer: valid("test")}},
 		ns1: {good, plainWWW, plain("lame.test", 1, ns2), plain("dead.test", 1, absent), plain("stale.test", 2026010101, ns2),
-			badds, expired, forged, plain("open.test", 1, ns3), mismatch, single, outside, alias},
-		ns2: {good, plainWWW, stale, badds, expired, forged, mismatch, outside, alias},
+			badds, expired, forged, badnsec, plain("open.test", 1, ns3), mismatch, single, outside, alias},
+		ns2: {good, plainWWW, stale, badds, expired, forged, badnsec, mismatch, outside, alias},
 		ns3: {plain("open.test", 1, ns3), mismatch},
 	}
 	out := map[string]*Authority{}

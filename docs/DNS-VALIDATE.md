@@ -52,8 +52,9 @@ ficarem velhas.
 ## Laboratório sem internet
 
 O `dns-mock -lab` mostra ao iniciar a âncora da sua raiz. `good.test` é segura, `plain.test`
-não é assinada, `expired.test` e `badds.test` são falsas, e em `forged.test` só `www` foi
-alterado depois da assinatura:
+não é assinada, `expired.test` e `badds.test` são falsas, em `forged.test` só `www` foi
+alterado depois da assinatura, e em `badnsec.test` só as
+[respostas negativas](DNS-MOCK.md#prova-de-inexistência-defeituosa) são falsas:
 
 ```bash
 docker run --rm tmsoftbrasil/dns-toolkit sh -c \

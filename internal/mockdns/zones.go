@@ -25,6 +25,10 @@ type Zone struct {
 	Name    string
 	Records string
 	Signer  *dnssec.Signer // signs the zone, with NSEC
+
+	// WrongProof answers about what does not exist with an NSEC record of the
+	// zone that says nothing about the name. Its signature is good.
+	WrongProof bool
 }
 
 // Authority answers for a set of zones as an authoritative server does,
@@ -40,11 +44,12 @@ type Authority struct {
 
 	mu    sync.Mutex
 	zones map[string]map[string][]dnsmsg.RR // zone -> owner -> records
+	wrong map[string]bool                   // zones with WrongProof
 }
 
 // NewAuthority parses the zones.
 func NewAuthority(zones ...Zone) (*Authority, error) {
-	a := &Authority{zones: map[string]map[string][]dnsmsg.RR{}}
+	a := &Authority{zones: map[string]map[string][]dnsmsg.RR{}, wrong: map[string]bool{}}
 	for _, z := range zones {
 		apex := lower(z.Name)
 		owners := map[string][]dnsmsg.RR{}
@@ -73,7 +78,7 @@ func NewAuthority(zones ...Zone) (*Authority, error) {
 				owners[rr.Name] = append(owners[rr.Name], rr)
 			}
 		}
-		a.zones[apex] = owners
+		a.zones[apex], a.wrong[apex] = owners, z.WrongProof
 	}
 	return a, nil
 }
@@ -159,7 +164,7 @@ func (a *Authority) Handle(req *dnsmsg.Message) *dnsmsg.Message {
 		if do {
 			ds := ofType(owners[cut], dnsmsg.TypeDS, true)
 			if len(ds) == 0 {
-				ds = ofType(owners[cut], dnsmsg.TypeNSEC, true)
+				ds = a.denial(apex, cut)
 			}
 			defer func() { resp.Authorities = append(resp.Authorities, ds...) }()
 		}
@@ -207,7 +212,7 @@ func (a *Authority) Handle(req *dnsmsg.Message) *dnsmsg.Message {
 				resp.Answers = append(resp.Answers, rr)
 			}
 			if do {
-				resp.Authorities = covering(owners, name)
+				resp.Authorities = a.denial(apex, name)
 			}
 			return resp
 		}
@@ -215,16 +220,38 @@ func (a *Authority) Handle(req *dnsmsg.Message) *dnsmsg.Message {
 			resp.SetRcode(dnsmsg.RcodeNXDomain)
 		}
 		if do {
-			resp.Authorities = append(resp.Authorities, covering(owners, name)...)
-			if w := covering(owners, wild); len(w) > 0 && (len(resp.Authorities) == 0 || w[0].Name != resp.Authorities[0].Name) {
+			resp.Authorities = append(resp.Authorities, a.denial(apex, name)...)
+			if w := covering(owners, wild); !a.wrong[apex] && len(w) > 0 && (len(resp.Authorities) == 0 || w[0].Name != resp.Authorities[0].Name) {
 				resp.Authorities = append(resp.Authorities, w...)
 			}
 		}
 	} else if do {
-		resp.Authorities = covering(owners, name)
+		resp.Authorities = a.denial(apex, name)
 	}
 	resp.Authorities = append(ofType(owners[apex], dnsmsg.TypeSOA, do), resp.Authorities...)
 	return resp
+}
+
+// denial returns the NSEC record that says what name has, or that there is no such
+// name. In a zone with WrongProof, it returns the first one that does not.
+func (a *Authority) denial(apex, name string) []dnsmsg.RR {
+	owners := a.zones[apex]
+	if !a.wrong[apex] {
+		return covering(owners, name)
+	}
+	names := make([]string, 0, len(owners))
+	for owner := range owners {
+		names = append(names, owner)
+	}
+	sort.Strings(names)
+	for _, owner := range names {
+		for _, rr := range ofType(owners[owner], dnsmsg.TypeNSEC, false) {
+			if d, err := dnssec.ParseDenial(rr.Type, owner, rr.Data); err == nil && owner != name && !d.Covers(name) {
+				return ofType(owners[owner], dnsmsg.TypeNSEC, true)
+			}
+		}
+	}
+	return nil
 }
 
 // covering returns the NSEC of name or, without one, the NSEC whose range has it.

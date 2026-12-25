@@ -78,7 +78,8 @@ type Zone struct {
 	Entry    []dnssec.Key `json:"-"` // keys that a DS or the anchor vouches for
 	Anchored bool         `json:"-"`
 
-	expires time.Time
+	expires  time.Time
+	unproved bool // whether it is a zone at all was not proved
 }
 
 // Hop is one name of the answer; aliases give more than one.
@@ -155,6 +156,15 @@ func (v *Validator) validate(name string, typ uint16) *Answer {
 	name = dnsmsg.LowerName(name)
 	for i := 0; ; i++ {
 		chain := v.chain(name, typ)
+		var h *Hop
+		// What the zone above signs is its own, so a good signature or proof
+		// there settles that nothing is delegated, as the DS answer did not
+		// (RFC 4035 section 5.3.1).
+		if n := len(chain) - 1; n > 0 && chain[n].unproved {
+			if above := v.hop(chain[n-1], name, typ); above.Status == Secure {
+				chain, h = chain[:n], above
+			}
+		}
 		var last *Zone
 		for _, z := range chain {
 			last = z
@@ -164,7 +174,9 @@ func (v *Validator) validate(name string, typ uint16) *Answer {
 			}
 			a.until(z.expires)
 		}
-		h := v.hop(last, name, typ)
+		if h == nil {
+			h = v.hop(last, name, typ)
+		}
 		a.Hops = append(a.Hops, h)
 		a.until(h.Expires)
 		// One broken link breaks the whole; otherwise one unsigned part is
@@ -286,7 +298,7 @@ func (v *Validator) delegation(parent *Zone, name string) *Zone {
 	proof, _, exp, err := v.denial(m, parent, name, dnsmsg.TypeDS)
 	switch {
 	case err != nil:
-		z.Status, z.Reason = fault(err), "there is no DS and its absence is not proved: "+err.Error()
+		z.Status, z.Reason, z.unproved = fault(err), "there is no DS and its absence is not proved: "+err.Error(), true
 		return z
 	case m.Rcode() == dnsmsg.RcodeNXDomain:
 		v.ends[name] = true
