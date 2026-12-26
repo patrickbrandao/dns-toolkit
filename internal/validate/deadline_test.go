@@ -99,6 +99,32 @@ func TestDeadline(t *testing.T) {
 	}
 }
 
+// The proof that www.badnsec.test is not delegated is wrong, and its signature settles
+// it. Between one and the other the time may be over, which does not make it false.
+func TestDeadlineAfterBrokenProof(t *testing.T) {
+	for late := 1; ; late++ {
+		v := lab(t)
+		ask, asked := v.Ask, 0
+		v.Deadline = time.Now().Add(time.Hour)
+		v.Ask = func(zone, name string, typ uint16) (*dnsmsg.Message, error) {
+			if asked++; asked == late {
+				defer func() { v.Deadline = time.Now().Add(-time.Second) }()
+			}
+			return ask(zone, name, typ)
+		}
+		got := v.Validate("www.badnsec.test", dnsmsg.TypeA)
+		if asked < late { // it ended before
+			if got.Status != Secure || late < 6 {
+				t.Errorf("in time: %s, %s, %d questions", got.Status, got.Reason, asked)
+			}
+			return
+		}
+		if got.Status == Bogus {
+			t.Errorf("late=%d: %s", late, got.Reason)
+		}
+	}
+}
+
 func find(r *report.Report, id string) report.Result {
 	for _, x := range r.Results {
 		if x.ID == id {

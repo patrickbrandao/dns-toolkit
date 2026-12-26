@@ -75,11 +75,7 @@ func checkExposure(r *report.Report, c *client.Client, cfg Config) {
 	name = cfg.Names[0]
 	var probes []exposure.Probe
 	for _, typ := range []uint16{dnsmsg.TypeTXT, dnsmsg.TypeDNSKEY} {
-		if cfg.noEDNS {
-			probes = append(probes, p.Ask(ctx, name, typ, false))
-		} else {
-			probes = append(probes, p.AskLarge(ctx, name, typ)...)
-		}
+		probes = append(probes, p.Ask(ctx, name, typ, !cfg.noEDNS))
 	}
 	largest := exposure.Largest(probes)
 	if largest == nil {

@@ -38,6 +38,7 @@ func TestFaultsAreFound(t *testing.T) {
 		{"refused", map[string]report.Status{"transport.rcode": warn, "transport.tcp": pass}, 0},
 		{"refuse-tcp", map[string]report.Status{"transport.udp": pass, "transport.rcode": pass, "transport.tcp": warn, "transport.tcp-reuse": pass,
 			"protocol.truncation-tcp": warn}, 0},
+		{"refused,truncate", map[string]report.Status{"transport.tcp": pass, "protocol.truncation-tcp": pass}, 0}, // the same error in both
 		{"open-resolver", map[string]report.Status{"security.open-resolver": info, "security.amplification-response": info}, 0},
 		{"wrong-id", map[string]report.Status{"transport.udp": fail, "transport.tcp": fail}, 1},
 		{"drop", map[string]report.Status{"transport.udp": fail, "edns.no-opt": warn, "edns.unknown-flag": warn}, 1},

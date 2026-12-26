@@ -214,11 +214,7 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 			failed = true
 		}
 	}
-	if !o.list {
-		show(a, &o, counters)
-	} else if counters.Dropped > 0 {
-		fmt.Fprintf(stderr, "warning: %d %s\n", counters.Dropped, droppedText)
-	}
+	show(a, &o, counters)
 	if seen == 0 {
 		fmt.Fprintf(stderr, "error: no DNS message in %d packets\n", counters.Packets)
 		return 1
@@ -245,6 +241,12 @@ func paint(p *ui.Printer, l capture.Line) string {
 const droppedText = "packets, DNS or not, dropped by the kernel because they were not read in time: answers counted as missing may have been there"
 
 func show(a *cli.App, o *options, c capture.Counters) {
+	if o.list { // the messages were already written
+		if c.Dropped > 0 {
+			fmt.Fprintf(a.Err, "warning: %d %s\n", c.Dropped, droppedText)
+		}
+		return
+	}
 	w := a.Out
 	v := o.stats.View(o.top)
 	if len(o.tables) > 0 {

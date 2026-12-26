@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 )
 
@@ -57,5 +58,26 @@ func TestTrace(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 1 || res.Outcome != "failed" || len(res.Steps) != 2 || len(res.Problems) == 0 {
 		t.Errorf("lame = %d, %v\n%s", code, err, out)
+	}
+}
+
+func TestTraceWithoutEDNS(t *testing.T) {
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: ".", Records: "@ SOA a.root h.root 1 2 1 9 1\n@ NS a.root\ntop.example A 192.0.2.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+		if _, edns := req.OPT(); edns {
+			return &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | dnsmsg.RcodeFormErr}
+		}
+		return a.Handle(req)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	_, port, _ := net.SplitHostPort(s.UDPAddr)
+	if code, out, errOut := exec("-root", "127.0.0.1", "-port", port, "-timeout", "2s", "top.example"); code != 0 || !strings.Contains(out, ", without EDNS") {
+		t.Errorf("%d\n%s%s", code, out, errOut)
 	}
 }

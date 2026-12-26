@@ -62,6 +62,10 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 	// --- UDP (mandatory) ---------------------------------------------------
 	m, raw, lat, err := c.ExchangeUDP(spec)
 	udpOK := err == nil
+	var udp *dnsmsg.Message // to compare the others with
+	if udpOK {
+		udp = m
+	}
 	if err != nil {
 		add(r, chkUDP, name, report.StatusFail,
 			client.DescribeErr(err), report.Must("RFC 1035 §4.2.1, RFC 7766 §5"), lat)
@@ -114,7 +118,7 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 		if issues := tm.ResponseIssues(name, dnsmsg.TypeA); len(issues) > 0 {
 			status, ref = report.StatusFail, report.None("RFC 1035 §4.1.1")
 			detail += "; invalid response: " + strings.Join(issues, "; ")
-		} else if udpOK && conclusive(m) && !conclusive(tm) {
+		} else if onlyError(tm, udp) {
 			status, ref = report.StatusWarn, report.None("RFC 1035 §4.1.1")
 			detail += "; over UDP the server answers " + m.ExtendedRcodeName()
 			if r.Inconclusive == "" {
@@ -131,12 +135,12 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 
 	// --- DNS-over-TLS ------------------------------------------------------
 	if cfg.Profile.Has(chkDoT.ID) {
-		checkDoT(r, c, name, !cfg.noEDNS)
+		checkDoT(r, c, name, !cfg.noEDNS, udp)
 	}
 
 	// --- DNS-over-HTTPS ----------------------------------------------------
 	if cfg.Profile.Has(chkDoHPost.ID) {
-		checkDoH(r, c, name, !cfg.noEDNS)
+		checkDoH(r, c, name, !cfg.noEDNS, udp)
 	}
 
 	// --- Recursion flag behaviour -----------------------------------------
@@ -182,6 +186,13 @@ func checkRcode(r *report.Report, m *dnsmsg.Message, name string) {
 func conclusive(m *dnsmsg.Message) bool {
 	rc := m.ExtRcode()
 	return rc == dnsmsg.RcodeNoError || rc == dnsmsg.RcodeNXDomain
+}
+
+// onlyError reports whether m is an error about a name that the server answers for over
+// UDP: the transport is there, but does not serve what it should. Without an answer over
+// UDP, which is nil, nothing can be said.
+func onlyError(m, udp *dnsmsg.Message) bool {
+	return udp != nil && conclusive(udp) && !conclusive(m)
 }
 
 func checkTCPReuse(r *report.Report, c *client.Client, name string, edns bool) {
@@ -235,7 +246,7 @@ func checkTCPReuse(r *report.Report, c *client.Client, name string, edns bool) {
 // alpnRFC is where "dot" comes from: RFC 7858 itself does not mention it.
 var alpnRFC = report.None("RFC 7858 (IANA ALPN registry)")
 
-func checkDoT(r *report.Report, c *client.Client, name string, edns bool) {
+func checkDoT(r *report.Report, c *client.Client, name string, edns bool, udp *dnsmsg.Message) {
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: edns}
 	m, sess, err := c.ExchangeTLS(spec)
 	serverName := c.TLSServerName
@@ -262,6 +273,9 @@ func checkDoT(r *report.Report, c *client.Client, name string, edns bool) {
 	if issues := m.ResponseIssues(name, dnsmsg.TypeA); len(issues) > 0 {
 		status, ref = report.StatusWarn, report.None("RFC 1035 §4.1.1")
 		detail += "; " + strings.Join(issues, "; ")
+	} else if onlyError(m, udp) {
+		status, ref = report.StatusWarn, report.None("RFC 1035 §4.1.1")
+		detail += "; over UDP the server answers " + udp.ExtendedRcodeName()
 	}
 	add(r, chkDoT, name, status,
 		detail, ref, sess.Latency)
@@ -293,7 +307,7 @@ type dohExchange struct {
 
 // checkDoH tries both methods before it judges them: offering DNS over HTTPS is
 // optional, but a server that does must accept POST and GET.
-func checkDoH(r *report.Report, c *client.Client, name string, edns bool) {
+func checkDoH(r *report.Report, c *client.Client, name string, edns bool, udp *dnsmsg.Message) {
 	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: true, EDNS: edns}
 	ask := func(post bool) dohExchange {
 		if u, err := url.Parse(c.DoHURL); err != nil || u.Scheme != "https" {
@@ -307,13 +321,13 @@ func checkDoH(r *report.Report, c *client.Client, name string, edns bool) {
 	}
 	post, get := ask(true), ask(false)
 	offered := post.err == nil || get.err == nil
-	reportDoH(r, c, name, "DoH POST", chkDoHPost, chkDoHPostValid, post, offered)
-	reportDoH(r, c, name, "DoH GET", chkDoHGet, chkDoHGetValid, get, offered)
+	reportDoH(r, c, name, "DoH POST", chkDoHPost, chkDoHPostValid, post, offered, udp)
+	reportDoH(r, c, name, "DoH GET", chkDoHGet, chkDoHGetValid, get, offered, udp)
 }
 
 var errNotHTTPS = errors.New("not an https URL")
 
-func reportDoH(r *report.Report, c *client.Client, name, label string, query, validation check, x dohExchange, offered bool) {
+func reportDoH(r *report.Report, c *client.Client, name, label string, query, validation check, x dohExchange, offered bool, udp *dnsmsg.Message) {
 	if x.err == errNotHTTPS {
 		add(r, query, name, report.StatusWarn,
 			fmt.Sprintf("%s not made: %s is not an https URL", label, c.DoHURL), report.None("RFC 8484 §5"), 0)
@@ -342,5 +356,8 @@ func reportDoH(r *report.Report, c *client.Client, name, label string, query, va
 	if issues := m.ResponseIssues(name, dnsmsg.TypeA); len(issues) > 0 {
 		add(r, validation, name, report.StatusWarn,
 			strings.Join(issues, "; "), report.None("RFC 1035 §4.1.1"), 0)
+	} else if onlyError(m, udp) {
+		add(r, validation, name, report.StatusWarn,
+			fmt.Sprintf("answered %s, but over UDP %s", m.ExtendedRcodeName(), udp.ExtendedRcodeName()), report.None("RFC 1035 §4.1.1"), 0)
 	}
 }

@@ -83,7 +83,7 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   erro não reprova o transporte no UDP); WARN com veredito inconclusivo e saída 0.
 - **Decisão:** WARN e inconclusivo, só quando o UDP dá NOERROR ou NXDOMAIN e o TCP dá outro RCODE. Uma
   resposta malformada, ou de outra pergunta, é FAIL, como `transport.header` no UDP. `-strict` e o
-  perfil `icann-rst` reprovam os dois casos. O servidor que recusa o nome nos dois transportes
-  continua como antes.
+  perfil `icann-rst` reprovam os dois casos. DoT e DoH, opcionais, também ficam em WARN, sem mudar o
+  veredito. O servidor que recusa o nome nos dois transportes continua como antes.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** quem usa o programa em CI precisar que o caso reprove sem `-strict`.

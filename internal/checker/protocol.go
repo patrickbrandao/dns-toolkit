@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
+	"time"
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
@@ -40,7 +41,12 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 		}
 		if m.TC() {
 			exercised = true
-			tm, traw, tlat, terr := c.ExchangeTCP(client.QuerySpec{Name: name, Type: t, RD: true, EDNS: true})
+			var traw []byte
+			tm, tlat, _, terr := client.AskOrdinary(client.QuerySpec{Name: name, Type: t, RD: true, EDNS: true},
+				func(q client.QuerySpec) (m *dnsmsg.Message, lat time.Duration, err error) {
+					m, traw, lat, err = c.ExchangeTCP(q)
+					return m, lat, err
+				})
 			if terr != nil {
 				add(r, chkTruncationTCP, name, report.StatusFail,
 					fmt.Sprintf("TC=1 for %s but TCP retry failed: %s", dnsmsg.TypeName(t), client.DescribeErr(terr)),
@@ -59,7 +65,7 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 					report.Must("RFC 1035 §4.2.1, RFC 7766 §5"), tlat)
 				return
 			}
-			if conclusive(m) && !conclusive(tm) {
+			if onlyError(tm, m) {
 				add(r, chkTruncationTCP, name, report.StatusWarn,
 					fmt.Sprintf("TC=1 for %s but TCP answered %s: the full response was not obtained", dnsmsg.TypeName(t), tm.ExtendedRcodeName()),
 					report.None("RFC 1035 §4.1.1"), tlat)

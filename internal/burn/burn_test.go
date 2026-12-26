@@ -1117,3 +1117,16 @@ func TestCanaryWithoutEDNS(t *testing.T) {
 		}
 	}
 }
+
+// A connection takes one wait to open and another for the answer.
+func TestLossDelay(t *testing.T) {
+	for address, waits := range map[string]time.Duration{"127.0.0.1": 1, "tcp://127.0.0.1": 2, "dot://127.0.0.1": 2} {
+		s, err := answer.ParseServer(address, 3*time.Second, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := (&Config{Server: s, Plan: &Plan{}}).lossDelay(), waits*3*time.Second+breakerPeriod; got != want {
+			t.Errorf("%s: %s, want %s", address, got, want)
+		}
+	}
+}

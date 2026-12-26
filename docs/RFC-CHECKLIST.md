@@ -14,7 +14,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | Response header QR/opcode/question echo/RCODE | RFC 1035 §4.1.1 | yes |
 | Server answers for the test name (NOERROR/NXDOMAIN, and not only a referral to other servers); otherwise the verdict is inconclusive | RFC 1035 §4.1.1 | no |
 | TCP connection reuse (2 queries, 1 connection) | RFC 7766 §6.2.1 | no |
-| DoT handshake + query | RFC 7858 §3.1 | no |
+| DoT handshake + query; WARN when it is only an error that UDP does not give, as in both DoH methods | RFC 7858 §3.1, RFC 1035 §4.1.1 | no |
 | DoT ALPN `dot` | RFC 7858 (IANA ALPN registry) | no |
 | DoT certificate verification | RFC 8310 §8.1 | no |
 | DoH POST + query | RFC 8484 §4.1 | no |
@@ -152,7 +152,7 @@ the result goes against the cited section.
 | `transport.rcode` | NONE | RFC 1035 §4.1.1, RFC 2308 §2.2 | describes the codes |
 | `transport.tcp` | MUST, NONE | RFC 1035 §4.2.2, RFC 7766 §5 | implementations MUST support both UDP and TCP; NONE when TCP answers, but with an invalid message or only an error (RFC 1035 §4.1.1) |
 | `transport.tcp-reuse` | SHOULD | RFC 7766 §6.2.1 | clients and servers SHOULD support connection reuse |
-| `transport.dot` | MUST, NONE | RFC 7858 §3.1 | a server that supports it MUST listen on port 853; NONE when it is not offered, which is allowed |
+| `transport.dot` | MUST, NONE | RFC 7858 §3.1 | a server that supports it MUST listen on port 853; NONE when it is not offered, which is allowed, or only gives an error that UDP does not (RFC 1035 §4.1.1) |
 | `transport.dot-alpn` | NONE | RFC 7858 (IANA ALPN registry) | the name comes from the registry |
 | `transport.dot-cert` | MUST, NONE | RFC 8310 §8.1 | clients MUST verify the certification path; NONE with -insecure |
 | `transport.doh-post` | MUST, NONE | RFC 8484 §4.1 | servers MUST implement both POST and GET; NONE when neither works, because offering DoH is optional |

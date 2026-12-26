@@ -118,6 +118,17 @@ func TestOnce(t *testing.T) {
 	}
 }
 
+func TestOnceWithoutEDNS(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, Faults: mockdns.Faults{RejectEDNS: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	if code, out, _ := runArgs(context.Background(), "-once", srv.UDPAddr, "example.test"); code != 0 || !strings.Contains(out, ", without EDNS") {
+		t.Errorf("code %d, stdout %q", code, out)
+	}
+}
+
 func TestContinuousStopsCleanly(t *testing.T) {
 	srv := startMock(t, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)

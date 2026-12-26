@@ -333,7 +333,7 @@ func TestDoHMethods(t *testing.T) {
 			_, _ = w.Write(data)
 		}))
 		r := &report.Report{}
-		checkDoH(r, &client.Client{DoHURL: doh.URL + "/dns-query", Insecure: true, Timeout: 3 * time.Second}, "a.test", true)
+		checkDoH(r, &client.Client{DoHURL: doh.URL + "/dns-query", Insecure: true, Timeout: 3 * time.Second}, "a.test", true, nil)
 		doh.Close()
 		reporttest.Results(t, r.Results)
 		for id, want := range map[string]report.Status{"transport.doh-post": tc.post, "transport.doh-get": tc.get} {
@@ -341,6 +341,35 @@ func TestDoHMethods(t *testing.T) {
 			if res := r.Find(id); res != nil && res.Status == report.StatusWarn && res.Level != tc.level {
 				t.Errorf("%q: %s is %s, want %s", tc.allowed, id, res.Level, tc.level)
 			}
+		}
+	}
+}
+
+// The encrypted transports are optional, but only an error there is not support.
+func TestEncryptedOnlyWithErrors(t *testing.T) {
+	for _, tc := range []struct {
+		faults mockdns.Faults
+		want   report.Status
+	}{{mockdns.Faults{RefuseTCP: true}, report.StatusWarn}, {mockdns.Faults{Rcode: dnsmsg.RcodeRefused}, report.StatusPass}} {
+		srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, DoT: true, DoH: true, Faults: tc.faults})
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, port := splitHostPort(t, srv.UDPAddr)
+		_, tlsPort := splitHostPort(t, srv.DoTAddr)
+		r := runChecked(t, Config{Server: host, Port: port, TLSPort: tlsPort, Insecure: true, DoHURL: "https://" + srv.DoHAddr + "/dns-query",
+			Timeout: 3 * time.Second, Names: []string{"example.test"}, Types: []uint16{dnsmsg.TypeA}, Samples: 1})
+		srv.Stop()
+		if res := r.Find("transport.dot"); res == nil || res.Status != tc.want {
+			t.Errorf("%+v: %+v", tc.faults, res)
+		}
+		for _, id := range []string{"transport.doh-post-response", "transport.doh-get-response"} {
+			if res := r.Find(id); (res != nil) != (tc.want == report.StatusWarn) {
+				t.Errorf("%+v: %s = %+v", tc.faults, id, res)
+			}
+		}
+		if r.ExitCode(false) != 0 {
+			t.Errorf("%+v: exit code %d", tc.faults, r.ExitCode(false))
 		}
 	}
 }
@@ -357,4 +386,13 @@ func TestTCPWithoutEDNS(t *testing.T) {
 	r := runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/", Timeout: 200 * time.Millisecond, Names: []string{"example.test"}, Types: []uint16{1}, Samples: 1})
 	wantResult(t, r, "transport.udp", report.StatusFail, "")
 	wantResult(t, r, "transport.tcp", report.StatusPass, "asked without EDNS")
+
+	// The same after TC=1, when only TCP refuses it.
+	udp, err := mockdns.Start(mockdns.Options{UDP: true, UDPPort: port, Faults: mockdns.Faults{Truncate: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Stop()
+	r = runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/", Timeout: 2 * time.Second, Names: []string{"example.test"}, Types: []uint16{1}, Samples: 1})
+	wantResult(t, r, "protocol.truncation-tcp", report.StatusPass, "full response")
 }

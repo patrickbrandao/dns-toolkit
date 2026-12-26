@@ -122,5 +122,10 @@ func TestKernelDrops(t *testing.T) {
 				t.Errorf("%v with %d:\n%s", args, dropped, out.String())
 			}
 		}
+		var out, errOut bytes.Buffer
+		show(cli.New(prog, "", "", &out, &errOut), &options{list: true}, capture.Counters{Dropped: dropped})
+		if out.Len() != 0 || strings.HasPrefix(errOut.String(), "warning: 3 packets") != (dropped > 0) || dropped == 0 && errOut.Len() != 0 {
+			t.Errorf("-list with %d: %q, %q", dropped, out.String(), errOut.String())
+		}
 	}
 }

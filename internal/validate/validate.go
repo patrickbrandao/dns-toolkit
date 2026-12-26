@@ -181,7 +181,8 @@ func (v *Validator) validate(name string, typ uint16) *Answer {
 		// there settles that nothing is delegated, as the DS answer did not
 		// (RFC 4035 section 5.3.1).
 		if n := len(chain) - 1; n > 0 && chain[n].unproved {
-			if above := v.hop(chain[n-1], name, typ); above.Status == Secure && !above.atCut() {
+			// Out of time for that question, the broken proof is not the last word.
+			if above := v.hop(chain[n-1], name, typ); above.Status == Secure && !above.atCut() || above.Status == Indeterminate && v.late() {
 				chain, h = chain[:n], above
 			}
 		}

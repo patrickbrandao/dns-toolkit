@@ -78,3 +78,31 @@ func TestValidate(t *testing.T) {
 		t.Errorf("no server = %d", code)
 	}
 }
+
+// The deadline also ends the search for the servers of the zones, where one question
+// of the validation is many queries.
+func TestMaxTime(t *testing.T) {
+	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	_, port, _ := net.SplitHostPort(silent.LocalAddr().String())
+	queries := func(maxTime string) (n int) {
+		t.Helper()
+		code, out, _ := exec("-root", "127.0.0.1", "-port", port, "-timeout", "50ms", "-max-time", maxTime, "x.test")
+		if code != 1 || strings.Contains(out, "bogus") {
+			t.Errorf("-max-time %s = %d\n%s", maxTime, code, out)
+		}
+		for buf := make([]byte, 512); ; n++ {
+			_ = silent.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+			if _, _, err := silent.ReadFrom(buf); err != nil {
+				return n
+			}
+		}
+	}
+	all, few := queries("1m"), queries("60ms")
+	if few == 0 || few >= all {
+		t.Errorf("%d queries before the deadline, %d without it", few, all)
+	}
+}
