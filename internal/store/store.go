@@ -29,6 +29,8 @@ var ErrNone = errors.New("there is no such entry")
 type Entry struct {
 	ID      string
 	Owner   string // who called
+	Client  string // the address of who called, if it was over HTTP
+	Peer    string // the other side of that connection: a proxy, or the client itself
 	Tool    string
 	Target  string // the zone, name or address that the call was about
 	Args    json.RawMessage

@@ -23,6 +23,8 @@ CREATE TABLE entries (
 	seq     INTEGER PRIMARY KEY AUTOINCREMENT,
 	id      TEXT NOT NULL UNIQUE,
 	owner   TEXT NOT NULL,
+	client  TEXT NOT NULL, -- address of who called
+	peer    TEXT NOT NULL, -- the other side of the connection, such as a proxy
 	tool    TEXT NOT NULL,
 	target  TEXT NOT NULL,
 	args    TEXT,
@@ -106,14 +108,14 @@ func (s *sqlite) tx(ctx context.Context, f func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-const columns = "id, owner, tool, target, args, state, job, resume, problem, summary, created, updated"
+const columns = "id, owner, client, peer, tool, target, args, state, job, resume, problem, summary, created, updated"
 
 func (s *sqlite) Put(ctx context.Context, e store.Entry) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO entries (`+columns+`, result) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT (id) DO UPDATE SET owner=excluded.owner, tool=excluded.tool, target=excluded.target, args=excluded.args,
+	_, err := s.db.ExecContext(ctx, `INSERT INTO entries (`+columns+`, result) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT (id) DO UPDATE SET owner=excluded.owner, client=excluded.client, peer=excluded.peer, tool=excluded.tool, target=excluded.target, args=excluded.args,
 		state=excluded.state, job=excluded.job, resume=excluded.resume, problem=excluded.problem, summary=excluded.summary,
 		created=excluded.created, updated=excluded.updated, result=excluded.result`,
-		e.ID, e.Owner, e.Tool, e.Target, text(e.Args), e.State, e.Job, e.Resume, e.Problem, e.Summary,
+		e.ID, e.Owner, e.Client, e.Peer, e.Tool, e.Target, text(e.Args), e.State, e.Job, e.Resume, e.Problem, e.Summary,
 		e.Created.UnixMicro(), e.Updated.UnixMicro(), text(e.Result))
 	return err
 }
@@ -129,7 +131,7 @@ func scan(row interface{ Scan(...any) error }, more ...any) (store.Entry, error)
 	var e store.Entry
 	var args sql.NullString
 	var created, updated int64
-	err := row.Scan(append([]any{&e.ID, &e.Owner, &e.Tool, &e.Target, &args, &e.State, &e.Job, &e.Resume, &e.Problem, &e.Summary, &created, &updated}, more...)...)
+	err := row.Scan(append([]any{&e.ID, &e.Owner, &e.Client, &e.Peer, &e.Tool, &e.Target, &args, &e.State, &e.Job, &e.Resume, &e.Problem, &e.Summary, &created, &updated}, more...)...)
 	if args.Valid {
 		e.Args = json.RawMessage(args.String)
 	}

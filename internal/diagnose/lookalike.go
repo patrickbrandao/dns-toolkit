@@ -34,7 +34,7 @@ var otherTLDs = []string{"com", "net", "org", "co", "io", "app", "info", "biz", 
 
 // Variants makes the domains that look like one, most likely first.
 func Variants(domain string) []Lookalike {
-	domain = registrable(domain)
+	domain = Registrable(domain)
 	name, suffix, ok := strings.Cut(domain, ".")
 	if !ok || !ascii(name) {
 		return nil

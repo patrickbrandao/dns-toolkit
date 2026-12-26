@@ -311,7 +311,7 @@ func TestHTTPKey(t *testing.T) {
 	if _, r, _ := try("Bearer right", "tools/call", meta+`,"name":"fail"`); r.Error == nil {
 		t.Error("a tool that is not allowed was run")
 	}
-	h.Admit = func(*Principal) bool { left--; return left >= 0 }
+	h.Admit = func(*Principal, *http.Request) bool { left--; return left >= 0 }
 	if code, _, _ := try("Bearer right", "tools/list", meta); code != 200 {
 		t.Errorf("first: %d", code)
 	}

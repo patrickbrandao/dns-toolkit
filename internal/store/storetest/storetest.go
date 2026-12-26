@@ -40,7 +40,7 @@ func Run(t *testing.T, s store.Store) {
 	}
 	base := time.Date(2026, 1, 2, 3, 4, 5, 678000000, time.UTC)
 	for i, e := range []store.Entry{
-		{ID: "a", Owner: "x", Tool: "query", Target: "Example.com", State: store.Completed, Result: json.RawMessage(`{"n":1}`)},
+		{ID: "a", Owner: "x", Client: "192.0.2.1", Peer: "10.0.0.1", Tool: "query", Target: "Example.com", State: store.Completed, Result: json.RawMessage(`{"n":1}`)},
 		{ID: "b", Owner: "x", Tool: "monitor", Target: "100%_net", State: store.Working, Job: true, Resume: true},
 		{ID: "c", Owner: "", Tool: "query", Target: "example.org", State: store.Failed, Problem: true, Summary: "it's bad"},
 	} {
@@ -51,7 +51,7 @@ func Run(t *testing.T, s store.Store) {
 	}
 	got, err := s.Get(ctx, "a")
 	must(err)
-	if got == nil || string(got.Result) != `{"n":1}` || string(got.Args) != `{"a":"b"}` || !got.Created.Equal(base) || got.Owner != "x" || got.Target != "Example.com" {
+	if got == nil || string(got.Result) != `{"n":1}` || string(got.Args) != `{"a":"b"}` || !got.Created.Equal(base) || got.Owner != "x" || got.Client != "192.0.2.1" || got.Peer != "10.0.0.1" || got.Target != "Example.com" {
 		t.Errorf("Get = %+v", got)
 	}
 	if got, err := s.Get(ctx, "nope"); got != nil || err != nil {

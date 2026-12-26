@@ -240,9 +240,10 @@ func (b *builder) extras(q asker, p Probes) {
 				continue
 			}
 			ref := report.Should("RFC 9156 §2")
+			// There are other texts at the same name.
 			if t := strings.ToUpper(lookup.Join(rr.Data)); strings.HasPrefix(t, "HOORAY") {
 				b.add("resolver.minimisation", "Sends no more of a name than needed", "", pass, false, ref, "QNAME minimisation is on")
-			} else {
+			} else if strings.HasPrefix(t, "NO ") {
 				b.add("resolver.minimisation", "Sends no more of a name than needed", "", info, false, ref, "QNAME minimisation is off: the root and the TLDs see the whole names")
 			}
 		}

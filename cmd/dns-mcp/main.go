@@ -6,4 +6,10 @@
 // internal/dnsmcp.
 package main
 
-func main() {}
+import (
+	"os"
+
+	"dnstoolkit/internal/dnsmcp"
+)
+
+func main() { os.Exit(dnsmcp.Main(os.Args, openSQLite)) }

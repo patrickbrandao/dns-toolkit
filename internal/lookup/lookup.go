@@ -15,6 +15,7 @@ import (
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/pool"
+	"dnstoolkit/internal/query"
 )
 
 // Asker sends one query and returns the response.
@@ -247,3 +248,12 @@ func Host(name string) string {
 
 // Age writes a TTL for people.
 func Age(ttl uint32) string { return (time.Duration(ttl) * time.Second).String() }
+
+// Reverse returns the names in the PTR records of an address.
+func (r *Resolver) Reverse(a netip.Addr) []string {
+	out := []string{}
+	for _, rec := range r.Get(query.ReverseName(a.Unmap()), dnsmsg.TypePTR).Records {
+		out = append(out, Host(Name(rec.Data, 0)))
+	}
+	return out
+}

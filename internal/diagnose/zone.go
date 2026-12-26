@@ -88,7 +88,7 @@ func Look(r *lookup.Resolver, name string) (*report.Report, Overview) {
 	case nx:
 		b.add("name.exists", title, name, fail, true, ref, "NXDOMAIN: the name does not exist. If it should, check its registration and delegation")
 		return b.end(), o
-	case errs == len(types):
+	case errs == len(types) || errs == len(types)-1 && !got[dnsmsg.TypeDS].Failed(): // the DS comes from the parent
 		why := o.Failed["SOA"]
 		if m := r.GetUnchecked(name, dnsmsg.TypeSOA); !m.Failed() {
 			why += "; with DNSSEC checking off it resolves, so the signatures or the DS are wrong"
@@ -365,9 +365,9 @@ func Dangling(r *lookup.Resolver, zone string, names []string) *report.Report {
 var secondLevel = map[string]bool{"com": true, "net": true, "org": true, "gov": true, "edu": true, "co": true, "ac": true, "ne": true, "or": true, "go": true,
 	"mil": true, "ind": true, "adm": true, "eng": true, "adv": true, "art": true, "blog": true, "app": true, "dev": true, "tec": true, "srv": true, "gob": true, "nom": true, "me": true, "ltd": true, "plc": true}
 
-// registrable returns the part of a name that someone registers: two labels, or three
+// Registrable returns the part of a name that someone registers: two labels, or three
 // under a suffix such as com.br. It is a guess, since the DNS does not say it.
-func registrable(name string) string {
+func Registrable(name string) string {
 	labels := dnsmsg.Labels(lookup.Host(dnsmsg.LowerName(name)))
 	n := 2
 	if len(labels) > 2 && len(labels[len(labels)-1]) == 2 && secondLevel[labels[len(labels)-2]] {
@@ -381,7 +381,7 @@ func registrable(name string) string {
 
 // unregistered returns the registrable part of a name when it does not exist.
 func unregistered(r *lookup.Resolver, name string) string {
-	d := registrable(name)
+	d := Registrable(name)
 	if d == "" || !r.Get(d, dnsmsg.TypeNS).NX {
 		return ""
 	}

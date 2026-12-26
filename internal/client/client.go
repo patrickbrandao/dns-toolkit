@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"dnstoolkit/internal/dnsmsg"
@@ -112,8 +113,25 @@ func KeyPin(cert *x509.Certificate) []byte {
 	return sum[:]
 }
 
+// Refuse, when it is set, is asked about each address before anything is sent to it.
+// An error closes the address to the whole process, whatever name led to it. It must
+// be set before the first query.
+var Refuse func(netip.Addr) error
+
+// Control is what a net.Dialer needs to respect Refuse.
+func Control(_, address string, _ syscall.RawConn) error {
+	if Refuse == nil {
+		return nil
+	}
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	return Refuse(ap.Addr().Unmap())
+}
+
 func (c *Client) dialer(network string) *net.Dialer {
-	d := &net.Dialer{Timeout: c.timeout()}
+	d := &net.Dialer{Timeout: c.timeout(), Control: Control}
 	if c.Source.IsValid() {
 		if network == "udp" {
 			d.LocalAddr = net.UDPAddrFromAddrPort(netip.AddrPortFrom(c.Source, 0))

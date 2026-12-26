@@ -46,8 +46,8 @@ type HTTP struct {
 	// Authenticate returns who has the bearer key of a request, or nil when nobody
 	// does. A nil function leaves the server open.
 	Authenticate func(key string) *Principal
-	// Admit reports whether the principal may make one more request now.
-	Admit func(p *Principal) bool
+	// Admit reports whether who makes this request may make it now.
+	Admit func(p *Principal, r *http.Request) bool
 	// Hosts are the names accepted in the Host field, without the port. Empty accepts
 	// any. They keep a page on the web from reaching a local server by DNS rebinding.
 	Hosts []string
@@ -110,7 +110,7 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plain(w, http.StatusMethodNotAllowed, "use "+method)
 		return
 	}
-	if h.Admit != nil && !h.Admit(principal) {
+	if h.Admit != nil && !h.Admit(principal, r) {
 		w.Header().Set("Retry-After", "1")
 		plain(w, http.StatusTooManyRequests, "too many requests; slow down")
 		return

@@ -13,6 +13,8 @@ import (
 	"net/textproto"
 	"strings"
 	"time"
+
+	"dnstoolkit/internal/client"
 )
 
 // Dane is a TLS service to compare with its TLSA records (RFC 6698, RFC 7671).
@@ -32,7 +34,10 @@ func (d Dane) Owner() string { return fmt.Sprintf("_%d._tcp.%s", d.Port, d.Host)
 func (d Dane) certificates(addr netip.Addr) ([]*x509.Certificate, error) {
 	dial := d.Dial
 	if dial == nil {
-		dial = net.DialTimeout
+		dial = func(network, address string, timeout time.Duration) (net.Conn, error) {
+			d := net.Dialer{Timeout: timeout, Control: client.Control}
+			return d.Dial(network, address)
+		}
 	}
 	conn, err := dial("tcp", netip.AddrPortFrom(addr, uint16(d.Port)).String(), d.Timeout)
 	if err != nil {

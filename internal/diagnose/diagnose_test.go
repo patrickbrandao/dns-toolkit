@@ -427,3 +427,32 @@ func TestNetwork(t *testing.T) {
 	}
 	expect(t, Network(context.Background(), cfg), map[string]string{"network.root-udp": "FAIL", "network.root-tcp": "FAIL", "network.interception": "SKIP"})
 }
+
+func TestBlocked(t *testing.T) {
+	r := resolverOf(t, `$TTL 60
+2.0.0.127.zen.spamhaus.org A 127.255.255.254
+2.0.0.127.bl.spamcop.net A 127.0.0.2
+1.2.0.192.bl.spamcop.net A 127.0.0.2
+1.2.0.192.bl.spamcop.net TXT "see https://example/"
+2.0.0.127.psbl.surriel.com A 127.0.0.2
+1.2.0.192.all.s5h.net A 198.51.100.1
+`)
+	rep, list := Blocked(r, "192.0.2.1")
+	expect(t, rep, map[string]string{"blocklist.listed": "FAIL", "blocklist.usable": "INFO"})
+	got := map[string]string{}
+	for _, l := range list {
+		got[l.Zone] = l.State
+	}
+	for zone, want := range map[string]string{"zen.spamhaus.org": "refused", "bl.spamcop.net": "listed", "psbl.surriel.com": "clean", "all.s5h.net": "broken", "bl.mailspike.net": "failed"} {
+		if got[zone] != want {
+			t.Errorf("%s is %s, want %s", zone, got[zone], want)
+		}
+	}
+	rep, _ = Blocked(r, "192.0.2.7")
+	expect(t, rep, map[string]string{"blocklist.listed": "PASS"})
+	rep, list = Blocked(r, "example.com")
+	expect(t, rep, map[string]string{"blocklist.listed": "SKIP"})
+	if len(list) != 3 {
+		t.Errorf("%+v", list)
+	}
+}
