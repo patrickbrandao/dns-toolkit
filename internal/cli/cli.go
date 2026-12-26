@@ -90,7 +90,7 @@ func (a *App) ReportWith(r *report.Report, extra map[string]any) int {
 		fmt.Fprintln(a.Err, "error: writing the report:", err)
 		return 1
 	}
-	if r.Inconclusive != "" {
+	if r.Inconclusive != "" && (a.strict || !r.Partial) {
 		return 1
 	}
 	return r.ExitCode(a.strict)

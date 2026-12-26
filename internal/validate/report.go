@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -75,7 +76,7 @@ func Run(cfg Config) (*report.Report, []Outcome) {
 	}
 	seen := map[*Zone]bool{}
 	var outcomes []Outcome
-	settled := false
+	settled := false // something that was asked has a conclusion
 	judge := func(name string, typ uint16) *Answer {
 		a := cfg.Validator.Validate(name, typ)
 		what := dnsmsg.LowerName(name) + " " + dnsmsg.TypeName(typ)
@@ -126,15 +127,13 @@ func Run(cfg Config) (*report.Report, []Outcome) {
 			}
 			add(chkExpires, what, st, "the first signature ends on %s, in %s", a.Expires.Format(time.RFC3339), Span(left))
 		}
-		if a.Status != Indeterminate {
-			settled = true
-		}
 		return a
 	}
 	for _, q := range cfg.Questions {
 		r.Names = append(r.Names, q.String())
 		typ, _ := dnsmsg.TypeByName(q.Type)
 		a := judge(q.Name, typ)
+		settled = settled || a.Status != Indeterminate
 		if cfg.Resolver != nil {
 			st, ref, detail := report.StatusSkip, chkResolver.Ref, iterate.ErrDeadline.Error()
 			if !cfg.Validator.late() {
@@ -143,8 +142,10 @@ func Run(cfg Config) (*report.Report, []Outcome) {
 			add(chkResolver.citing(ref), dnsmsg.LowerName(q.Name)+" "+q.Type, st, "%s", detail)
 		}
 	}
+	var open []string // services without a conclusion
 	for _, d := range cfg.Dane {
-		r.Names = append(r.Names, fmt.Sprintf("%s:%d", d.Host, d.Port))
+		service := fmt.Sprintf("%s:%d", d.Host, d.Port)
+		r.Names = append(r.Names, service)
 		a := judge(d.Owner(), dnsmsg.TypeTLSA)
 		var records [][]byte
 		for _, h := range a.Hops {
@@ -157,8 +158,14 @@ func Run(cfg Config) (*report.Report, []Outcome) {
 		switch {
 		case len(records) == 0 && (a.Status == Bogus || a.Status == Indeterminate):
 			add(chkTLSA, d.Owner(), report.StatusSkip, "not known: the answer is %s: %s", a.Status, a.Reason)
+			if a.Status == Indeterminate {
+				open = append(open, service)
+			} else {
+				settled = true
+			}
 			continue
 		case len(records) == 0:
+			settled = true
 			add(chkTLSA.citing(report.None("RFC 6698 §4.1")), d.Owner(), report.StatusFail, "there is no TLSA record")
 			continue
 		case a.Status != Secure:
@@ -166,13 +173,29 @@ func Run(cfg Config) (*report.Report, []Outcome) {
 		default:
 			add(chkTLSA, d.Owner(), report.StatusPass, "%d record(s)", len(records))
 		}
-		d.report(records, cfg.Validator, func(name string, st report.Status, detail string) { add(chkCert, name, st, "%s", detail) })
+		// Records that must be ignored are a conclusion. Good ones are only half of what
+		// was asked: the other half is the certificate.
+		concluded := a.Status != Secure
+		d.report(records, a.Status == Secure, cfg.Validator, func(ck check, name string, st report.Status, detail string) {
+			add(ck, name, st, "%s", detail)
+			concluded = concluded || st != report.StatusSkip
+		})
+		if concluded {
+			settled = true
+		} else {
+			open = append(open, service)
+		}
 	}
-	if !settled {
+	answered := slices.ContainsFunc(outcomes, func(o Outcome) bool { return o.Status != Indeterminate })
+	switch {
+	case !answered:
 		r.Inconclusive = "no answer could be judged"
 		if len(outcomes) > 0 {
 			r.Inconclusive += ": " + outcomes[0].Reason
 		}
+	case len(open) > 0 && !slices.ContainsFunc(r.Results, func(x report.Result) bool { return x.Status == report.StatusFail }):
+		r.Inconclusive = "no certificate was compared with the TLSA records of " + strings.Join(open, ", ")
+		r.Partial = settled
 	}
 	r.Arrange(groupChain, groupAnswer, groupResolver, groupDane)
 	r.Duration = time.Since(start)
@@ -313,8 +336,8 @@ func verdict(srv answer.Server, name string, typ uint16, ours *Answer) (report.S
 	return report.StatusSkip, chkResolver.Ref, said
 }
 
-// report compares each address of the service with the records.
-func (d Dane) report(records [][]byte, v *Validator, add func(name string, st report.Status, detail string)) {
+// report compares each address of the service with the records, which are secure or not.
+func (d Dane) report(records [][]byte, secure bool, v *Validator, add func(ck check, name string, st report.Status, detail string)) {
 	var addrs []netip.Addr
 	for _, typ := range []uint16{dnsmsg.TypeA, dnsmsg.TypeAAAA} {
 		for _, h := range v.Validate(d.Host, typ).Hops {
@@ -331,22 +354,26 @@ func (d Dane) report(records [][]byte, v *Validator, add func(name string, st re
 		}
 	}
 	if len(addrs) == 0 && v.late() {
-		add(d.Host, report.StatusSkip, iterate.ErrDeadline.Error())
+		add(chkCert, d.Host, report.StatusSkip, iterate.ErrDeadline.Error())
 		return
 	}
 	if len(addrs) == 0 {
-		add(d.Host, report.StatusSkip, "the host has no address")
+		add(chkCert, d.Host, report.StatusSkip, "the host has no address")
 		return
 	}
 	for _, addr := range addrs {
 		name := netip.AddrPortFrom(addr, uint16(d.Port)).String()
 		if v.late() {
-			add(name, report.StatusSkip, iterate.ErrDeadline.Error())
+			add(chkCert, name, report.StatusSkip, iterate.ErrDeadline.Error())
 			continue
 		}
 		certs, err := d.certificates(addr)
+		if secure && errors.Is(err, errNoSTARTTLS) {
+			add(chkCert.citing(report.Must("RFC 7672 §2.2")), name, report.StatusFail, "the server does not offer STARTTLS, so who checks the TLSA records does not deliver to it")
+			continue
+		}
 		if err != nil {
-			add(name, report.StatusSkip, client.DescribeErr(err))
+			add(chkCert, name, report.StatusSkip, client.DescribeErr(err))
 			continue
 		}
 		var why []string
@@ -364,9 +391,9 @@ func (d Dane) report(records [][]byte, v *Validator, add func(name string, st re
 			}
 		}
 		if matched != "" {
-			add(name, report.StatusPass, "matches "+matched)
+			add(chkCert, name, report.StatusPass, "matches "+matched)
 		} else {
-			add(name, report.StatusFail, strings.Join(why, "; "))
+			add(chkCert, name, report.StatusFail, strings.Join(why, "; "))
 		}
 	}
 }

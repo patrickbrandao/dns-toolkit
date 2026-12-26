@@ -74,6 +74,9 @@ all NAPTR 100 10 "u" "E2U+sip" "!^.*$!sip:info@example.net!" .
 all TLSA 3 1 1 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 all SVCB 1 svc alpn="h2" port=8443
 all HTTPS 1 . alpn="h2,h3" ipv4hint=192.0.2.1
+loop A 127.0.0.1
+*._tcp.loop TLSA 3 1 1 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+*._tcp.ns1 TLSA 3 1 1 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 big TXT "` + strings.Repeat("x", 250) + `" "` + strings.Repeat("y", 250) + `" "` + strings.Repeat("z", 250) + `" "` +
 			strings.Repeat("w", 250) + `" "` + strings.Repeat("v", 250) + `" "` + strings.Repeat("u", 250) + `"
 `,

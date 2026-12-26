@@ -96,6 +96,9 @@ func TestDeadline(t *testing.T) {
 		if got := find(r, chkCert.ID); got.Status != report.StatusSkip || got.Detail != iterate.ErrDeadline.Error() || (got.Name == "127.0.0.1:443") != addresses {
 			t.Errorf("addresses=%v: %+v", addresses, got)
 		}
+		if r.Inconclusive == "" || r.Partial || r.Summary.Fail != 0 {
+			t.Errorf("addresses=%v: %q, %+v", addresses, r.Inconclusive, r.Summary)
+		}
 	}
 }
 

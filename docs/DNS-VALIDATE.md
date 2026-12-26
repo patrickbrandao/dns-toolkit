@@ -29,7 +29,7 @@ pergunta sem CD mostra se ele também valida (bit AD, ou SERVFAIL no que é fals
 | `answer.nsec3` | NSEC3 sem iterações nem salt (RFC 9276) |
 | `answer.expires` | Validade das assinaturas, com `-expires` |
 | `resolver.verdict` | O resolvedor de `-server` valida e concorda |
-| `dane.tlsa`, `dane.certificate` | TLSA seguro e igual ao certificado apresentado |
+| `dane.tlsa`, `dane.certificate` | TLSA seguro e igual ao certificado apresentado; servidor SMTP sem STARTTLS, com TLSA seguro, é falha (RFC 7672 §2.2) |
 
 Flags próprias: `-server`, `-anchor` (DS, DNSKEY, `trust-anchors` do BIND ou XML da IANA),
 `-root`, `-port`, `-expires`, `-dane` (pode repetir), `-starttls` (`smtp`, `none` ou `auto`),
@@ -40,6 +40,13 @@ Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAID
 Códigos de saída: como no resto do projeto, DNSSEC é informativo. `0` = houve conclusão,
 **mesmo que seja `bogus`**; `1` = nenhuma conclusão, ou algum `bogus` ou aviso com `-strict`;
 `2` = erro de uso. Em scripts, use `-strict`.
+
+Com `-dane`, um TLSA seguro é só metade da conferência: se nenhum certificado foi comparado (porta
+bloqueada, servidor fora do ar, erro no TLS, host sem endereço ou prazo vencido), a linha sai `SKIP` e o
+veredito é `inconclusive`, com o nome do serviço. A saída é `1` quando nada do que foi pedido teve
+conclusão. Quando outro serviço ou outra pergunta teve, é `0`, ou `1` com `-strict`. Basta um endereço
+do serviço comparado para haver conclusão, e uma falha em qualquer verificação prevalece sobre o
+`inconclusive`. Muitas redes bloqueiam a saída para a porta 25.
 
 Algoritmos conferidos: RSA (SHA-1, SHA-256, SHA-512), ECDSA P-256 e P-384 e Ed25519. DSA,
 GOST e Ed448 não existem na biblioteca padrão do Go e contam como sem suporte:

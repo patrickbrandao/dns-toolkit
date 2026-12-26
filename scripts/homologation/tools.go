@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,6 +42,7 @@ func toolCases() []testCase {
 		{tool: "dns-validate", name: "veredito igual ao do delv no laboratório", run: validateDelv},
 		{tool: "dns-validate", name: "a partir da raiz do laboratório", only: "docker", why: noContainer, run: validateRoot},
 		{tool: "dns-validate", name: "-max-time encerra a execução sem concluir", run: validateDeadline},
+		{tool: "dns-validate", name: "-dane com e sem certificado para comparar", run: validateDane},
 		{tool: "dns-validate", name: "zonas certas e falsas do dns-mock -lab", only: "docker", why: noLab, run: validateLab},
 		{tool: "dns-validate", name: "prova NSEC de outro nome recusada, como faz o delv", only: "docker", why: noLab, run: validateBadNSEC},
 		{tool: "dns-validate", name: "veredito igual ao do delv em zonas reais", internet: true, slow: true, limit: 4 * time.Minute, run: validateReal},
@@ -347,6 +349,53 @@ func validateDeadline(c *C) {
 	}
 	c.exit(c.run("dns-validate", "-max-time", "0s", "www.homolog.test"), 2)
 	c.note("nada é perguntado depois do prazo, e nada sai como falso")
+}
+
+func validateDane(c *C) {
+	o := opts{dir: c.tempDir()}
+	anchors, _ := anchorFile(c, o)
+	// What serves TLS is the DoT port of a, with a key that is not the one of the records.
+	served := fmt.Sprintf("loop.homolog.test:%d", c.t.a.dot)
+	if c.t.docker {
+		served = "ns1.homolog.test:853"
+	}
+	const closed = "loop.homolog.test:9"
+	run := func(code int, verdict, status string, args ...string) {
+		res := c.runWith(o, "dns-validate", append([]string{"-json", "-anchor", anchors, "-server", c.t.r.udp()}, args...)...)
+		var r report
+		c.exit(res, code)
+		if c.decode(res, &r) {
+			c.check(r.Verdict == verdict && r.status("dane.tlsa", "") == "PASS" && r.status("dane.certificate", "") == status, "%q: %s", args, res)
+		}
+	}
+	for _, strict := range []string{"-strict=false", "-strict"} {
+		run(1, "inconclusive", "SKIP", strict, "-dane", closed)
+	}
+	run(0, "inconclusive", "SKIP", "-dane", closed, "www.homolog.test")
+	run(1, "inconclusive", "SKIP", "-strict", "-dane", closed, "www.homolog.test")
+	run(0, "compliant-core", "FAIL", "-dane", served)
+	run(1, "compliant-core", "FAIL", "-strict", "-dane", served)
+	if !c.t.docker {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if !c.check(err == nil, "%v", err) {
+			return
+		}
+		defer l.Close()
+		go func() {
+			for {
+				conn, err := l.Accept()
+				if err != nil {
+					return
+				}
+				fmt.Fprint(conn, "220 mail\r\n")
+				_, _ = conn.Read(make([]byte, 512))
+				fmt.Fprint(conn, "250 mail\r\n")
+				conn.Close()
+			}
+		}()
+		run(1, "compliant-core", "FAIL", "-strict", "-starttls", "smtp", "-dane", fmt.Sprintf("loop.homolog.test:%d", l.Addr().(*net.TCPAddr).Port))
+	}
+	c.note("porta fechada: inconclusivo; outra chave e SMTP sem STARTTLS: falha")
 }
 
 func validateLab(c *C) {

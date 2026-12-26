@@ -99,6 +99,9 @@ type Report struct {
 	// when it could.
 	Inconclusive string `json:"inconclusive,omitempty"`
 
+	// Partial means that Inconclusive is about only a part of what was asked.
+	Partial bool `json:"-"`
+
 	// Profile is set when the run used one.
 	Profile *Profile `json:"profile,omitempty"`
 

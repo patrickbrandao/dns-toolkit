@@ -61,6 +61,13 @@ func TestReport(t *testing.T) {
 	if code, _ := run(); code != 1 {
 		t.Errorf("inconclusive: %d", code)
 	}
+	r.Partial = true
+	if code, _ := run(); code != 0 {
+		t.Errorf("a part is inconclusive: %d", code)
+	}
+	if code, _ := run("-strict"); code != 1 {
+		t.Errorf("a part is inconclusive, -strict: %d", code)
+	}
 }
 
 func TestServer(t *testing.T) {

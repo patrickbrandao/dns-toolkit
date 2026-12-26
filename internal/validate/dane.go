@@ -57,6 +57,9 @@ func (d Dane) certificates(addr netip.Addr) ([]*x509.Certificate, error) {
 	return certs, nil
 }
 
+// errNoSTARTTLS says something about the server, unlike the errors of the connection.
+var errNoSTARTTLS = errors.New("the server does not offer it")
+
 func startSMTP(conn net.Conn) error {
 	// The reader may not buffer past the answer to STARTTLS: servers wait for
 	// the handshake before they send anything else.
@@ -72,7 +75,7 @@ func startSMTP(conn net.Conn) error {
 		return err
 	}
 	if !strings.Contains(strings.ToUpper(text), "STARTTLS") {
-		return errors.New("the server does not offer it")
+		return errNoSTARTTLS
 	}
 	if err := t.PrintfLine("STARTTLS"); err != nil {
 		return err

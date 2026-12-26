@@ -126,3 +126,22 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** um `-live` legítimo com muitas filhas passar de 10 minutos, ou alguém depender do
   `dns-delegation` em automação com zonas de terceiros.
+
+## DEC-008 — 2026-12-25 — `dns-validate -dane` sem certificado comparado é inconclusivo, com saída 1
+
+- **Situação:** vigente
+- **Tarefa:** 035-DNS-VALIDATE-DANE-DIZ-OK-SEM-COMPARAR-O-CERTIFICADO
+- **Contexto:** com a porta bloqueada ou o servidor fora do ar, o certificado não era comparado, e o
+  programa dizia "OK", com saída 0, porque os registros TLSA tinham sido lidos. O documento já prometia
+  `0` só quando há conclusão.
+- **Opções consideradas:** mudar só o veredito e manter a saída 0 (contraria o próprio documento, e o
+  script de quem usa `-dane` continuaria enganado); sair com 1 sempre que um serviço ficar sem comparação
+  (o documento promete `0` quando houve conclusão em outra pergunta); WARN no lugar de SKIP (contraria a
+  DEC-001).
+- **Decisão:** **a saída padrão muda de 0 para 1** quando nada do que foi pedido teve conclusão. Com
+  vários `-dane`, ou com perguntas junto, um serviço sem comparação já deixa o veredito inconclusivo, com
+  o nome dele, mas a saída só é 1 com `-strict`. Basta um endereço comparado para haver conclusão. Falta de
+  STARTTLS com TLSA seguro é FAIL em `dane.certificate` (RFC 7672 §2.2), sem mudar a saída padrão. A linha
+  SKIP continua SKIP.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** quem usa vários `-dane` sem `-strict` esperar saída 1 com um só inalcançável.

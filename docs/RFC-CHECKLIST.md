@@ -223,7 +223,7 @@ the result goes against the cited section.
 | `answer.expires` | NONE | RFC 6781 §4.4.2 | the RFC says that it does not use RFC 2119 |
 | `resolver.verdict` | MUST, SHOULD, NONE | RFC 4035 §3.2.3, §5.5 | MUST NOT set AD without validating, and MUST answer SERVFAIL to a bogus answer; SHOULD set AD when it is valid; NONE when it refuses a good answer |
 | `dane.tlsa` | MUST, NONE | RFC 6698 §4.1 | a TLSA set that is not secure MUST be considered unusable; NONE when there is no record |
-| `dane.certificate` | MUST | RFC 6698 §2.1.1, §4.1 | the certificate MUST match, or the client MUST abort |
+| `dane.certificate` | MUST | RFC 6698 §2.1.1, §4.1; RFC 7672 §2.2 | the certificate MUST match, or the client MUST abort; secure TLSA records MUST NOT be published for an SMTP server without STARTTLS |
 
 ### dns-keys
 
