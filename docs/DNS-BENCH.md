@@ -29,6 +29,10 @@ rampa) ou consultas demais à espera. O resultado é a maior taxa sustentada. Se
 conseguiu foi este computador, o programa diz isso, e o limite do servidor continua
 desconhecido.
 
+Cada degrau mostra os RCODEs. Um erro, como SERVFAIL ou REFUSED, é uma resposta e não para a rampa.
+Se, na taxa sustentada, as respostas que não são NOERROR nem NXDOMAIN passam de `-max-loss`, o
+programa avisa: essa taxa não é de respostas úteis. O código de saída não muda.
+
 ## Atualizações dinâmicas
 
 `-update-zone` envia atualizações (RFC 2136) no lugar das consultas. Elas gravam registros

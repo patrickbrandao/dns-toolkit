@@ -221,7 +221,7 @@ func runRamp(ctx context.Context, cfg bench.Config, steps int, maxLoss float64, 
 	stdout, p := o.Out, o.UI()
 	fmt.Fprintf(stderr, "Rising to %d queries per second to %s in %d steps, for up to %s; Ctrl-C to stop\n", cfg.QPS, name, steps, cfg.Duration)
 	if !o.JSON() {
-		fmt.Fprintf(stdout, "%s\n%s\n", p.Title(name), p.Dim(fmt.Sprintf("%10s %10s %8s %9s %9s %9s  ms", "target/s", "answered/s", "lost", "avg", "p95", "max")))
+		fmt.Fprintf(stdout, "%s\n%s\n", p.Title(name), p.Dim(fmt.Sprintf("%10s %10s %8s %9s %9s %9s  ms  rcodes", "target/s", "answered/s", "lost", "avg", "p95", "max")))
 	}
 	res, err := bench.Ramp(ctx, cfg, steps, maxLoss, func(r bench.Result) {
 		switch {
@@ -233,7 +233,7 @@ func runRamp(ctx context.Context, cfg bench.Config, steps int, maxLoss float64, 
 			if r.LossPercent > maxLoss {
 				status = report.StatusFail
 			}
-			fmt.Fprintf(stdout, "%10d %10.1f %s %9.2f %9.2f %9.2f\n", r.TargetQPS, r.AnsweredQPS, p.Paint(status, fmt.Sprintf("%7.2f%%", r.LossPercent)), r.Latency.Avg, r.Latency.P95, r.Latency.Max)
+			fmt.Fprintf(stdout, "%10d %10.1f %s %9.2f %9.2f %9.2f      %s\n", r.TargetQPS, r.AnsweredQPS, p.Paint(status, fmt.Sprintf("%7.2f%%", r.LossPercent)), r.Latency.Avg, r.Latency.P95, r.Latency.Max, rcodes(r.Rcodes))
 		}
 	})
 	if err != nil {
@@ -266,6 +266,10 @@ func runRamp(ctx context.Context, cfg bench.Config, steps int, maxLoss float64, 
 		} else {
 			fmt.Fprintln(stdout, p.Mark(report.StatusFail, "does not hold even the first step"))
 		}
+		if failed, answered := failures(res); float64(failed) > maxLoss/100*float64(answered) {
+			fmt.Fprintln(stdout, p.Mark(report.StatusWarn, fmt.Sprintf(
+				"at %d/s, %d of the %d answers were errors (neither NOERROR nor NXDOMAIN), which do not count as lost", res.HeldQPS, failed, answered)))
+		}
 		switch {
 		case res.OwnLimit:
 			fmt.Fprintln(stdout, p.Mark(report.StatusWarn, res.Stopped+", so the limit of the server is not known"))
@@ -284,6 +288,26 @@ func runRamp(ctx context.Context, cfg bench.Config, steps int, maxLoss float64, 
 	return 0
 }
 
+// failures counts the answers with an error at the highest rate held.
+func failures(res bench.RampResult) (failed, answered int) {
+	for _, s := range res.Steps {
+		if s.TargetQPS == res.HeldQPS {
+			return s.Answered - s.Rcodes["NOERROR"] - s.Rcodes["NXDOMAIN"], s.Answered
+		}
+	}
+	return 0, 0
+}
+
+// rcodes lists how many answers had each response code.
+func rcodes(counts map[string]int) string {
+	var codes []string
+	for rc, n := range counts {
+		codes = append(codes, fmt.Sprintf("%s %d", rc, n))
+	}
+	sort.Strings(codes)
+	return strings.Join(codes, ", ")
+}
+
 func printText(p *ui.Printer, w io.Writer, r bench.Result, maxLoss float64) {
 	row := func(label, value string) { fmt.Fprintf(w, "  %s %s\n", p.Dim(fmt.Sprintf("%-10s", label)), value) }
 	fmt.Fprintf(w, "%s\n", p.Title(r.Server))
@@ -294,13 +318,8 @@ func printText(p *ui.Printer, w io.Writer, r bench.Result, maxLoss float64) {
 	row("sent", fmt.Sprintf("%d in %.1f s (%.1f/s, target %d/s%s)", r.Sent, r.Seconds, r.SentQPS, r.TargetQPS, note))
 	row("answered", fmt.Sprintf("%d (%.1f/s)", r.Answered, r.AnsweredQPS))
 	row("lost", fmt.Sprintf("%.2f%%: %d timeouts, %d network errors, %d invalid responses", r.LossPercent, r.Timeouts, r.NetErrors, r.Invalid))
-	var codes []string
-	for rc, n := range r.Rcodes {
-		codes = append(codes, fmt.Sprintf("%s %d", rc, n))
-	}
-	sort.Strings(codes)
-	if len(codes) > 0 {
-		row("rcodes", strings.Join(codes, ", "))
+	if len(r.Rcodes) > 0 {
+		row("rcodes", rcodes(r.Rcodes))
 		l := r.Latency
 		row("latency", fmt.Sprintf("min %.2f  avg %.2f  p50 %.2f  p95 %.2f  p99 %.2f  max %.2f  stddev %.2f ms", l.Min, l.Avg, l.P50, l.P95, l.P99, l.Max, l.StdDev))
 	}

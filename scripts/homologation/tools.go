@@ -754,8 +754,11 @@ func benchRamp(c *C) {
 	c.exit(o, 0)
 	if c.decode(o, &r) {
 		c.check(r.Held == 400 && len(r.Steps) == 4 && r.Steps[0].Sent == 100 && r.Steps[3].Sent == 400, "%s", o)
-		c.note("4 degraus até %d/s", r.Held)
+		c.note("4 degraus até %d/s; aviso quando só vêm erros", r.Held)
 	}
+	o = c.run("dns-bench", "-norecurse", "-ramp", "2", "-qps", "100", "-duration", "2s", c.t.a.udp(), "not-served.example")
+	c.exit(o, 0)
+	c.check(strings.Contains(o.out, "REFUSED 100") && strings.Contains(o.out, "answers were errors"), "%s", o)
 }
 
 func benchUpdates(c *C) {

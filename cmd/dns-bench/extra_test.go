@@ -25,8 +25,16 @@ func TestRampAndUpdates(t *testing.T) {
 	}
 	defer srv.Stop()
 	code, out, errOut := exec("-ramp", "2", "-qps", "40", "-duration", "400ms", srv.UDPAddr, "a.test")
-	if code != 0 || !strings.Contains(out, "holds 40/s") || !strings.Contains(out, "the limit was not reached") {
+	if code != 0 || !strings.Contains(out, "holds 40/s") || !strings.Contains(out, "the limit was not reached") || !strings.Contains(out, "NOERROR 8") || strings.Contains(out, "were errors") {
 		t.Errorf("ramp: %d\n%s%s", code, out, errOut)
+	}
+	// Errors are answers: they do not stop the ramp, but it must say so.
+	code, out, _ = exec("-ramp", "2", "-qps", "40", "-duration", "400ms", srv.UDPAddr, "b.test")
+	if code != 0 || !strings.Contains(out, "REFUSED 4\n") || !strings.Contains(out, "at 40/s, 8 of the 8 answers were errors") {
+		t.Errorf("ramp of a refused name: %d\n%s", code, out)
+	}
+	if code, out, _ = exec("-ramp", "2", "-qps", "40", "-duration", "400ms", "-max-loss", "50", srv.UDPAddr, "a.test", "b.test"); code != 0 || strings.Contains(out, "were errors") {
+		t.Errorf("errors within the limit: %d\n%s", code, out)
 	}
 	code, out, _ = exec("-ramp", "2", "-qps", "40", "-duration", "400ms", "-json", srv.UDPAddr, "a.test")
 	var res bench.RampResult
