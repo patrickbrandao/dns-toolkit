@@ -16,6 +16,7 @@ func mcpCases() []testCase {
 		{tool: "dns-mcp", name: "-call: consulta, zona com erro e transferência no BIND", run: mcpCalls},
 		{tool: "dns-mcp", name: "HTTP com chave, Valkey, e histórico e monitor depois de reiniciar", only: "docker", why: dockerOnly, slow: true, run: mcpHTTP},
 		{tool: "dns-mcp", name: "causa apontada em zonas defeituosas do laboratório", only: "docker", why: noLab, run: mcpLab},
+		{tool: "dns-mcp", name: "CAA com conta e método, no BIND", run: mcpCAA},
 		{tool: "dns-mcp", name: "dns_health de zona real com DNSSEC quebrado", internet: true, slow: true, run: mcpHealth},
 		{tool: "dns-mcp", name: "chave da raiz em resolvedores públicos", internet: true, run: mcpRootKey},
 	}
@@ -177,4 +178,28 @@ func mcpRootKey(c *C) {
 		}
 	}
 	c.note("o 1.1.1.1 diz que confia na chave atual; o 8.8.8.8 não diz")
+}
+
+func mcpCAA(c *C) {
+	out, err := dig(c.ctx, "@"+net4+"13", "+short", "caa.open.test", "CAA")
+	c.check(err == nil && strings.Contains(out, "validationmethods=dns-01"), "dig: %v %s", err, clip(out))
+	for _, x := range []struct {
+		name, account, method string
+		code                  int
+	}{
+		{"caa.open.test", "https://ca.example.net/1", "dns-01", 0},
+		{"www.caa.open.test", "https://ca.example.net/1", "dns-01", 0},
+		{"caa.open.test", "https://ca.example.net/2", "dns-01", 1},
+		{"caa.open.test", "https://ca.example.net/1", "http-01", 1},
+		{"*.caa.open.test", "https://ca.example.net/1", "dns-01", 1}, // issuewild ";"
+		{"badcaa.open.test", "", "dns-01", 1},                        // malformed: nobody
+	} {
+		r := c.tool("dns_caa", fmt.Sprintf(`{"name":%q,"server":%q,"authority":"ca.example.net","account":%q,"method":%q}`, x.name, c.t.r.udp(), x.account, x.method), x.code)
+		advised := false
+		for _, a := range r.Advice {
+			advised = advised || a.ID == "caa.allowed" && a.Fix != ""
+		}
+		c.check(r.Problem == (x.code == 1) && advised == r.Problem, "%+v: %+v", x, r)
+	}
+	c.note("2 pedidos aceitos e 4 recusados, cada um com a correção")
 }

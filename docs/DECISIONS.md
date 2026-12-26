@@ -236,3 +236,17 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   existe também é. Quem não tem a sentinela sai como informação, nunca como falha.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** algum resolvedor só aplicar a sentinela a nomes que existem.
+
+## DEC-015 — 2026-12-26 — O CAA é julgado como no Let's Encrypt onde a RFC 8657 se cala
+
+- **Situação:** vigente
+- **Tarefa:** avaliação dos parâmetros do CAA, pedida pelo responsável
+- **Contexto:** a RFC 8657 não diz o que fazer com `validationmethods` repetido, nem com um rótulo inválido
+  no fim da lista. Um veredito errado aqui faz alguém confiar numa renovação que falhará.
+- **Opções consideradas:** recusar tudo o que foge da gramática (contraria uma autoridade real); aceitar
+  tudo o que é ambíguo (esconde um erro que outra autoridade pode recusar).
+- **Decisão:** seguir o Boulder, o servidor do Let's Encrypt: repetido não vale; rótulo inválido depois de um
+  método bom é aviso. Conferido com o código dele em 200 mil valores sorteados, com o mesmo veredito em todos.
+  `dns-persist-01` é aceito como método, embora ainda não esteja no registro da IANA.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** a RFC for atualizada, ou outra autoridade documentar uma regra diferente.

@@ -62,6 +62,8 @@ Comece por uma destas:
   quando ele tem a sentinela da RFC 8509 (BIND, Unbound e Knot têm; vários resolvedores públicos, não). Sem
   `server`, testa só o primeiro do sistema e lista os outros em `system_resolvers_not_tested`.
 - **`dns_cache_check`**: "mudei o registro e ainda vejo o antigo".
+- **`dns_caa`**: "por que o certificado não renova?". Com `authority`, `account` e `method`, diz se aquele
+  pedido seria aceito. Veja [CAA por conta e por método](#caa-por-conta-e-por-método).
 - **`mail_health`**: "meu e-mail cai em spam".
 - **`dns_network_check`**: "o problema é a rede de onde eu pergunto?".
 
@@ -74,6 +76,25 @@ defeito. O servidor também entrega ao cliente:
   `propagation`, `migration`, `key-rollover`, `resolver-audit` e `security-audit`;
 - **14 recursos**: 9 roteiros de diagnóstico e 5 tabelas de referência;
 - a habilidade **`dns-engineer`**, para clientes com a extensão de *skills*.
+
+### CAA por conta e por método
+
+Um registro CAA pode limitar também a conta (`accounturi`) e o modo de provar o controle do nome
+(`validationmethods`), como na RFC 8657:
+
+```
+example.com. CAA 0 issue "letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/123; validationmethods=dns-01"
+```
+
+O Let's Encrypt já obedece a esses limites, e todas as autoridades públicas são obrigadas a partir de
+15/03/2027 ([regras do CA/B Forum](https://github.com/cabforum/servercert/blob/main/docs/BR.md)). Um erro
+neles impede a renovação. O `dns_caa` acusa:
+
+| Verificação | O que acha |
+|---|---|
+| `caa.syntax` | valor malformado, que vale como "ninguém": ponto e vírgula no fim, espaço dentro da lista |
+| `caa.parameters` | condição que ninguém consegue cumprir (conta repetida ou que não é URI, método desconhecido, `http-01` para curinga) e limite que não limita (nome escrito errado, outro registro sem condições para a mesma autoridade) |
+| `caa.allowed` | se a autoridade, a conta e o método pedidos passam; para `*.nome`, vale o `issuewild` |
 
 ## Ferramentas
 

@@ -4,7 +4,7 @@
 2. **Servers**: `dns_compliance` on each nameserver: `security.axfr`, `security.open-resolver`, ANY, amplification.
 3. **Names forgotten**: `cert_transparency`, then `dns_dangling` with those names: aliases to services that were turned off can be taken by others. Fix these first: who takes one can get certificates and cookies for it.
 4. **DNSSEC**: `dns_validate`; `dns_nsec_walk` if the list of names is sensitive.
-5. **Certificates**: `dns_caa`; limit also by account (`accounturi`, RFC 8657).
+5. **Certificates**: `dns_caa`; limit also by account and method (`accounturi`, `validationmethods`, RFC 8657), and check that `caa.parameters` passes: an error there stops the renewal.
 6. **Mail**: `mail_health`: p=reject, SPF without +all, MTA-STS. Domains that do not send mail need SPF and DMARC too.
 7. **Dynamic update**: unsigned updates refused (`dns_update_check`).
 8. **Imitations**: `dns_lookalikes`: those with MX first.

@@ -8,7 +8,7 @@ FIRST CALL, by symptom
 - Fails only sometimes, or only for some users: dns_delegation (one bad server), dns_compare between the nameservers, dns_global_check, dns_path_mtu.
 - Slow or wrong for our own users: dns_resolver_check, dns_bench.
 - Mail rejected or in spam: mail_health, mail_spf_test with the address that sends, mail_blocklist, mail_servers.
-- Certificate refused or not renewed: dns_caa, tls_check.
+- Certificate refused or not renewed: dns_caa (with authority, account and method if known), tls_check.
 - Before publishing a zone or a migration: dns_zonecheck, dns_change_review.
 - Audit: dns_compliance on each nameserver, dns_dangling with the names of cert_transparency, dns_nsec_walk.
 - Everything times out, or results look strange: dns_network_check, once.

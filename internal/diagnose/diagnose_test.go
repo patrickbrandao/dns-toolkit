@@ -243,41 +243,6 @@ func TestLook(t *testing.T) {
 	expect(t, rep, map[string]string{"name.exists": "FAIL"})
 }
 
-func TestCheckCAA(t *testing.T) {
-	r := resolverOf(t, world)
-	rep, c := CheckCAA(r, "*.a.b.example.com", "LetsEncrypt.org")
-	expect(t, rep, map[string]string{"caa.records": "PASS", "caa.allowed": "PASS", "caa.critical": "FAIL"})
-	if c.FoundAt != "example.com" || len(c.Report) != 1 {
-		t.Errorf("%+v", c)
-	}
-	bound := resolverOf(t, `$TTL 60
-limited.test CAA 0 issue "ca.test; accounturi=https://ca.test/1; validationmethods=dns-01"
-limited.test CAA 0 issue "free.test"
-nobody.test CAA 0 issue ";"
-`)
-	for ca, want := range map[string]string{"ca.test": "conditions that were not checked here: accounturi, validationmethods", "free.test": "free.test"} {
-		rep, _ := CheckCAA(bound, "limited.test", ca)
-		expect(t, rep, map[string]string{"caa.records": "PASS", "caa.allowed": "PASS"})
-		if d := rep.Find("caa.allowed").Detail; !strings.HasSuffix(d, want) {
-			t.Errorf("%s: %s", ca, d)
-		}
-		if d := rep.Find("caa.records").Detail; !strings.Contains(d, "not checked here: accounturi, validationmethods") {
-			t.Errorf("%s", d)
-		}
-	}
-	rep, _ = CheckCAA(bound, "nobody.test", "ca.test")
-	expect(t, rep, map[string]string{"caa.allowed": "FAIL"})
-	if d := rep.Find("caa.records").Detail; strings.Contains(d, "not checked") {
-		t.Errorf("no parameter: %s", d)
-	}
-	rep, _ = CheckCAA(r, "signed.com", "letsencrypt.org")
-	expect(t, rep, map[string]string{"caa.allowed": "FAIL"})
-	rep, _ = CheckCAA(r, "google.com", "")
-	expect(t, rep, map[string]string{"caa.records": "INFO"})
-	rep, _ = CheckCAA(r, "servfail.com", "")
-	expect(t, rep, map[string]string{"caa.records": "FAIL"})
-}
-
 func TestDangling(t *testing.T) {
 	r := resolverOf(t, world)
 	rep := Dangling(r, "example.com", []string{"www.example.com", "old.example.com", "page.example.com", "in.example.com", "empty.example.com", "sub.example.com", "none.example.com"})

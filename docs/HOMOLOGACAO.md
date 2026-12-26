@@ -1,5 +1,10 @@
 # Homologação
 
+Execução de 26/12/2026, versão 1.20.0, com o BIND 9.20.32: **227 casos aprovados, nenhum reprovado**. Outros
+23 não se aplicam ao ambiente. O caso novo pergunta ao `dns_caa`, com registros servidos pelo BIND, se seis
+pedidos de certificado seriam aceitos, por conta, método e curinga. A tabela no fim deste documento ainda é a
+da 1.15.2.
+
 Execução de 26/12/2026, versão 1.19.0, com o BIND 9.20.32: **221 casos aprovados e quatro reprovados, no Mac
 e no Docker, que passaram ao serem repetidos**. Outros 23 não se aplicam ao ambiente. Dois eram do caso novo
 que pergunta a resolvedores públicos sobre a chave da raiz, que lia mal o JSON; foi corrigido o caso, não o

@@ -341,6 +341,8 @@ The checks that only `dns-mcp` has. Its other results come from the programs abo
 | `https.hints` | NONE | RFC 9460 §7.3 | does not say that hints must match the addresses |
 | `caa.records` | MUST | RFC 8659 §3 | an authority MUST check for the records before it issues |
 | `caa.allowed` | MUST | RFC 8659 §3 | it MUST NOT issue unless the records allow it |
+| `caa.syntax` | MUST | RFC 8659 §4.2 | a malformed value MUST be treated as one without an authority |
+| `caa.parameters` | MUST | RFC 8657 §3, §4 | the authority MUST only take a record whose account and method match |
 | `caa.critical` | MUST | RFC 8659 §4.1 | it MUST NOT issue when a critical tag is unknown |
 | `dangling.none` | NONE | RFC 1912 §2.4 | does not use RFC 2119 |
 | `dangling.cname` | NONE | RFC 1912 §2.4 | does not use RFC 2119 |

@@ -225,7 +225,7 @@ func health(c *call) (map[string]any, error) {
 	alive := lives(over)
 	if alive && !guess {
 		part("certificates", func() (map[string]any, error) {
-			rep, caa := diagnose.CheckCAA(r, name, "")
+			rep, caa := diagnose.CheckCAA(r, name, diagnose.CAARequest{})
 			return document(rep, map[string]any{"caa": caa})
 		})
 		part("mail", func() (map[string]any, error) {
@@ -327,8 +327,10 @@ func analysisTools() []*tool {
 	return []*tool{
 		{
 			name: "dns_caa", title: "CAA check", group: "zone", target: "name", ttl: time.Minute,
-			desc: "Finds which certificate authorities may issue for a name, climbing to its parents as an authority does (RFC 8659), and whether a given one, such as letsencrypt.org, may. For failed certificate issuance or renewal.",
-			in:   props{"name": argName("host name, also as *.example.com"), "authority": argName("domain of the authority, such as letsencrypt.org"), "server": argServer("resolver to ask")}, required: []string{"name"},
+			desc: "Finds which certificate authorities may issue for a name, climbing to its parents as an authority does (RFC 8659), and whether a given one, such as letsencrypt.org, may. Reads the limits by account and by validation method (accounturi and validationmethods, RFC 8657), which authorities must obey from 15 March 2027 on and Let's Encrypt obeys already: an error in them prevents the renewal. For failed certificate issuance or renewal.",
+			in: props{"name": argName("host name, also as *.example.com"), "authority": argName("domain of the authority, such as letsencrypt.org"),
+				"account": mcp.Str("URI of the account that asks for the certificate, to know whether it is the one allowed").Max(500),
+				"method":  mcp.Str("how the control of the name is proved, such as http-01 or dns-01").Max(60), "server": argServer("resolver to ask")}, required: []string{"name"},
 			run: func(c *call) (map[string]any, error) {
 				name, err := c.domain("name")
 				if err != nil {
@@ -338,7 +340,7 @@ func analysisTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				rep, caa := diagnose.CheckCAA(r, name, c.str("authority"))
+				rep, caa := diagnose.CheckCAA(r, name, diagnose.CAARequest{Authority: c.str("authority"), Account: c.str("account"), Method: c.str("method")})
 				return document(rep, map[string]any{"caa": caa})
 			},
 		},
