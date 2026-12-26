@@ -50,6 +50,8 @@ type options struct {
 	version    bool
 
 	kind, transport, record      string
+	expect                       cli.List
+	exact                        bool
 	interval, timeout, maxLat    time.Duration
 	failures                     int
 	insecure                     bool
@@ -59,7 +61,7 @@ type options struct {
 
 // sensorFlags describe the command-line sensor; they conflict with -config.
 var sensorFlags = map[string]bool{
-	"kind": true, "transport": true, "record": true, "interval": true, "timeout": true,
+	"kind": true, "transport": true, "record": true, "expect": true, "expect-exact": true, "interval": true, "timeout": true,
 	"max-latency": true, "failures": true, "insecure": true, "tls-server-name": true, "doh-url": true,
 }
 
@@ -81,6 +83,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.kind, "kind", "recursive", "server kind: recursive or authoritative")
 	fs.StringVar(&o.transport, "transport", "udp", "udp, tcp, dot or doh")
 	fs.StringVar(&o.record, "record", "", "record type queried on recursive servers (default A)")
+	fs.Var(&o.expect, "expect", "value that the answer of every name must have; may be repeated")
+	fs.BoolVar(&o.exact, "expect-exact", false, "any value that is not in -expect is a failure too")
 	fs.DurationVar(&o.interval, "interval", sensor.DefaultInterval, "time between probes")
 	fs.DurationVar(&o.timeout, "timeout", 0, "timeout per query (default 2s, or the interval if shorter)")
 	fs.DurationVar(&o.maxLat, "max-latency", 0, "treat slower answers as failures (0 = no limit)")
@@ -105,6 +109,7 @@ Usage:
 Examples:
   %[1]s -once 1.1.1.1 example.com
   %[1]s -interval 10s -syslog local 1.1.1.1 example.com
+  %[1]s -once -record NS -expect ns1.example.com -expect ns2.example.com -expect-exact 1.1.1.1 example.com
   %[1]s -kind authoritative ns1.example.com example.com example.org
   %[1]s -config monitor.json -jsonl events.jsonl
 
@@ -255,7 +260,7 @@ func buildConfig(o options, fs *flag.FlagSet) (config, error) {
 		}
 		s := sensor.Sensor{
 			Name: fs.Arg(0), Kind: sensor.Kind(o.kind), Server: host, Port: port,
-			Transport: o.transport, Record: o.record, TLSServerName: o.tlsServerName,
+			Transport: o.transport, Record: o.record, Expect: o.expect, ExpectExact: o.exact, TLSServerName: o.tlsServerName,
 			DoHURL: o.dohURL, Insecure: o.insecure, MaxLatency: sensor.Duration(o.maxLat),
 			Interval: sensor.Duration(o.interval), Timeout: sensor.Duration(o.timeout), Failures: o.failures,
 		}

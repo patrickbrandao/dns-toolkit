@@ -20,10 +20,14 @@ func zoneTools() []*tool {
 			name: "dns_delegation", title: "Delegation check", group: "zone", target: "zone", ttl: 2 * time.Minute, max: 5 * time.Minute, long: true,
 			desc: "Checks the delegation of a zone from the root: NS at the parent and at the zone, glue, lame servers, UDP and TCP, IPv6, serial differences, SOA timers and DS. " +
 				"The first tool for a zone that does not resolve, or resolves only sometimes.",
-			in:       props{"zone": argZone(), "profile": argProfile()},
+			in:       props{"zone": argZone(), "profile": argProfile(), "root_server": argRoot()},
 			required: []string{"zone"},
 			run: func(c *call) (map[string]any, error) {
-				flags := append(c.roots(), "-strict")
+				flags, err := c.from()
+				if err != nil {
+					return nil, err
+				}
+				flags = append(flags, "-strict")
 				c.opt(&flags, "profile", "profile")
 				c.v4(&flags)
 				return c.program("dns-delegation", flags, c.str("zone"))
@@ -37,10 +41,15 @@ func zoneTools() []*tool {
 				"name": argName("domain name"), "types": argTypes("record types; default A"),
 				"server":       argServer("resolver to judge instead of asking the authoritative servers"),
 				"expires_days": mcp.Int("warn about signatures that end in less than this", 1, 365).Def(7),
+				"root_server":  argRoot(), "trust_anchors": argAnchors(),
 			},
 			required: []string{"name"},
 			run: func(c *call) (map[string]any, error) {
-				flags := append(c.roots(), "-strict", "-max-time=4m30s", "-expires="+strconv.Itoa(c.num("expires_days"))+"d")
+				flags, err := c.from()
+				if err != nil {
+					return nil, err
+				}
+				flags = append(flags, "-strict", "-max-time=4m30s", "-expires="+strconv.Itoa(c.num("expires_days"))+"d")
 				if c.has("server") {
 					srv, err := c.server(c.str("server"))
 					if err != nil {
@@ -80,10 +89,15 @@ func zoneTools() []*tool {
 		{
 			name: "dns_keys", title: "DNSSEC keys", group: "zone", target: "zone", ttl: 5 * time.Minute, max: 4 * time.Minute,
 			desc: "Lists the DNSKEY of a zone with their tags, roles and algorithms, the DS at the parent and the DS to publish, CDS and the dates of the signatures. " +
-				"Use it for a key rollover, or when dns_validate says that no DS matches. The zone \".\" is compared with IANA's trust anchors.",
-			in: props{"zone": argZone(), "server": argServer("resolver to ask instead of the authoritative servers")}, required: []string{"zone"},
+				"Use it for a key rollover, or when dns_validate says that no DS matches. The zone \".\" is compared with IANA's trust anchors, or with trust_anchors: a key that the zone revoked is told.",
+			in: props{"zone": argZone(), "server": argServer("resolver to ask instead of the authoritative servers"),
+				"root_server": argRoot(), "trust_anchors": argAnchors()}, required: []string{"zone"},
 			run: func(c *call) (map[string]any, error) {
-				flags := append(c.roots(), "-strict", "-max-time=3m30s")
+				flags, err := c.from()
+				if err != nil {
+					return nil, err
+				}
+				flags = append(flags, "-strict", "-max-time=3m30s")
 				if c.has("server") {
 					srv, err := c.server(c.str("server"))
 					if err != nil {

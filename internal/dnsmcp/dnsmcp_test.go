@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -290,6 +291,96 @@ func TestRecordContents(t *testing.T) {
 	d, _ = ask("dns_change_review", fmt.Sprintf(`{"zone":"a.test","before_text":"`+zone+`","after_text":"`+zone+`_dmarc TXT \"v=DMARC1; p=foo\"\n"}`, 1, 2))
 	if d["problem"] != true || !strings.Contains(fmt.Sprint(d["results"]), "p=foo is not valid") {
 		t.Errorf("%v", d)
+	}
+}
+
+// The same expectations as in the file of dns-monitor.
+func TestExpect(t *testing.T) {
+	s := newServer(t, nil, nil)
+	defer s.Close()
+	srv := mock(t)
+	d := good(t, s, "dns_query", `{"name":"www.example.test","server":"`+srv+`","cookie":true,"mixed_case":true}`)
+	first, _ := d["results"].([]any)[0].(map[string]any)["answer"].([]any)[0].(string)
+	value := first[strings.LastIndexByte(first, ' ')+1:]
+	for _, tc := range []struct {
+		more    string
+		problem bool
+		why     string
+	}{
+		{`"expect":["` + value + `"]`, false, ""},
+		{`"expect":["` + value + `"],"expect_exact":true`, false, ""},
+		{`"expect":["203.0.113.99"]`, true, "is missing from the answer"},
+	} {
+		d := good(t, s, "dns_probe", `{"server":"`+srv+`","names":["www.example.test"],`+tc.more+`}`)
+		if d["problem"] != tc.problem || !strings.Contains(string(encode(d)), tc.why) {
+			t.Errorf("%s: %v", tc.more, d)
+		}
+	}
+	if _, fail := use(t, s, nil, "dns_probe", `{"server":"`+srv+`","names":["www.example.test"],"expect_exact":true}`); !strings.Contains(fail, "expect_exact") {
+		t.Errorf("without values: %q", fail)
+	}
+}
+
+// The rollover of the root key, rehearsed only with tools.
+func TestLab(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the lab needs several addresses 127.x, which only Linux has")
+	}
+	s := newServer(t, nil, nil)
+	defer s.Close()
+	id := good(t, s, "dns_mock", `{"lab":true,"root_rollover":true}`)["job_id"].(string)
+	d := good(t, s, "dns_job_get", `{"job_id":"`+id+`","wait_seconds":20}`)
+	found := regexp.MustCompile(`\. DS [0-9]+ 15 2 [0-9A-F]{64}`).FindAllString(string(encode(d["seen"])), -1)
+	if len(found) != 2 {
+		t.Fatalf("%d anchors in %v", len(found), d)
+	}
+	for _, tc := range []struct {
+		anchors string
+		problem bool
+	}{{found[0] + `\n` + found[1], false}, {found[1], false}, {found[0], true}} {
+		for tool, about := range map[string]string{"dns_keys": `"zone":"."`, "dns_validate": `"name":"www.good.test"`} {
+			d := good(t, s, tool, `{`+about+`,"root_server":"127.0.0.1:5533","trust_anchors":"`+tc.anchors+`"}`)
+			if d["problem"] != tc.problem {
+				t.Errorf("%s with %q: %v", tool, tc.anchors, d["summary"])
+			}
+		}
+	}
+	good(t, s, "dns_job_cancel", `{"job_id":"`+id+`"}`)
+}
+
+func TestLabArguments(t *testing.T) {
+	s := newServer(t, nil, func(c *Config) { c.Targets.Deny = []string{"192.0.2.0/24"} })
+	defer s.Close()
+	for args, want := range map[string]string{
+		`{"zone":"x.test","root_server":"192.0.2.1:53"}`:                            "does not let",
+		`{"zone":"x.test","root_server":"abc"}`:                                     "must be an address",
+		`{"zone":"x.test","root_server":"127.0.0.1:1","trust_anchors":"not a key"}`: "anchor",
+	} {
+		if _, fail := use(t, s, nil, "dns_keys", args); !strings.Contains(fail, want) {
+			t.Errorf("%s: %q", args, fail)
+		}
+	}
+	c := &call{ctx: context.Background(), s: s, args: map[string]any{"root_server": "127.0.0.1:5533", "trust_anchors": ". DS 1 13 2 AB"}}
+	flags, err := c.from()
+	if c.dir != "" {
+		defer os.RemoveAll(c.dir)
+	}
+	if text := strings.Join(flags, " "); err != nil || !strings.Contains(text, "-root=127.0.0.1 -port=5533 -anchor="+c.dir) {
+		t.Errorf("%s: %v", text, err)
+	}
+}
+
+func TestExplainTerms(t *testing.T) {
+	s := newServer(t, nil, nil)
+	defer s.Close()
+	for _, topic := range []string{"record score", "SPF", "accounturi", "root key rollover", "DMARC"} {
+		if d := good(t, s, "dns_explain", `{"topic":"`+topic+`"}`); d["meaning"] == nil {
+			t.Errorf("%s: %v", topic, d)
+		}
+	}
+	d := good(t, s, "dns_zonecheck", `{"zone":"a.test","text":"$TTL 300\n@ SOA ns1 h 1 7200 3600 1209600 300\n@ NS ns1\nns1 A 192.0.2.1\n@ TXT \"v=spf1 +all\"\n"}`)
+	if !strings.Contains(fmt.Sprint(d["summary"]), "Lowest score of a record: 40/100, a.test. TXT") {
+		t.Errorf("%v", d["summary"])
 	}
 }
 

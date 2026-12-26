@@ -30,6 +30,8 @@ func queryTools() []*tool {
 				"no_edns":           mcp.Bool("send no OPT record"),
 				"udp_size":          mcp.Int("EDNS UDP size to advertise", 512, 65535),
 				"ignore_truncation": mcp.Bool("show the truncated UDP answer instead of repeating over TCP"),
+				"cookie":            mcp.Bool("send a DNS cookie, and show the one that the server gives (RFC 7873)"),
+				"mixed_case":        mcp.Bool("send the name in mixed case and require it back the same (0x20)"),
 				"class":             mcp.Enum("query class; CH for version.bind and id.server", "IN", "CH", "HS"),
 				"insecure":          mcp.Bool("accept any TLS certificate"),
 			},
@@ -41,8 +43,11 @@ func queryTools() []*tool {
 				}
 				flags := []string{c.timeout(), "-check"}
 				for arg, f := range map[string]string{"dnssec": "dnssec", "checking_disabled": "cd", "no_recursion": "norecurse", "nsid": "nsid",
-					"client_subnet": "subnet", "no_edns": "noedns", "udp_size": "bufsize", "ignore_truncation": "ignore-tc", "class": "class", "insecure": "insecure"} {
+					"client_subnet": "subnet", "no_edns": "noedns", "udp_size": "bufsize", "ignore_truncation": "ignore-tc", "mixed_case": "0x20", "class": "class", "insecure": "insecure"} {
 					c.opt(&flags, arg, f)
+				}
+				if c.yes("cookie") {
+					flags = append(flags, "-cookie=new")
 				}
 				for _, t := range c.strs("types") {
 					if t = strings.ToUpper(t); t == "AXFR" || strings.HasPrefix(t, "IXFR") {
@@ -52,6 +57,9 @@ func queryTools() []*tool {
 				d, err := c.program("dns-query", flags, append([]string{"@" + srv, c.str("name")}, c.strs("types")...)...)
 				if err != nil {
 					return nil, err
+				}
+				if others := c.notAsked(); len(others) > 0 {
+					d["system_resolvers_not_asked"] = others
 				}
 				faulty(d)
 				d["summary"], d["problem"] = querySummary(d)
@@ -65,11 +73,15 @@ func queryTools() []*tool {
 			in: props{
 				"name": argName("domain name"), "type": argType("record type").Def("A"),
 				"first_only": mcp.Bool("stop at the first server that answers in each zone: faster, sees less"),
-				"dnssec":     mcp.Bool("ask for DNSSEC records too"),
+				"dnssec":     mcp.Bool("ask for DNSSEC records too"), "root_server": argRoot(),
 			},
 			required: []string{"name"},
 			run: func(c *call) (map[string]any, error) {
-				flags := append(c.roots(), "-max-time=4m30s", "-strict")
+				flags, err := c.from()
+				if err != nil {
+					return nil, err
+				}
+				flags = append(flags, "-max-time=4m30s", "-strict")
 				c.opt(&flags, "first_only", "first")
 				c.opt(&flags, "dnssec", "dnssec")
 				c.v4(&flags)

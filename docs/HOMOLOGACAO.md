@@ -1,5 +1,13 @@
 # Homologação
 
+Execução de 26/12/2026, versão 1.23.0, com o BIND 9.20.32: **238 casos aprovados, nenhum reprovado**. Outros
+24 não se aplicam ao ambiente. Os casos novos conferem, com registros servidos pelo BIND, o valor esperado no
+`dns_probe` do `dns-mcp`, a mais e a menos, e ensaiam a troca da chave da raiz só com as ferramentas dele. Depois
+dela foi corrigido o texto que o `dns-mcp` dá sobre essa troca, e os casos dele foram repetidos. Na primeira
+repetição, o que pergunta a resolvedores públicos sobre a chave da raiz falhou no Mac e no Docker: o 1.1.1.1
+perdia consultas naquela hora, também as do `dig`. Repetidos de novo, passaram todos. A tabela no fim deste
+documento ainda é a da 1.15.2.
+
 Execução de 26/12/2026, versão 1.22.0, com o BIND 9.20.32: **235 casos aprovados, nenhum reprovado**. Outros
 23 não se aplicam ao ambiente. Os casos novos conferem as notas de cinco registros servidos pelo BIND, com o
 `dns-query -check`, e se o `dns-mcp` aponta os defeituosos com a correção. O caso das 23 zonas passou a

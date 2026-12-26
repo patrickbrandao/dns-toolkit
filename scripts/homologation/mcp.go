@@ -18,6 +18,8 @@ func mcpCases() []testCase {
 		{tool: "dns-mcp", name: "causa apontada em zonas defeituosas do laboratório", only: "docker", why: noLab, run: mcpLab},
 		{tool: "dns-mcp", name: "CAA com conta e método, no BIND", run: mcpCAA},
 		{tool: "dns-mcp", name: "registros defeituosos do BIND, com a nota", run: mcpRecords},
+		{tool: "dns-mcp", name: "valor esperado, a mais e a menos, no BIND", run: mcpExpect},
+		{tool: "dns-mcp", name: "ensaio da troca da chave da raiz, com âncoras próprias", only: "docker", why: noLab, run: mcpRollover},
 		{tool: "dns-mcp", name: "dns_health de zona real com DNSSEC quebrado", internet: true, slow: true, run: mcpHealth},
 		{tool: "dns-mcp", name: "chave da raiz em resolvedores públicos", internet: true, run: mcpRootKey},
 	}
@@ -181,6 +183,34 @@ func mcpRootKey(c *C) {
 		}
 	}
 	c.note("o 1.1.1.1 diz que confia na chave atual; o 8.8.8.8 não diz")
+}
+
+func mcpExpect(c *C) {
+	for _, x := range []struct {
+		expect string
+		code   int
+	}{
+		{`"expect":["0 .","10 www.open.test"],"expect_exact":true`, 0},
+		{`"expect":["0 ."]`, 0},
+		{`"expect":["0 ."],"expect_exact":true`, 1}, // there is another
+		{`"expect":["20 mx.open.test"]`, 1},
+	} {
+		r := c.tool("dns_probe", fmt.Sprintf(`{"server":%q,"names":["bad.open.test"],"record":"MX",%s}`, c.t.r.udp(), x.expect), x.code)
+		c.check(r.Problem == (x.code == 1), "%s: %+v", x.expect, r)
+	}
+	c.note("2 respostas certas aceitas; um valor a mais e um que falta, acusados")
+}
+
+func mcpRollover(c *C) {
+	script := `dns-mock -lab -root-rollover -port 5533 > /tmp/lab & sleep 1
+old=$(sed -n 's/^anchor: //p' /tmp/lab | head -1); new=$(sed -n 's/^anchor: //p' /tmp/lab | tail -1)
+for a in "$old\\n$new" "$new" "$old"; do
+  dns-mcp -call dns_validate -args "{\"name\":\"www.good.test\",\"root_server\":\"127.0.0.1:5533\",\"trust_anchors\":\"$a\"}" > /tmp/o; echo "@@ $?"
+done
+`
+	out, err := docker(c.ctx, "run", "--rm", "--label", label, image("bundle"), "sh", "-c", script)
+	c.check(err == nil && strings.Join(strings.Fields(strings.ReplaceAll(out, "@@", "")), " ") == "0 0 1", "%v: %s", err, clip(out))
+	c.note("segura com as duas âncoras e com a nova; falsa só com a antiga")
 }
 
 func mcpRecords(c *C) {

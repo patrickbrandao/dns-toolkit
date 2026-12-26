@@ -270,6 +270,10 @@ func health(c *call) (map[string]any, error) {
 	if d["findings"], err = plain(list); err != nil {
 		return nil, err
 	}
+	if s := look["record_scores"]; s != nil && !leaveOut["records"] {
+		d["record_scores"] = s
+		delete(look, "record_scores")
+	}
 	if len(failed) > 0 {
 		d["not_checked"] = failed
 	}

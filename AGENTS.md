@@ -203,7 +203,9 @@ the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 
 1. Create `internal/programs/<name>` with a testable function returning the exit code, register
    it in `programs.go`, call it from `cmd/<name>/main.go`, and put the logic in its own `internal/`
-   package on top of `internal/client`. Consider a tool for it in `internal/dnsmcp`. The Makefile finds the program by its directory.
+   package on top of `internal/client`. Consider a tool for it in `internal/dnsmcp`.
+   `coverage_test.go` there fails until each flag of every program is in a tool or in the list of those
+   left out, with the reason. The Makefile finds the program by its directory.
 2. Add a stage named `<name>` to the `Dockerfile`; `make docker` (also run in
    CI) fails without it. The bundle picks the program up by itself.
 3. Update the program tables in `README.md` and `docs/ROADMAP.md`.

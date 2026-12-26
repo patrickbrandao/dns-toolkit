@@ -11,6 +11,7 @@ FIRST CALL, by symptom
 - Certificate refused or not renewed: dns_caa (with authority, account and method if known), tls_check.
 - Is a record itself right (SPF, DMARC, CAA, TLSA, HTTPS...): dns_query or dns_overview, which give each record a score from 0 to 100; before publishing it, dns_record_check.
 - Before publishing a zone or a migration: dns_zonecheck, dns_change_review.
+- "Tell me if it changes": dns_monitor with expect and expect_exact, which also notices a value that someone added.
 - Audit: dns_compliance on each nameserver, dns_dangling with the names of cert_transparency, dns_nsec_walk.
 - Everything times out, or results look strange: dns_network_check, once.
 

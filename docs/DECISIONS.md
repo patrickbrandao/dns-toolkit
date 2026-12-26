@@ -281,3 +281,17 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   erradas de propósito; no `dns-mcp`, é sempre feito.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** os pesos esconderem um problema real, ou alguém depender de outra escala.
+
+## DEC-018 — 2026-12-26 — Toda opção de um programa está no dns-mcp ou numa lista do que ficou de fora
+
+- **Situação:** vigente
+- **Tarefa:** garantir que o dns-mcp tenha todos os recursos novos, pedida pelo responsável
+- **Contexto:** recursos entravam num programa e ninguém notava que faltavam no `dns-mcp`: foi assim com o
+  laboratório do `dns-mock` e com os valores esperados do `dns-monitor`.
+- **Opções consideradas:** conferir à mão a cada versão (já falhou); gerar os argumentos a partir das opções (um
+  agente veria centenas, a maioria sem uso para ele); um teste que obrigue a decidir.
+- **Decisão:** a terceira. `internal/dnsmcp/coverage_test.go` lê a ajuda de cada programa e falha quando uma opção
+  não está em nenhuma ferramenta nem na lista das que ficaram de fora, com o motivo. Ficam de fora, por
+  exemplo, arquivos, segredos e certificados do operador e o que só muda a aparência da saída.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** a lista crescer a ponto de esconder um recurso útil.

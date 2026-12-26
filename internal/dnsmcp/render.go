@@ -168,6 +168,7 @@ func verdict(o *outcome) (problem bool, summary string) {
 		if len(top) > 0 {
 			s += " — " + strings.Join(top, "; ")
 		}
+		s += lowest(d)
 		// The programs were asked to be strict, and their code counts warnings too.
 		return fail > 0 || d["inconclusive"] != nil && d["inconclusive"] != "", clip(s, 500)
 	}
@@ -176,6 +177,17 @@ func verdict(o *outcome) (problem bool, summary string) {
 		s = "done, and it reports a problem"
 	}
 	return code != 0 || problem, s
+}
+
+// lowest tells of the record with the lowest score, when it is not the best one.
+func lowest(d map[string]any) string {
+	scores, _ := d["record_scores"].(map[string]any)
+	list, _ := scores["records"].([]any)
+	if len(list) == 0 {
+		return ""
+	}
+	r, _ := list[0].(map[string]any)
+	return fmt.Sprintf(". Lowest score of a record: %d/100, %v %v", number(r["score"]), r["name"], r["type"])
 }
 
 func number(v any) int {

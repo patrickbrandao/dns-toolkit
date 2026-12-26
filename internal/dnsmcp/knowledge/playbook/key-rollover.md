@@ -21,3 +21,6 @@ Without cooperation: take the DS out, wait for its TTL, move, sign, publish the 
 With cooperation (RFC 8901): each provider publishes the keys of the other in its DNSKEY set, both DS are at the parent, the NS change, and only then the old ones go.
 
 Never change the NS to a provider with other keys while the old DS is at the parent. It is a very common outage of DNSSEC.
+
+## The key of the root
+The new key of the root (38696) signs alone since 11 October 2026, so a resolver that validates and does not trust it already fails for everything. On 11 January 2027 the old one (20326) is revoked. `dns_resolver_check` tells whether a resolver trusts the new one (38696), if it has the sentinel of RFC 8509. To see beforehand what happens: `dns_mock` with lab=true and root_rollover=true, and then `dns_keys` of "." and `dns_validate` of good.test, with root_server and trust_anchors (the two anchors are in the event of dns_mock with line=summary). With only the old anchor, everything there is bogus.

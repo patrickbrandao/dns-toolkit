@@ -12,6 +12,9 @@ dns-monitor -once 1.1.1.1 example.com
 # contínuo, a cada 10 segundos
 dns-monitor -interval 10s 1.1.1.1 example.com
 
+# falha também se a resposta não for exatamente esta
+dns-monitor -expect 192.0.2.10 -expect-exact 1.1.1.1 www.example.com
+
 # servidor autoritativo e seus domínios
 dns-monitor -kind authoritative ns1.example.com example.com example.org
 
@@ -22,9 +25,9 @@ dns-monitor -config monitor.json
 O arquivo de exemplo está em [examples/dns-monitor.json](examples/dns-monitor.json).
 
 Sem `-config`, as flags descrevem os servidores da linha de comando com as mesmas opções do arquivo:
-`-kind`, `-transport`, `-record`, `-max-latency`, `-failures`, `-tls-server-name`,
-`-doh-url` e `-insecure` ([Configuração](#configuração)). `expect` só existe no arquivo. `-verbose` escreve também cada
-verificação, não só as mudanças de estado.
+`-kind`, `-transport`, `-record`, `-expect` (repita para vários valores), `-expect-exact`, `-max-latency`,
+`-failures`, `-tls-server-name`, `-doh-url` e `-insecure` ([Configuração](#configuração)). `-verbose` escreve
+também cada verificação, não só as mudanças de estado.
 
 ## O que conta como falha
 
@@ -76,7 +79,7 @@ Os valores de `expect` são comparados como dados, não como texto: `2001:DB8:0:
 que não serve para o tipo é erro de configuração.
 
 Por padrão, um valor a mais na resposta não é falha. Para perceber um endereço que alguém acrescentou, por
-engano ou num ataque, use `"expect_exact": true`.
+engano ou num ataque, use `"expect_exact": true`, ou `-expect-exact`.
 
 ## Destinos
 

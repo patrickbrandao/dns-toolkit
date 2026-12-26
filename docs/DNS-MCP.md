@@ -120,12 +120,33 @@ de cada uma.
 | `external`, só com `atlas_key_file` | `dns_atlas` |
 
 `dns_query`, `dns_overview`, `dns_health`, `dns_change_review`, `dns_zonecheck` e `dns_record_check` conferem o
-conteúdo dos registros. Todas menos `dns_health`, que só lista os problemas, dão a cada um uma
+conteúdo dos registros e dão a cada um uma
 [nota de 0 a 100](DNS-ZONECHECK.md#nota-dos-registros). Em `dns_query`, `checks` traz só os registros com algo a
-dizer, e `records_judged`, quantos foram conferidos; só uma falha, não um aviso, conta como problema.
+dizer, e `records_judged`, quantos foram conferidos; só uma falha, não um aviso, conta como problema. Nas
+outras, `record_scores` traz a média e os piores registros, e o resumo cita o de menor nota.
+
+### Vigiar um valor
+
+`dns_probe` e `dns_monitor` aceitam `expect`, os valores que a resposta tem de ter, e `expect_exact`, que acusa
+também um valor a mais. É o modo de perceber que alguém mudou um registro:
+
+```bash
+dns-mcp -call dns_probe -args '{"server":"1.1.1.1","names":["www.example.com"],"expect":["192.0.2.10"],"expect_exact":true}'
+```
+
+### Laboratório e troca da chave da raiz
+
+`dns_mock` com `lab` sobe uma raiz, um TLD e 17 zonas, certas e quebradas (só no Linux ou no Docker). Com
+`root_rollover`, a raiz fica como a da internet a partir de 11/01/2027. `dns_delegation`, `dns_trace`,
+`dns_validate` e `dns_keys` usam o laboratório com `root_server` (`127.0.0.1:5533`), e as duas últimas aceitam
+`trust_anchors`, as âncoras que o `dns_mock` mostra ao iniciar. Com as duas âncoras, ou só com a nova, tudo é seguro;
+só com a antiga, tudo é falso.
+
+### Programas
 
 Os 17 programas do projeto estão dentro do binário: `dns-mcp run dns-query @1.1.1.1 example.com` é
-o mesmo que o próprio `dns-query`.
+o mesmo que o próprio `dns-query`. Um teste confere que cada opção deles está numa ferramenta ou numa lista, com o
+motivo, das que ficaram de fora: arquivos e certificados do operador, por exemplo.
 
 ### Serviços de terceiros
 

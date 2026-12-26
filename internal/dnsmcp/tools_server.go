@@ -25,7 +25,7 @@ func serverTools() []*tool {
 				"foreign_name": argName("name that the server does not serve, to test whether it resolves for anyone"),
 				"doh_url":      mcp.Str("DoH endpoint, if not https://<server>/dns-query").Max(300).Match(`^https://`),
 				"tls_name":     mcp.Str("name in the TLS certificate").Max(255), "insecure": mcp.Bool("accept any TLS certificate"),
-				"profile": argProfile(),
+				"dot_port": mcp.Int("port of DNS over TLS, if not 853", 1, 65535), "profile": argProfile(),
 			},
 			required: []string{"server", "names"},
 			run: func(c *call) (map[string]any, error) {
@@ -43,6 +43,7 @@ func serverTools() []*tool {
 				c.opt(&flags, "types", "types")
 				c.opt(&flags, "foreign_name", "open-resolver-name")
 				c.opt(&flags, "doh_url", "doh-url")
+				c.opt(&flags, "dot_port", "tls-port")
 				c.opt(&flags, "tls_name", "tls-server-name")
 				c.opt(&flags, "tls_name", "doh-server-name")
 				c.opt(&flags, "insecure", "insecure")
@@ -66,6 +67,7 @@ func serverTools() []*tool {
 func captureTools() []*tool {
 	view := func(more props) props {
 		p := props{
+			"ports":  mcp.Str("DNS ports in the capture, separated by commas; default 53").Max(100).Match(`^[0-9]+(,[0-9]+)*$`),
 			"filter": mcp.Enum("count only one kind", "a-for-a", "nxdomain", "qtype-any", "refused", "rfc1918-ptr", "servfail", "unknown-tlds"),
 			"host":   mcp.Str("only messages from or to this address or network").Max(50).Match(`^[0-9a-fA-F:./]+$`),
 			"name":   argName("only this name and those below it"), "type": argType("only questions of this type"),
@@ -81,7 +83,7 @@ func captureTools() []*tool {
 	}
 	flags := func(c *call) []string {
 		out := []string{}
-		for _, k := range []string{"filter", "host", "name", "type", "tables", "levels", "top", "anonymize"} {
+		for _, k := range []string{"filter", "host", "name", "type", "tables", "levels", "top", "anonymize", "ports"} {
 			c.opt(&out, k, k)
 		}
 		return out
@@ -186,6 +188,8 @@ func monitorTools() []*tool {
 		"kind":      mcp.Enum("what the server is", "recursive", "authoritative").Def("recursive"),
 		"transport": mcp.Enum("transport", "udp", "tcp", "dot", "doh").Def("udp"),
 		"record":    argType("record type to ask"), "max_latency_ms": mcp.Int("treat slower answers as failures", 1, 10000),
+		"expect":       mcp.Strs("values that the answer to every name must have, such as an address; only with kind=recursive", 50),
+		"expect_exact": mcp.Bool("a value that is not in expect is a failure too: notices what someone added by mistake or in an attack"),
 	}
 	flags := func(c *call) ([]string, []string, error) {
 		srv := c.str("server")
@@ -201,6 +205,10 @@ func monitorTools() []*tool {
 		}
 		out := []string{"-kind=" + c.str("kind"), "-transport=" + c.str("transport")}
 		c.opt(&out, "record", "record")
+		c.opt(&out, "expect_exact", "expect-exact")
+		for _, v := range c.strs("expect") {
+			out = append(out, "-expect="+v)
+		}
 		if n := c.num("max_latency_ms"); n > 0 {
 			out = append(out, "-max-latency="+strconv.Itoa(n)+"ms")
 		}
@@ -219,7 +227,7 @@ func monitorTools() []*tool {
 	return []*tool{
 		{
 			name: "dns_probe", title: "Probe once", group: "monitor", target: "server",
-			desc: "Asks a server for several names once and says which fail and how long each took. A quick health check.",
+			desc: "Asks a server for several names once and says which fail and how long each took. With expect, also whether the answer is the right one. A quick health check.",
 			in:   with(nil), required: []string{"server", "names"},
 			run: func(c *call) (map[string]any, error) {
 				f, words, err := flags(c)
@@ -246,7 +254,7 @@ func monitorTools() []*tool {
 		},
 		{
 			name: "dns_monitor", title: "Watch a server", group: "monitor", target: "server", forever: true,
-			desc: "Watches a server in the background until dns_job_cancel, and records when it fails and recovers. Returns a job_id; read the events with dns_job_get. It survives a restart of this server when there is a database.",
+			desc: "Watches a server in the background until dns_job_cancel, and records when it fails and recovers, or when an answer is not the one in expect. Returns a job_id; read the events with dns_job_get. It survives a restart of this server when there is a database.",
 			in: with(props{
 				"interval_s":  mcp.Int("time between probes", 5, 3600).Def(30),
 				"failures":    mcp.Int("failures in a row before it is reported", 1, 10).Def(2),
@@ -271,10 +279,13 @@ func monitorTools() []*tool {
 		},
 		{
 			name: "dns_mock", title: "Mock server", group: "lab", forever: true, local: true,
-			desc: "Starts a DNS server for tests on 127.0.0.1 of the machine of this server (UDP, TCP, DoT, DoH), able to misbehave on purpose, until dns_job_cancel. The first event has its addresses. For learning, and for testing the other tools.",
+			desc: "Starts a DNS server for tests on 127.0.0.1 of the machine of this server (UDP, TCP, DoT, DoH), able to misbehave on purpose, until dns_job_cancel. The first event has its addresses. For learning, and for testing the other tools. " +
+				"With lab=true it is instead a whole Internet in small (not on macOS): a root, a TLD and 17 zones, good and broken, for dns_delegation, dns_validate, dns_keys and dns_trace with root_server and trust_anchors.",
 			in: props{
-				"zone":   argName("zone that it serves").Def("example.test"),
-				"faults": mcp.Strs("ways to misbehave: drop=50, delay=200ms, servfail, refused, truncate, oversize, wrong-id, no-edns, reject-edns, badvers, unknown-option, unknown-flag, echo-flags, always-opt, clear-do, refuse-tcp", 16),
+				"zone":          argName("zone that it serves").Def("example.test"),
+				"faults":        mcp.Strs("ways to misbehave: drop=50, delay=200ms, servfail, refused, truncate, oversize, wrong-id, no-edns, reject-edns, badvers, unknown-option, unknown-flag, echo-flags, always-opt, clear-do, refuse-tcp", 16),
+				"lab":           mcp.Bool("the lab of zones instead of one zone; its root is 127.0.0.1:5533, and the event with line=summary has its trust anchors"),
+				"root_rollover": mcp.Bool("with lab: a root with a new key and the old one revoked, as that of the Internet from 11 January 2027; to rehearse it"),
 			},
 			run: func(c *call) (map[string]any, error) {
 				f := []string{"-host=127.0.0.1", "-zone=" + c.str("zone")}
@@ -284,7 +295,13 @@ func monitorTools() []*tool {
 					}
 				}
 				c.opt(&f, "faults", "fault")
-				c.say("serving %s", c.str("zone"))
+				c.opt(&f, "lab", "lab")
+				c.opt(&f, "root_rollover", "root-rollover")
+				if c.yes("lab") {
+					c.say("serving the lab")
+				} else {
+					c.say("serving %s", c.str("zone"))
+				}
 				if err := c.watch("dns-mock", c.event, f); err != nil {
 					return nil, err
 				}

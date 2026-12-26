@@ -43,7 +43,7 @@ func referenceTools() []*tool {
 		},
 		{
 			name: "dns_explain", title: "Explain a DNS term", group: "reference", target: "topic", local: true,
-			desc: "What a code or an identifier means and what to do about it: RCODEs (SERVFAIL), extended errors (EDE 9), record types, DNSSEC algorithms, header flags, and the check IDs of these tools (delegation.glue).",
+			desc: "What a code or an identifier means and what to do about it: RCODEs (SERVFAIL), extended errors (EDE 9), record types, DNSSEC algorithms, header flags, terms (glue, record score, DMARC), and the check IDs of these tools (delegation.glue).",
 			in:   props{"topic": mcp.Str("such as SERVFAIL, EDE 22, TLSA, algorithm 13, AD or ns.tcp").Max(100)}, required: []string{"topic"},
 			run: explain,
 		},

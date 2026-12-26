@@ -21,6 +21,8 @@ import (
 
 	"dnstoolkit/internal/answer"
 	"dnstoolkit/internal/cli"
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/mcp"
 	"dnstoolkit/internal/tsig"
 )
 
@@ -262,6 +264,40 @@ func (c *call) roots() []string {
 		flags = append(flags, "-port="+strconv.Itoa(d.Port))
 	}
 	return flags
+}
+
+const labRoot = "to use a lab instead of the Internet: address and port of its root server, such as 127.0.0.1:5533 of dns_mock with lab=true"
+
+func argRoot() *mcp.Schema { return mcp.Str(labRoot).Max(60).Match(`^[0-9a-fA-F:.\[\]]+$`) }
+
+func argAnchors() *mcp.Schema {
+	return mcp.Str("trust anchors to use instead of those of the Internet's root: DS or DNSKEY records, one on each line").Max(20000)
+}
+
+// from is roots for the tools where the client may name the root of a lab.
+func (c *call) from() ([]string, error) {
+	flags := c.roots()
+	if s := c.str("root_server"); s != "" {
+		host, port, err := client.ParseServer(s, 53)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := netip.ParseAddr(host); err != nil {
+			return nil, errors.New("root_server must be an address, not a name")
+		}
+		if err := c.reachable(host); err != nil {
+			return nil, err
+		}
+		flags = []string{c.timeout(), "-root=" + host, "-port=" + strconv.Itoa(port)}
+	}
+	if s := c.str("trust_anchors"); s != "" {
+		path, err := c.file("anchors", []byte(s))
+		if err != nil {
+			return nil, err
+		}
+		flags = append(flags, "-anchor="+path)
+	}
+	return flags, nil
 }
 
 // timeout is the flag of the programs that only ask a server.

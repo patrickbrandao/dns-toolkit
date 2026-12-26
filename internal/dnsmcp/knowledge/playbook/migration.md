@@ -3,7 +3,7 @@
 ## Before (at least one old TTL ahead)
 1. `dns_health`: keep the result_id of the state before.
 2. Get the whole zone: `dns_transfer` if allowed, or the export of the provider. `cert_transparency` helps to find forgotten names.
-3. `dns_zonecheck` on the new file, and `dns_change_review` between old and new.
+3. `dns_zonecheck` on the new file, and `dns_change_review` between old and new. Correct every record with a score below 50 before you go on: it does not work.
 4. Look for what does not travel: ALIAS/ANAME, redirects, geographic answers, dynamic names, DNSSEC keys, delegations of subzones.
 5. Lower the TTLs of what will change (300 s) and wait for the old TTL.
 6. DNSSEC on? See the playbook key-rollover: DS out first, or a joint move.
