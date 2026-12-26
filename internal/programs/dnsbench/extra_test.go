@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"dnstoolkit/internal/bench"
@@ -24,23 +25,42 @@ func TestRampAndUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Stop()
-	code, out, errOut := exec("-ramp", "2", "-qps", "40", "-duration", "400ms", srv.UDPAddr, "a.test")
-	if code != 0 || !strings.Contains(out, "holds 40/s") || !strings.Contains(out, "the limit was not reached") || !strings.Contains(out, "NOERROR 8") || strings.Contains(out, "were errors") {
-		t.Errorf("ramp: %d\n%s%s", code, out, errOut)
+	// The steps last one second: the ramp accepts 5% less than the rate, which in a shorter one is
+	// less than what a busy computer may delay.
+	ramp := func(more ...string) (int, string, string) {
+		return exec(append([]string{"-ramp", "2", "-qps", "40", "-duration", "2s"}, more...)...)
 	}
-	// Errors are answers: they do not stop the ramp, but it must say so.
-	code, out, _ = exec("-ramp", "2", "-qps", "40", "-duration", "400ms", srv.UDPAddr, "b.test")
-	if code != 0 || !strings.Contains(out, "REFUSED 4\n") || !strings.Contains(out, "at 40/s, 8 of the 8 answers were errors") {
-		t.Errorf("ramp of a refused name: %d\n%s", code, out)
+	var wg sync.WaitGroup
+	for _, f := range []func(){
+		func() {
+			code, out, errOut := ramp(srv.UDPAddr, "a.test")
+			if code != 0 || !strings.Contains(out, "holds 40/s") || !strings.Contains(out, "the limit was not reached") || !strings.Contains(out, "NOERROR 40") || strings.Contains(out, "were errors") {
+				t.Errorf("ramp: %d\n%s%s", code, out, errOut)
+			}
+		},
+		func() { // Errors are answers: they do not stop the ramp, but it must say so.
+			code, out, _ := ramp(srv.UDPAddr, "b.test")
+			if code != 0 || !strings.Contains(out, "REFUSED 20\n") || !strings.Contains(out, "at 40/s, 40 of the 40 answers were errors") {
+				t.Errorf("ramp of a refused name: %d\n%s", code, out)
+			}
+		},
+		func() {
+			if code, out, _ := ramp("-max-loss", "50", srv.UDPAddr, "a.test", "b.test"); code != 0 || strings.Contains(out, "were errors") {
+				t.Errorf("errors within the limit: %d\n%s", code, out)
+			}
+		},
+		func() {
+			code, out, _ := ramp("-json", srv.UDPAddr, "a.test")
+			var res bench.RampResult
+			if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 || res.HeldQPS != 40 || len(res.Steps) != 2 {
+				t.Errorf("ramp -json: %d %v\n%s", code, err, out)
+			}
+		},
+	} {
+		wg.Add(1)
+		go func(f func()) { defer wg.Done(); f() }(f)
 	}
-	if code, out, _ = exec("-ramp", "2", "-qps", "40", "-duration", "400ms", "-max-loss", "50", srv.UDPAddr, "a.test", "b.test"); code != 0 || strings.Contains(out, "were errors") {
-		t.Errorf("errors within the limit: %d\n%s", code, out)
-	}
-	code, out, _ = exec("-ramp", "2", "-qps", "40", "-duration", "400ms", "-json", srv.UDPAddr, "a.test")
-	var res bench.RampResult
-	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 || res.HeldQPS != 40 || len(res.Steps) != 2 {
-		t.Errorf("ramp -json: %d %v\n%s", code, err, out)
-	}
+	wg.Wait()
 	if code, out, _ := exec("-ramp", "2", "-qps", "10", "-duration", "200ms", "tcp://127.0.0.1:1", "a.test"); code != 1 || !strings.Contains(out, "even the first step") {
 		t.Errorf("dead server: %d\n%s", code, out)
 	}

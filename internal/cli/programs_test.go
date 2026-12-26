@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -205,7 +206,7 @@ func withLevel(t *testing.T, out string) int {
 // that does not end.
 func start(t *testing.T, path string, args []string) string {
 	t.Helper()
-	var out, errOut bytes.Buffer
+	out, errOut := firstWrite{began: make(chan struct{})}, bytes.Buffer{}
 	cmd := exec.Command(path, args...)
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(s, "NO_COLOR=") }), "TERM=xterm")
@@ -213,13 +214,33 @@ func start(t *testing.T, path string, args []string) string {
 		t.Fatal(err)
 	}
 	if strings.HasSuffix(path, "dns-mock") || slices.Contains(args, "-verbose") {
-		time.AfterFunc(500*time.Millisecond, func() { _ = cmd.Process.Signal(syscall.SIGTERM) })
+		// These end only when told to. Not before they are up: a busy computer may take long.
+		go func() {
+			select {
+			case <-out.began:
+				time.Sleep(300 * time.Millisecond)
+			case <-time.After(20 * time.Second):
+			}
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+		}()
 	}
 	_ = cmd.Wait()
 	if code := cmd.ProcessState.ExitCode(); code != 0 && code != 1 {
 		t.Errorf("%s %q = %d: %s", path, args, code, errOut.String())
 	}
-	return out.String()
+	return out.buf.String()
+}
+
+// firstWrite is a buffer that tells when something was written.
+type firstWrite struct {
+	buf   bytes.Buffer // not embedded: its ReadFrom would be used, and not Write
+	once  sync.Once
+	began chan struct{}
+}
+
+func (w *firstWrite) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.began) })
+	return w.buf.Write(p)
 }
 
 func check(format, out string) string {
