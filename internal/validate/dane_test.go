@@ -163,7 +163,8 @@ func TestDaneNotCompared(t *testing.T) {
 	for name, tc := range map[string]struct {
 		questions    []answer.Question
 		danes        []Dane
-		inconclusive string // how it starts
+		noDS         bool // no answer about that of free.x.test
+		inconclusive string
 		partial      bool
 		certificates string // the status of each dane.certificate
 	}{
@@ -178,8 +179,12 @@ func TestDaneNotCompared(t *testing.T) {
 		"with a question":       {questions: www, danes: []Dane{service("mail", "", refused)}, inconclusive: open + "mail.x.test:25", partial: true, certificates: "SKIP"},
 		"insecure":              {danes: []Dane{service("mail.free", "", refused)}, certificates: "SKIP"},
 		"insecure, no STARTTLS": {danes: []Dane{service("mail.free", "smtp", plain)}, certificates: "SKIP"},
+		"indeterminate":         {questions: www, danes: []Dane{service("mail.free", "", first)}, noDS: true, inconclusive: open + "mail.free.x.test:25", partial: true},
 	} {
 		v := &Validator{Anchors: anchors, Ask: func(_, n string, typ uint16) (*dnsmsg.Message, error) {
+			if tc.noDS && typ == dnsmsg.TypeDS && n == "free.x.test" {
+				return nil, syscall.ETIMEDOUT
+			}
 			from := signed
 			if strings.HasSuffix(n, "free.x.test") && typ != dnsmsg.TypeDS {
 				from = free

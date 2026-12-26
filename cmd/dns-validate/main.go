@@ -38,8 +38,8 @@ Examples:
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 // run returns 0 when the answers could be judged, whatever the result; 1 when
-// none could, or with -strict when one is bogus, one could not be judged or there
-// are warnings; and 2 on usage errors. A service of -dane whose TLSA records are
+// none could, or with -strict when one is bogus, there are warnings or a service of
+// -dane could not be judged; and 2 on usage errors. A service whose TLSA records are
 // good is judged when its certificate is compared with them.
 func run(args []string, stdout, stderr io.Writer) int {
 	a := cli.New(prog, "DNSSEC validation", usage, stdout, stderr)

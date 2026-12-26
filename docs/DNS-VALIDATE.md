@@ -43,7 +43,7 @@ Códigos de saída: como no resto do projeto, DNSSEC é informativo. `0` = houve
 
 Com `-dane`, um TLSA seguro é só metade da conferência: se nenhum certificado foi comparado (porta
 bloqueada, servidor fora do ar, erro no TLS, host sem endereço ou prazo vencido), a linha sai `SKIP` e o
-veredito é `inconclusive`, com o nome do serviço. A saída é `1` quando nada do que foi pedido teve
+veredito é `inconclusive`, com o nome do serviço. O mesmo vale para um TLSA `indeterminate`. A saída é `1` quando nada do que foi pedido teve
 conclusão. Quando outro serviço ou outra pergunta teve, é `0`, ou `1` com `-strict`. Basta um endereço
 do serviço comparado para haver conclusão, e uma falha em qualquer verificação prevalece sobre o
 `inconclusive`. Muitas redes bloqueiam a saída para a porta 25.

@@ -156,7 +156,7 @@ func Run(cfg Config) (*report.Report, []Outcome) {
 			}
 		}
 		switch {
-		case len(records) == 0 && (a.Status == Bogus || a.Status == Indeterminate):
+		case a.Status == Indeterminate || len(records) == 0 && a.Status == Bogus:
 			add(chkTLSA, d.Owner(), report.StatusSkip, "not known: the answer is %s: %s", a.Status, a.Reason)
 			if a.Status == Indeterminate {
 				open = append(open, service)

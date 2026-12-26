@@ -191,10 +191,8 @@ func TestLimit(t *testing.T) {
 				if res.Outcome != Answer && (res.Outcome != Failed || !res.TimedOut) {
 					t.Errorf("%s, late=%d: %+v", name, late, res)
 				}
-				for _, p := range res.Problems {
-					if !strings.Contains(p, iterate.ErrDeadline.Error()) && !strings.HasPrefix(p, "no server of zone") {
-						t.Errorf("%s, late=%d: %s", name, late, p)
-					}
+				if len(res.Problems) != 0 {
+					t.Errorf("%s, late=%d: %q", name, late, res.Problems)
 				}
 			}
 		}

@@ -51,8 +51,8 @@ Flags próprias: `-axfr`, `-tsig`, `-tsig-file`, `-live`, `-root`, `-port`, `-pr
 `-expires`, `-no-include`, `-max-time` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
 
 Com `-live`, `-max-time` (padrão `10m`) limita todas as perguntas aos servidores, contadas a partir da
-primeira: a transferência e as conferências locais não gastam o prazo. O que faltou sai `SKIP`, com o
-nome `time limit` e a quantidade, nunca como falha da zona, e não muda o código de saída, nem com
+primeira: a transferência e as conferências locais não gastam o prazo. O que faltou sai `SKIP`, com
+esse motivo, nunca como falha da zona, e não muda o código de saída, nem com
 `-strict`. O que já tinha sido achado continua valendo. Cada consulta de `-live` espera 3 s;
 `-timeout` vale para a transferência.
 

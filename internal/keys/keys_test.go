@@ -321,6 +321,9 @@ func TestLimit(t *testing.T) {
 		if (keys == 0) != (r.Inconclusive != "") || (keys == 0) != (r.Find("keys.present").Status == report.StatusSkip) {
 			t.Errorf("late=%d, %d answers with keys: %q, %s", late, keys, r.Inconclusive, summary(r))
 		}
+		if same := r.Find("keys.consistent"); keys == 1 && (same.Status != report.StatusSkip || !strings.HasPrefix(same.Detail, "1 of 2 servers not asked")) {
+			t.Errorf("late=%d, one server of two: %+v", late, same)
+		}
 		if asked < late { // it ended before
 			if late < 8 || r.Find("cds.state").Status != report.StatusInfo {
 				t.Errorf("in time: %d questions, %s", asked, summary(r))

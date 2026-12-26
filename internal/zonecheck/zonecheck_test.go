@@ -660,3 +660,73 @@ func TestLiveLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestVouched(t *testing.T) {
+	from, to := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	a, b := dnssec.NewSigner("a", from, to), dnssec.NewSigner("b", from, to)
+	revoked := dnssec.NewSigner("a", from, to)
+	revoked.Key = withFlags(t, a.Key, dnssec.FlagZone|dnssec.FlagSEP|0x80)
+	keys := func(signer *dnssec.Signer, list ...dnssec.Key) *dnssec.RRset {
+		var rrs []dnsmsg.RR
+		for _, k := range list {
+			rrs = append(rrs, dnsmsg.RR{Name: "x", Type: dnsmsg.TypeDNSKEY, Class: dnsmsg.ClassIN, TTL: 300, Data: k.Raw})
+		}
+		sets, err := dnssec.Group(append(rrs, signKeys(t, rrs, "x", signer)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sets[0]
+	}
+	ds := func(k dnssec.Key, digest uint8) []byte {
+		sum, ok := dnsmsg.DSDigest("x", k.Raw, digest)
+		if !ok {
+			sum = make([]byte, 32)
+		}
+		return append([]byte{byte(k.Tag >> 8), byte(k.Tag), k.Algorithm, digest}, sum...)
+	}
+	const other = 6 // a digest that is not supported here
+	for name, tc := range map[string]struct {
+		ds                  [][]byte
+		keys                *dnssec.RRset
+		match, entry, known bool
+	}{
+		"it signs":                        {[][]byte{ds(a.Key, 2)}, keys(a, a.Key, b.Key), true, true, true},
+		"another signs":                   {[][]byte{ds(b.Key, 2)}, keys(a, a.Key, b.Key), true, false, true},
+		"it signs, but is revoked":        {[][]byte{ds(revoked.Key, 2)}, keys(revoked, revoked.Key, b.Key), true, false, true},
+		"another signs, and may have one": {[][]byte{ds(b.Key, 2), ds(a.Key, other)}, keys(a, a.Key, b.Key), true, false, false},
+		"no key":                          {[][]byte{ds(b.Key, 2)}, keys(a, a.Key), false, false, true},
+	} {
+		if match, entry, known := vouched("x", tc.ds, tc.keys); match != tc.match || entry != tc.entry || known != tc.known {
+			t.Errorf("%s: match=%v entry=%v known=%v", name, match, entry, known)
+		}
+	}
+}
+
+// A zone from a transfer may list any number of nameservers for a child.
+func TestLiveChildWithManyServers(t *testing.T) {
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: ".", Records: "@ SOA ns1.x h.x 1 2 1 9 60\n@ NS ns1.x\nx NS ns1.x\nns1.x A 192.0.2.1"},
+		mockdns.Zone{Name: "x", Records: "@ SOA ns1.x h.x 1 2 1 9 60\n@ NS ns1.x\nns1.x A 192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	asked := map[string]bool{}
+	exchange := func(_ netip.Addr, _ string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.HasPrefix(spec.Name, "none") {
+			asked[dnsmsg.LowerName(spec.Name)] = true
+		}
+		return a.Exchange(spec)
+	}
+	text := "$TTL 300\n@ SOA ns1 h 1 7200 3600 1209600 3600\n@ NS ns1\nns1 A 192.0.2.1\n"
+	for i := 0; i < iterate.MaxNS+20; i++ {
+		text += fmt.Sprintf("y NS none%d\n", i)
+	}
+	records, errs := zonefile.Parse(strings.NewReader(text), "zone", "x", false)
+	runChecked(t, Config{Zone: "x", Records: records, Errors: errs, Live: &Live{Walker: &iterate.Walker{Exchange: exchange,
+		Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr("192.0.2.1")}}}}})
+	if len(asked) == 0 || len(asked) > iterate.MaxNS {
+		t.Errorf("asked for the addresses of %d nameservers", len(asked))
+	}
+}

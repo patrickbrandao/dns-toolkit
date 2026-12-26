@@ -88,30 +88,26 @@ func Run(cfg Config) *Result {
 	var missing []Response
 	for len(res.Steps) < maxSteps {
 		if cfg.Limit.Over() {
-			problem("%s: not asked: %v", zone, iterate.ErrDeadline)
 			res.TimedOut = true
 			return res
 		}
 		step := Step{Zone: zone, Responses: append(ask(cfg, zone, servers), missing...)}
 		res.Steps, res.Zone = append(res.Steps, step), zone
 		votes := map[string]int{}
-		unasked := 0
 		for _, r := range step.Responses {
 			switch r.Outcome {
 			case NotAsked:
-				unasked++
+				res.TimedOut = true // not a problem of the server
 			case Failed, Lame:
 				problem("%s: %s: %s", zone, name(r), r.Detail)
 			default:
 				votes[r.key]++
 			}
 		}
-		if unasked > 0 {
-			problem("%s: %d server(s) not asked: %v", zone, unasked, iterate.ErrDeadline)
-			res.TimedOut = true
-		}
 		if len(votes) == 0 {
-			problem("no server of zone %s gave a usable response", zone)
+			if !res.TimedOut {
+				problem("no server of zone %s gave a usable response", zone)
+			}
 			return res
 		}
 		best := winner(votes)

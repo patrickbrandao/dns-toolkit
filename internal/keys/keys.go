@@ -613,6 +613,9 @@ func (c *run) sync(ds *dnssec.RRset, keys []dnssec.Key) {
 	cds, _, err1 := c.fetch(c.zone, dnsmsg.TypeCDS, chkCDSSame)
 	ck, _, err2 := c.fetch(c.zone, dnsmsg.TypeCDNSKEY, chkCDSSame)
 	if err1 != nil || err2 != nil {
+		if errors.Is(err1, iterate.ErrDeadline) {
+			err2 = nil // the same
+		}
 		c.add(chkCDS, "", report.StatusSkip, "%v", errors.Join(err1, err2))
 		return
 	}

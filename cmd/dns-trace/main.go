@@ -128,6 +128,9 @@ func printText(p *ui.Printer, w io.Writer, res *trace.Result) {
 	for _, s := range res.Problems {
 		fmt.Fprintln(w, p.Mark(report.StatusWarn, s))
 	}
+	if res.TimedOut && res.Outcome != trace.Failed {
+		fmt.Fprintln(w, p.Mark(report.StatusSkip, "some servers were not asked: the time limit of the whole run is over (see -max-time)"))
+	}
 	switch res.Outcome {
 	case trace.Answer:
 		fmt.Fprintln(w, p.Mark(report.StatusPass, "answered by zone "+dnsmsg.Dotted(res.Zone)))

@@ -142,7 +142,8 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   vários `-dane`, ou com perguntas junto, um serviço sem comparação já deixa o veredito inconclusivo, com
   o nome dele, mas a saída só é 1 com `-strict`. Basta um endereço comparado para haver conclusão. Falta de
   STARTTLS com TLSA seguro é FAIL em `dane.certificate` (RFC 7672 §2.2), sem mudar a saída padrão. A linha
-  SKIP continua SKIP.
+  SKIP continua SKIP, e um TLSA `indeterminate` também é SKIP em `dane.tlsa`, não FAIL: o que não se pôde
+  provar não é defeito do serviço.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** quem usa vários `-dane` sem `-strict` esperar saída 1 com um só inalcançável.
 
