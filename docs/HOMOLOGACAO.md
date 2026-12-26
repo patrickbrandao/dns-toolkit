@@ -1,5 +1,11 @@
 # Homologação
 
+Execução de 25/12/2026, código da versão 1.17.0 (ainda com o número 1.16.0), com o BIND 9.20.32: **211
+casos aprovados, nenhum reprovado**. Outros 19 não se aplicam ao ambiente. Os casos novos conferem o
+`-max-time` do `dns-trace`, `dns-keys`, `dns-zonecheck -live` e `dns-propagation`, o Ctrl-C deste último, o
+`dns-validate -dane` sem certificado para comparar e o `dns-delegation` com TCP que só devolve erro. A
+tabela no fim deste documento ainda é a da 1.15.2.
+
 Execução de 25/12/2026, código da versão 1.16.0 (ainda com o número 1.15.7), com o BIND 9.20.32: **200
 casos aprovados, nenhum reprovado**. Outros 18 não se aplicam ao ambiente. Os casos novos conferem as
 correções desta versão, entre elas a falha simulada `refuse-tcp`. A tabela no fim deste documento ainda
