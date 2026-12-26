@@ -1,11 +1,17 @@
 # Homologação
 
+Execução de 26/12/2026, versão 1.23.1, com o BIND 9.20.32: só os casos do `dns-mcp`, o único programa que mudou.
+**19 aprovados, nenhum reprovado**; 3 não se aplicam ao ambiente. Uma correção é de um pedido recusado quando o
+cliente repetia o número do anterior no instante em que a resposta chegava. A outra é do caso que falhou às vezes
+na 1.23.0: quando os servidores de `dnssec-failed.org` demoravam, o `dns_resolver_check` deixava de conferir a
+chave da raiz, que não depende deles.
+
 Execução de 26/12/2026, versão 1.23.0, com o BIND 9.20.32: **238 casos aprovados, nenhum reprovado**. Outros
 24 não se aplicam ao ambiente. Os casos novos conferem, com registros servidos pelo BIND, o valor esperado no
 `dns_probe` do `dns-mcp`, a mais e a menos, e ensaiam a troca da chave da raiz só com as ferramentas dele. Depois
 dela foi corrigido o texto que o `dns-mcp` dá sobre essa troca, e os casos dele foram repetidos. Na primeira
-repetição, o que pergunta a resolvedores públicos sobre a chave da raiz falhou no Mac e no Docker: o 1.1.1.1
-perdia consultas naquela hora, também as do `dig`. Repetidos de novo, passaram todos. A tabela no fim deste
+repetição, o que pergunta a resolvedores públicos sobre a chave da raiz falhou no Mac e no Docker. Repetidos de
+novo, passaram todos; a causa foi corrigida na 1.23.1. A tabela no fim deste
 documento ainda é a da 1.15.2.
 
 Execução de 26/12/2026, versão 1.22.0, com o BIND 9.20.32: **235 casos aprovados, nenhum reprovado**. Outros

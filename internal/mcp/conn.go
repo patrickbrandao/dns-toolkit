@@ -101,12 +101,15 @@ func (c *conn) receive(ctx context.Context, data []byte) {
 	}
 	go func() {
 		defer c.wg.Done()
-		defer func() {
+		// The id is free before the answer leaves: the client may use it again as soon as it
+		// reads the answer. Only once, not to free the id of the request that comes next.
+		release := sync.OnceFunc(func() {
 			cancel()
 			c.mu.Lock()
 			delete(c.running, id)
 			c.mu.Unlock()
-		}()
+		})
+		defer release()
 		by := caller{principal: c.principal, client: client, notify: func(method string, params any) {
 			if ctx.Err() == nil {
 				_ = c.send(notification{"2.0", method, params})
@@ -114,6 +117,7 @@ func (c *conn) receive(ctx context.Context, data []byte) {
 		}}
 		if m.Method == "subscriptions/listen" {
 			if err := c.server.listen(ctx, by, m, c.send); err != nil {
+				release()
 				_ = c.send(response{JSONRPC: "2.0", ID: m.ID, Error: err})
 			}
 			return
@@ -122,6 +126,7 @@ func (c *conn) receive(ctx context.Context, data []byte) {
 		if ctx.Err() != nil || result == nil && err == nil {
 			return
 		}
+		release()
 		_ = c.send(response{"2.0", m.ID, result, err})
 	}()
 }

@@ -654,3 +654,39 @@ func TestSchema(t *testing.T) {
 		t.Errorf("schema: %s", data)
 	}
 }
+
+// A client may use an id again as soon as it reads the answer to it.
+func TestIDIsFreeWhenTheAnswerLeaves(t *testing.T) {
+	s, _, _ := newServer()
+	const ping = `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+	left, refused := 50, 0
+	done := make(chan struct{})
+	var c *conn
+	c = &conn{server: s, write: func(v any) error {
+		if r, ok := v.(response); ok && r.Error != nil {
+			refused++
+		}
+		if left--; left > 0 {
+			// The answer is with the client now, before write returns to who sent it.
+			next := make(chan struct{})
+			go func() { c.receive(context.Background(), []byte(ping)); close(next) }()
+			select {
+			case <-next:
+			case <-time.After(50 * time.Millisecond): // it waits to refuse
+			}
+		} else if left == 0 {
+			close(done)
+		}
+		return nil
+	}}
+	c.receive(context.Background(), []byte(ping))
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("answers are missing")
+	}
+	c.wait()
+	if refused > 0 {
+		t.Errorf("%d of 50 requests refused", refused)
+	}
+}

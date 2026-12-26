@@ -109,6 +109,7 @@ func (b *builder) validation(q asker, p Probes) {
 	switch {
 	case err != nil || err3 != nil:
 		b.add("resolver.dnssec", title, "", skip, false, ref, "the questions about the test names failed")
+		b.rootKeys(q) // they ask nothing of the test names, whose servers may be slow
 	case bad.ExtRcode() == dnsmsg.RcodeNoError:
 		b.add("resolver.dnssec", title, "", warn, false, ref, "it does not: %s, which has broken signatures on purpose, got an answer. Forged answers would be accepted", p.Broken)
 	case bad.ExtRcode() == dnsmsg.RcodeServFail && err2 == nil && open.ExtRcode() == dnsmsg.RcodeNoError:
@@ -120,6 +121,7 @@ func (b *builder) validation(q asker, p Probes) {
 		b.rootKeys(q)
 	default:
 		b.add("resolver.dnssec", title, "", info, false, ref, "not clear: %s gives %s, also without checking", p.Broken, bad.ExtendedRcodeName())
+		b.rootKeys(q)
 	}
 	if err == nil && bad.ExtRcode() == dnsmsg.RcodeServFail {
 		if text := EDE(bad); text != "" {

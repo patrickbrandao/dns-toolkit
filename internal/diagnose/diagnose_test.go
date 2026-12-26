@@ -144,6 +144,20 @@ func TestResolver(t *testing.T) {
 	if x := Resolver("x", fakeResolver(t, true, true, "38696"), DefaultProbes).Find("resolver.root-key"); x != nil {
 		t.Errorf("a resolver that does not validate has no anchor to judge: %+v", x)
 	}
+	// The servers of the test names are of others, and may be slow: the key is judged all the same.
+	for _, onlyCD := range []bool{false, true} {
+		for trusted, want := range map[string]string{"38696": "PASS", "20326": "FAIL"} {
+			ask := fakeResolver(t, false, false, trusted)
+			slow := func(transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+				if spec.Name == DefaultProbes.Broken && (spec.CD || !onlyCD) {
+					return nil, 0, errors.New("timeout")
+				}
+				return ask(transport, spec)
+			}
+			dnssec := map[bool]string{false: "SKIP", true: "INFO"}[onlyCD]
+			expect(t, Resolver("x", slow, DefaultProbes), map[string]string{"resolver.dnssec": dnssec, "resolver.root-key": want})
+		}
+	}
 	dead := func(string, client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
 		return nil, 0, errors.New("timeout")
 	}
