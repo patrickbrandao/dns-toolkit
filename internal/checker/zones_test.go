@@ -241,14 +241,22 @@ func TestTCPAfterTruncation(t *testing.T) {
 			}
 		}
 		// The mock does not tell the transports apart, so each has a server, on one port.
-		udp, err := mockdns.Start(mockdns.Options{UDP: true, Handler: handler(func(*dnsmsg.Message) {}), Faults: mockdns.Faults{Truncate: true}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		host, port := splitHostPort(t, udp.UDPAddr)
-		tcp, err := mockdns.Start(mockdns.Options{TCP: true, TCPPort: port, Handler: handler(tc.change)})
-		if err != nil {
-			t.Fatal(err)
+		// Another program may have the TCP port of the same number: then try another one.
+		var udp, tcp *mockdns.Server
+		var host string
+		var port int
+		for i := 1; tcp == nil; i++ {
+			var err error
+			if udp, err = mockdns.Start(mockdns.Options{UDP: true, Handler: handler(func(*dnsmsg.Message) {}), Faults: mockdns.Faults{Truncate: true}}); err != nil {
+				t.Fatal(err)
+			}
+			host, port = splitHostPort(t, udp.UDPAddr)
+			if tcp, err = mockdns.Start(mockdns.Options{TCP: true, TCPPort: port, Handler: handler(tc.change)}); err != nil {
+				defer udp.Stop() // only now, so that the next attempt gets another port
+				if tcp = nil; i == 20 {
+					t.Fatal(err)
+				}
+			}
 		}
 		r := runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/", Timeout: 2 * time.Second, Names: []string{"a.test"}, Types: []uint16{1}, Samples: 1})
 		udp.Stop()
