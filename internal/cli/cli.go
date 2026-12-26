@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -178,19 +179,34 @@ func (c *Conn) Server(s string) (answer.Server, error) {
 	return srv, nil
 }
 
-// SystemServer is the first nameserver of /etc/resolv.conf.
-func SystemServer() (string, error) {
+// SystemServer is the first nameserver of /etc/resolv.conf. The others, that a program
+// would only ask when the first one does not answer, are in others.
+func SystemServer() (first string, others []string, err error) {
 	const file = "/etc/resolv.conf"
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return "", fmt.Errorf("no server given and the system's is unknown: %w", err)
+		return "", nil, fmt.Errorf("no server given and the system's is unknown: %w", err)
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if f := strings.Fields(line); len(f) > 1 && f[0] == "nameserver" {
-			return f[1], nil
+	all := nameservers(string(data))
+	if len(all) == 0 {
+		return "", nil, fmt.Errorf("no server given and %s has none", file)
+	}
+	return all[0], all[1:], nil
+}
+
+func nameservers(conf string) []string {
+	var out []string
+	for _, line := range strings.Split(conf, "\n") {
+		if f := strings.Fields(line); len(f) > 1 && f[0] == "nameserver" && !slices.Contains(out, f[1]) {
+			out = append(out, f[1])
 		}
 	}
-	return "", fmt.Errorf("no server given and %s has none", file)
+	return out
+}
+
+// NotAsked says that only the first server of the system was used.
+func NotAsked(first string, others []string) string {
+	return fmt.Sprintf("only %s was asked: the system also has %s, not tested", first, strings.Join(others, ", "))
 }
 
 // ReadLines returns the lines of a file, or of stdin for "-".

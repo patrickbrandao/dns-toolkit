@@ -209,3 +209,30 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   ficam desligados, e o Atlas só existe com a chave dele. `targets.deny` vale na hora da conexão.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** houver pedido de mais isolamento entre chaves, como redes permitidas a cada uma.
+
+## DEC-013 — 2026-12-26 — `delegation.sibling-glue` segue a regra do BIND e não muda o código de saída
+
+- **Situação:** vigente
+- **Tarefa:** correções da pesquisa de recursos que faltavam, pedidas pelo responsável
+- **Contexto:** o BIND 9.18 e o 9.20 deixaram de confiar no glue de zonas irmãs em outubro de 2025. A RFC
+  9471 §3.2 não obriga o pai a enviá-lo, e o ramo de desenvolvimento do BIND voltou a aceitá-lo.
+- **Opções consideradas:** não verificar (a zona falha em boa parte dos resolvedores e nada avisa); tornar
+  obrigatória (nenhuma RFC proíbe essa dependência); recusar todo glue fora da zona, sem guardar o que já foi
+  aceito (acusava zonas boas, porque `.com` e `.net` dependem uma da outra).
+- **Decisão:** verificação opcional, sem palavra da RFC. O glue aceito numa delegação vale para as outras,
+  como no BIND. Conferida com o BIND 9.20.32 na homologação.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** uma versão estável do BIND voltar a aceitar esse glue, ou outro resolvedor o recusar.
+
+## DEC-014 — 2026-12-26 — A sentinela da raiz usa nomes direto na raiz
+
+- **Situação:** vigente
+- **Tarefa:** a mesma da DEC-013
+- **Contexto:** a RFC 8509 permite perguntar a um resolvedor em que chaves da raiz ele confia, com nomes
+  especiais em qualquer zona assinada.
+- **Opções consideradas:** uma zona de terceiros feita para isso (depende dela e conta a ela quem testa);
+  uma zona do projeto (mais uma coisa para manter); nomes direto na raiz, que não existem.
+- **Decisão:** nomes direto na raiz. O resolvedor precisa só de uma resposta segura, e a prova de que o nome não
+  existe também é. Quem não tem a sentinela sai como informação, nunca como falha.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** algum resolvedor só aplicar a sentinela a nomes que existem.

@@ -98,6 +98,11 @@ func evaluate(s sensor.Sensor, target string, m *dnsmsg.Message, lat time.Durati
 		if want, missing := answer.Missing(typ, got, s.Expect); missing {
 			return fmt.Sprintf("expected value %q is missing from the answer", want)
 		}
+		if s.ExpectExact {
+			if value, extra := answer.Missing(typ, s.Expect, got); extra {
+				return fmt.Sprintf("value %.80q is in the answer and was not expected", value)
+			}
+		}
 	}
 	if max := time.Duration(s.MaxLatency); max > 0 && lat > max {
 		return fmt.Sprintf("latency %.1f ms exceeds the %s limit", report.Millis(lat), max)

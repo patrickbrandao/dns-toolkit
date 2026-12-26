@@ -1,21 +1,5 @@
 package diagnose
 
-// EDEName is the name of an extended error of the DNS (RFC 8914 and the registry of
-// IANA).
-func EDEName(code int) string {
-	if code >= 0 && code < len(edeNames) {
-		return edeNames[code]
-	}
-	return "unassigned"
-}
-
-var edeNames = []string{"Other Error", "Unsupported DNSKEY Algorithm", "Unsupported DS Digest Type", "Stale Answer", "Forged Answer",
-	"DNSSEC Indeterminate", "DNSSEC Bogus", "Signature Expired", "Signature Not Yet Valid", "DNSKEY Missing", "RRSIGs Missing",
-	"No Zone Key Bit Set", "NSEC Missing", "Cached Error", "Not Ready", "Blocked", "Censored", "Filtered", "Prohibited",
-	"Stale NXDOMAIN Answer", "Not Authoritative", "Not Supported", "No Reachable Authority", "Network Error", "Invalid Data",
-	"Signature Expired before Valid", "Too Early", "Unsupported NSEC3 Iterations Value", "Unable to conform to policy", "Synthesized",
-	"Invalid Query Type"}
-
 // provider tells who runs a service from the name of its server.
 type provider struct{ suffix, name string }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -263,21 +264,46 @@ func CheckCAA(r *lookup.Resolver, name, ca string) (*report.Report, CAA) {
 	case len(out.Issue) == 0:
 		b.add("caa.records", title, name, info, false, ref, "the CAA of %s does not limit who issues", out.FoundAt)
 	default:
-		b.add("caa.records", title, name, pass, false, ref, "from %s: %s", out.FoundAt, strings.Join(out.Issue, ", "))
+		more := ""
+		if p := caaParameters(append(append([]string(nil), out.Issue...), out.Wildcard...)); len(p) > 0 {
+			more = "; not checked here: " + strings.Join(p, ", ") + ", which may limit it further (RFC 8657)"
+		}
+		b.add("caa.records", title, name, pass, false, ref, "from %s: %s%s", out.FoundAt, strings.Join(out.Issue, ", "), more)
 	}
 	if ca = strings.ToLower(ca); ca != "" && len(out.Issue) > 0 {
-		ok := false
+		ok, free := false, false
+		var with []string
 		for _, v := range out.Issue {
-			d, _, _ := strings.Cut(v, ";")
-			ok = ok || strings.TrimSpace(strings.ToLower(d)) == ca
+			if d, _, _ := strings.Cut(v, ";"); strings.TrimSpace(strings.ToLower(d)) == ca {
+				p := caaParameters([]string{v})
+				ok, free, with = true, free || len(p) == 0, append(with, p...)
+			}
 		}
-		if ok {
+		if ok && !free {
+			b.add("caa.allowed", "The authority asked may issue", name, pass, true, ref, "%s, but only under conditions that were not checked here: %s", ca, strings.Join(with, ", "))
+		} else if ok {
 			b.add("caa.allowed", "The authority asked may issue", name, pass, true, ref, "%s", ca)
 		} else {
 			b.add("caa.allowed", "The authority asked may issue", name, fail, true, ref, "%s is not in the list, and will refuse", ca)
 		}
 	}
 	return b.end(), out
+}
+
+// caaParameters are the names of what comes after the authority in the values of issue
+// and issuewild, such as accounturi and validationmethods (RFC 8657).
+func caaParameters(values []string) []string {
+	var out []string
+	for _, v := range values {
+		_, params, _ := strings.Cut(v, ";")
+		for _, p := range strings.Split(params, ";") {
+			tag, _, _ := strings.Cut(p, "=")
+			if tag = client.Clean(strings.ToLower(strings.TrimSpace(tag))); tag != "" && !slices.Contains(out, tag) {
+				out = append(out, tag)
+			}
+		}
+	}
+	return out
 }
 
 // Dangling looks for names that point to something that does not exist any more, which

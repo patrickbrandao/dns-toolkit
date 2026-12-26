@@ -291,7 +291,7 @@ func explain(c *call) (map[string]any, error) {
 		return len(fields) == 1
 	}
 	if n >= 0 && about("ede", "extended") {
-		if name := diagnose.EDEName(n); name != "unassigned" {
+		if name := dnsmsg.EDEName(n); name != "" {
 			m := map[string]any{"code": n, "name": name}
 			if s := edeHelp[n]; s != "" {
 				m["meaning"] = s

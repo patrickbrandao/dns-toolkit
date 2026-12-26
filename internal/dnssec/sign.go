@@ -28,6 +28,14 @@ func NewSigner(seed string, from, to time.Time) *Signer {
 	return &Signer{private, key, from, to}
 }
 
+// WithFlags is the same key with other flags, and so with another tag: FlagZone makes it
+// a ZSK, and FlagZone|FlagSEP|FlagRevoke a KSK that was revoked (RFC 5011).
+func (s *Signer) WithFlags(flags uint16) *Signer {
+	out := *s
+	out.Key, _ = ParseKey(append([]byte{byte(flags >> 8), byte(flags)}, s.Key.Raw[2:]...))
+	return &out
+}
+
 // Sign returns the RRSIG of a set, whose Data must not be compressed.
 func (s *Signer) Sign(set *RRset, zone string) (dnsmsg.RR, error) {
 	b := binary.BigEndian.AppendUint16(nil, set.Type)

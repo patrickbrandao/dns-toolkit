@@ -18,6 +18,9 @@ dns-query -opcode notify @192.0.2.54 example.com SOA
 dns-query -pipeline -file nomes.txt @tcp://192.0.2.53   # tudo em uma conexão
 ```
 
+Sem `@servidor`, só o primeiro `nameserver` do `/etc/resolv.conf` é usado. Se houver outros, uma nota em
+stderr diz quais não foram consultados; com `-short` ela não aparece.
+
 O arquivo de nomes tem o formato do [`dns-compare`](DNS-COMPARE.md).
 
 Com DoH, redirecionamentos entre endereços `https://` são seguidos. Um redirecionamento para

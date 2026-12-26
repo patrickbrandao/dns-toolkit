@@ -12,6 +12,13 @@ import (
 	"dnstoolkit/internal/report"
 )
 
+func TestNameservers(t *testing.T) {
+	got := nameservers("# nameserver 192.0.2.9\nsearch x.test\nnameserver 192.0.2.1\n nameserver\t2001:db8::1 # b\nnameserver 192.0.2.1\nnameserver\n")
+	if strings.Join(got, " ") != "192.0.2.1 2001:db8::1" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestParse(t *testing.T) {
 	for _, tc := range []struct {
 		args []string

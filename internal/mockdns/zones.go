@@ -27,6 +27,9 @@ type Zone struct {
 	Records string
 	Signer  *dnssec.Signer // signs the zone, with NSEC
 
+	// KeySigners are published too, and sign the key set in the place of Signer.
+	KeySigners []*dnssec.Signer
+
 	// WrongProof answers about what does not exist with an NSEC record of the
 	// zone that says nothing about the name. Its signature is good.
 	WrongProof bool
@@ -70,7 +73,13 @@ func NewAuthority(zones ...Zone) (*Authority, error) {
 			for _, rrs := range owners {
 				all = append(all, rrs...)
 			}
+			for _, k := range z.KeySigners {
+				all = append(all, dnsmsg.RR{Name: apex, Type: dnsmsg.TypeDNSKEY, Class: dnsmsg.ClassIN, TTL: 300, Data: k.Key.Raw})
+			}
 			signed, err := z.Signer.SignZone(apex, all, 300)
+			if err == nil && len(z.KeySigners) > 0 {
+				signed, err = signKeys(signed, apex, z.KeySigners)
+			}
 			if err != nil {
 				return nil, fmt.Errorf("zone %s: %w", z.Name, err)
 			}
@@ -82,6 +91,29 @@ func NewAuthority(zones ...Zone) (*Authority, error) {
 		a.zones[apex], a.wrong[apex] = owners, z.WrongProof
 	}
 	return a, nil
+}
+
+// signKeys changes the signatures of the key set for those of signers.
+func signKeys(rrs []dnsmsg.RR, apex string, signers []*dnssec.Signer) ([]dnsmsg.RR, error) {
+	keys := &dnssec.RRset{Name: apex, Type: dnsmsg.TypeDNSKEY, Class: dnsmsg.ClassIN, TTL: 300}
+	var out []dnsmsg.RR
+	for _, rr := range rrs {
+		if rr.Name == apex && rr.Type == dnsmsg.TypeDNSKEY {
+			keys.Data = append(keys.Data, rr.Data)
+		}
+		if sig, err := dnssec.ParseSig(rr.Data); rr.Type == dnsmsg.TypeRRSIG && err == nil && sig.Covered == dnsmsg.TypeDNSKEY {
+			continue
+		}
+		out = append(out, rr)
+	}
+	for _, s := range signers {
+		sig, err := s.Sign(keys, apex)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sig)
+	}
+	return out, nil
 }
 
 func lower(name string) string { return strings.ToLower(dnsmsg.Fqdn(name)) }

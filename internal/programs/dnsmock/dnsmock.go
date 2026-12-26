@@ -35,6 +35,7 @@ func run(args []string) int {
 		tcpPort = fs.Int("tcp-port", 0, "TCP listen port (0 = ephemeral)")
 		tlsPort = fs.Int("tls-port", 0, "DoT listen port (0 = ephemeral)")
 		dohPort = fs.Int("doh-port", 0, "DoH listen port (0 = ephemeral)")
+		roll    = fs.Bool("root-rollover", false, "with -lab, a root with a new key and the old one revoked, as that of the Internet from 11 January 2027")
 		lab     = fs.Bool("lab", false, "serve the delegation lab instead: root, TLD and zones on 127.0.0.1, 127.0.0.2, 127.0.1.1, ...")
 		fault   = fs.String("fault", "", "comma-separated ways to misbehave, listed below")
 		certOut = fs.String("cert-out", "", "write the self-signed certificate PEM here")
@@ -62,6 +63,9 @@ func run(args []string) int {
 	}
 
 	faults, err := mockdns.ParseFaults(*fault)
+	if err == nil && *roll && !*lab {
+		err = fmt.Errorf("-root-rollover needs -lab")
+	}
 	if err == nil && *lab && *fault != "" {
 		err = fmt.Errorf("-fault does not apply to -lab, whose zones have their own defects")
 	}
@@ -70,7 +74,7 @@ func run(args []string) int {
 		return 2
 	}
 	if *lab {
-		return runLab(out, *udpPort)
+		return runLab(out, *udpPort, *roll)
 	}
 
 	srv, err := mockdns.Start(mockdns.Options{
@@ -163,14 +167,18 @@ func (s started) print(out *cli.Output) {
 }
 
 var labZones = []string{"good.test", "plain.test", "lame.test", "dead.test", "stale.test", "mismatch.test", "single.test", "noglue.test",
-	"badds.test", "expired.test", "open.test", "outside.test", "loop.test", "alias.test", "forged.test", "badnsec.test"}
+	"badds.test", "expired.test", "open.test", "outside.test", "loop.test", "sibling.test", "alias.test", "forged.test", "badnsec.test"}
 
 // runLab serves the delegation lab, which needs one address per server.
-func runLab(out *cli.Output, port int) int {
+func runLab(out *cli.Output, port int, rollover bool) int {
 	if port == 0 {
 		port = 5533
 	}
-	servers, err := mockdns.StartLab(port)
+	lab, anchors := mockdns.Lab(), []string{mockdns.LabAnchor()}
+	if rollover {
+		lab, anchors = mockdns.LabRollover(), append(anchors, mockdns.LabNewAnchor())
+	}
+	servers, err := mockdns.StartLab(lab, port)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, prog+":", err)
 		fmt.Fprintln(os.Stderr, "The lab needs several 127.x addresses. Linux has them all; on macOS, run it in Docker.")
@@ -189,7 +197,7 @@ func runLab(out *cli.Output, port int) int {
 			Zones   []string `json:"zones"`
 			Anchor  string   `json:"anchor"`
 			Example string   `json:"example"`
-		}{version.Version, addrs, labZones, mockdns.LabAnchor(), example}, "servers", "zones")
+		}{version.Version, addrs, labZones, strings.Join(anchors, "\n"), example}, "servers", "zones")
 		if err != nil {
 			fmt.Fprintln(os.Stderr, prog+": writing JSON:", err)
 			return 1
@@ -204,7 +212,10 @@ func runLab(out *cli.Output, port int) int {
 		half := (len(labZones) + 1) / 2
 		fmt.Fprintln(w, "  "+strings.Join(labZones[:half], " "))
 		fmt.Fprintln(w, "  "+strings.Join(labZones[half:], " "))
-		fmt.Fprintln(w, "\n"+p.Title("anchor:"), mockdns.LabAnchor())
+		fmt.Fprintln(w)
+		for _, a := range anchors {
+			fmt.Fprintln(w, p.Title("anchor:"), a)
+		}
 		fmt.Fprintf(w, "\n%s\n  %s\n\n%s\n", p.Title("example:"), example, p.Dim("Ctrl-C to stop"))
 	}
 	waitSignal()

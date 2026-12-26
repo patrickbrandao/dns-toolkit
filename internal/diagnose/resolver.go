@@ -11,6 +11,7 @@ import (
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/lookup"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/validate"
 )
 
 // Probes are the names that Resolver asks for. Each says something about the resolver
@@ -116,6 +117,7 @@ func (b *builder) validation(q asker, p Probes) {
 			how = "but does not set AD for " + p.Signed
 		}
 		b.add("resolver.dnssec", title, "", pass, false, ref, "it refuses %s, %s", p.Broken, how)
+		b.rootKeys(q)
 	default:
 		b.add("resolver.dnssec", title, "", info, false, ref, "not clear: %s gives %s, also without checking", p.Broken, bad.ExtendedRcodeName())
 	}
@@ -125,6 +127,57 @@ func (b *builder) validation(q asker, p Probes) {
 		} else {
 			b.add("resolver.ede", "Explains its errors", "", info, false, report.None("RFC 8914 §2"), "a SERVFAIL comes without an extended error")
 		}
+	}
+}
+
+// trusts asks a resolver whether a key is one of its trust anchors, with the names of RFC
+// 8509. They work in any signed zone, also for names that do not exist, so the root itself
+// serves and nobody else has to be asked. known is false when the resolver does not say.
+func trusts(q asker, tag uint16) (yes, known bool, err error) {
+	fails := func(label string) (bool, error) {
+		m, _, err := q(fmt.Sprintf("root-key-sentinel-%s-ta-%05d", label, tag), dnsmsg.TypeA, nil)
+		if err != nil {
+			return false, err
+		}
+		switch rc := m.ExtRcode(); rc {
+		case dnsmsg.RcodeServFail:
+			return true, nil
+		case dnsmsg.RcodeNoError, dnsmsg.RcodeNXDomain:
+			return false, nil
+		}
+		return false, fmt.Errorf("the answer was %s", m.ExtendedRcodeName())
+	}
+	is, err := fails("is")
+	if err != nil {
+		return false, false, err
+	}
+	not, err := fails("not")
+	if err != nil {
+		return false, false, err
+	}
+	if is && not {
+		return false, false, fmt.Errorf("both questions gave SERVFAIL")
+	}
+	return not, is != not, nil
+}
+
+func (b *builder) rootKeys(q asker) {
+	const title = "Trusts the present key of the root"
+	ref := report.None("RFC 8509 §3")
+	yes, known, err := trusts(q, validate.RootKey)
+	switch {
+	case err != nil:
+		b.add("resolver.root-key", title, "", skip, false, ref, "%v", err)
+	case !known:
+		b.add("resolver.root-key", title, "", info, false, ref, "it does not say which keys it trusts (no root key sentinel): look at its configuration for the key %d", validate.RootKey)
+	case !yes:
+		b.add("resolver.root-key", title, "", fail, false, ref, "it does not trust %d, the key that signs the root: names will stop resolving. Update its trust anchors", validate.RootKey)
+	default:
+		more := ""
+		if old, known, err := trusts(q, validate.OldRootKey); err == nil && known && old {
+			more = fmt.Sprintf("; it also trusts %d, the former key, revoked from 11 January 2027 on", validate.OldRootKey)
+		}
+		b.add("resolver.root-key", title, "", pass, false, ref, "it trusts %d%s", validate.RootKey, more)
 	}
 }
 
@@ -142,7 +195,11 @@ func EDE(m *dnsmsg.Message) string {
 	for _, o := range opt.Options {
 		if o.Code == dnsmsg.EDNSOptionEDE && len(o.Data) >= 2 {
 			code := int(o.Data[0])<<8 | int(o.Data[1])
-			s := fmt.Sprintf("EDE %d (%s)", code, EDEName(code))
+			name := dnsmsg.EDEName(code)
+			if name == "" {
+				name = "unassigned"
+			}
+			s := fmt.Sprintf("EDE %d (%s)", code, name)
 			if len(o.Data) > 2 {
 				s += ": " + client.Clean(string(o.Data[2:]))
 			}

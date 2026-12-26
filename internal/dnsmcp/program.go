@@ -272,7 +272,18 @@ func (c *call) resolver() (string, error) {
 	if c.s.cfg.DNS.Resolver != "" {
 		return c.s.cfg.DNS.Resolver, nil
 	}
-	return cli.SystemServer()
+	first, _, err := cli.SystemServer()
+	return first, err
+}
+
+// notAsked are the other resolvers of this computer, when the first one was used
+// because the client named none.
+func (c *call) notAsked() []string {
+	if c.s.cfg.DNS.Resolver != "" || c.str("server") != "" {
+		return nil
+	}
+	_, others, _ := cli.SystemServer()
+	return others
 }
 
 // server checks a server that the client gave.

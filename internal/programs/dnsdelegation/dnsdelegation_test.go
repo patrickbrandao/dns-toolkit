@@ -38,7 +38,7 @@ func TestLabOverSockets(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("needs 127.0.0.0/8 on the loopback interface")
 	}
-	servers, err := mockdns.StartLab(15533)
+	servers, err := mockdns.StartLab(mockdns.Lab(), 15533)
 	if err != nil {
 		t.Skip("cannot start the lab:", err)
 	}

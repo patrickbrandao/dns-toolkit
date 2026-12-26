@@ -125,10 +125,15 @@ const (
 	EDNSOptionPrivate = 65001
 )
 
-// typeNames has the mnemonics of the IANA registry that may still be met.
+// typeNames has the mnemonics of the IANA registry, as of December 2026. DELEGPARAM and
+// DELEG are temporary there.
 var typeNames = map[uint16]string{
 	1: "A", 2: "NS", 3: "MD", 4: "MF", 5: "CNAME", 6: "SOA", 7: "MB", 8: "MG", 9: "MR", 10: "NULL", 11: "WKS",
 	12: "PTR", 13: "HINFO", 14: "MINFO", 15: "MX", 16: "TXT", 17: "RP", 18: "AFSDB", 19: "X25", 20: "ISDN", 21: "RT",
+	22: "NSAP", 23: "NSAP-PTR", 27: "GPOS", 30: "NXT", 31: "EID", 32: "NIMLOC", 34: "ATMA", 38: "A6", 40: "SINK",
+	54: "DELEGPARAM", 56: "NINFO", 57: "RKEY", 58: "TALINK", 67: "HHIT", 68: "BRID", 69: "UNECE", 70: "ISO",
+	100: "UINFO", 101: "UID", 102: "GID", 103: "UNSPEC", 128: "NXNAME", 259: "DOA", 260: "AMTRELAY", 261: "RESINFO",
+	262: "WALLET", 263: "CLA", 264: "IPN", 265: "AIDISCA", 266: "AIINDEX", 61440: "DELEG",
 	24: "SIG", 25: "KEY", 26: "PX", 28: "AAAA", 29: "LOC", 33: "SRV", 35: "NAPTR", 36: "KX", 37: "CERT", 39: "DNAME",
 	41: "OPT", 42: "APL", 43: "DS", 44: "SSHFP", 45: "IPSECKEY", 46: "RRSIG", 47: "NSEC", 48: "DNSKEY", 49: "DHCID",
 	50: "NSEC3", 51: "NSEC3PARAM", 52: "TLSA", 53: "SMIMEA", 55: "HIP", 59: "CDS", 60: "CDNSKEY", 61: "OPENPGPKEY",
@@ -220,4 +225,21 @@ func itoa(n int) string {
 		b[i] = '-'
 	}
 	return string(b[i:])
+}
+
+// edeNames has the extended errors of the IANA registry (RFC 8914 and later), as of
+// December 2026.
+var edeNames = []string{"Other Error", "Unsupported DNSKEY Algorithm", "Unsupported DS Digest Type", "Stale Answer", "Forged Answer",
+	"DNSSEC Indeterminate", "DNSSEC Bogus", "Signature Expired", "Signature Not Yet Valid", "DNSKEY Missing", "RRSIGs Missing",
+	"No Zone Key Bit Set", "NSEC Missing", "Cached Error", "Not Ready", "Blocked", "Censored", "Filtered", "Prohibited",
+	"Stale NXDomain Answer", "Not Authoritative", "Not Supported", "No Reachable Authority", "Network Error", "Invalid Data",
+	"Signature Expired before Valid", "Too Early", "Unsupported NSEC3 Iterations Value", "Unable to conform to policy", "Synthesized",
+	"Invalid Query Type", "Rate Limited", "Over Quota", "Negative Trust Anchor", "New Delegation Only", "Blocked by Upstream DNS Server"}
+
+// EDEName is the name of an extended error, or "" for a code that is not assigned.
+func EDEName(code int) string {
+	if code >= 0 && code < len(edeNames) {
+		return edeNames[code]
+	}
+	return ""
 }

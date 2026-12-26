@@ -1,5 +1,14 @@
 # Homologação
 
+Execução de 26/12/2026, versão 1.19.0, com o BIND 9.20.32: **221 casos aprovados e quatro reprovados, no Mac
+e no Docker, que passaram ao serem repetidos**. Outros 23 não se aplicam ao ambiente. Dois eram do caso novo
+que pergunta a resolvedores públicos sobre a chave da raiz, que lia mal o JSON; foi corrigido o caso, não o
+programa. Os outros dois são a delegação de `iana.org`, com timeouts: repetida, falhou mais uma vez nos dois
+ambientes e depois passou nos dois, um de cada vez. Na mesma hora, o `dig` sozinho perdia 10% das consultas a
+dois dos servidores dela, e nenhuma às da raiz e do `.com`. Os outros casos novos conferem com o BIND as zonas
+que dependem uma da outra, com o `delv` a chave da raiz revogada, e o `expect_exact` do `dns-monitor`. A tabela
+no fim deste documento ainda é a da 1.15.2.
+
 Execução de 26/12/2026, versão 1.18.0, com o BIND 9.20.32: **219 casos aprovados e um reprovado, no Mac e
 no Docker, que passou depois da correção**. Outros 21 não se aplicam ao ambiente. O caso é novo: o
 `dns-mcp` achava o erro de uma zona, mas sem dizer como corrigi-lo. Faltava o conselho também de outras

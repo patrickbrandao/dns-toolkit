@@ -62,7 +62,7 @@ var layouts = map[uint16][]field{
 	52: {fU8, fU8, fU8, fHex}, 53: {fU8, fU8, fU8, fHex}, 59: {fU16, fAlg, fU8, fHex}, 60: {fU16, fU8, fAlg, fB64},
 	61: {fB64}, 62: {fU32, fU16, fBitmap}, 63: {fU32, fU8, fU8, fHex}, 64: {fU16, fNameExact, fSvc}, 65: {fU16, fNameExact, fSvc},
 	66: {fType, fU8, fU16, fNameExact}, 99: {fStrs}, 104: {fU16, fNode64}, 105: {fU16, fIPv4}, 106: {fU16, fNode64}, 107: {fU16, fNameExact},
-	108: {fEUI48}, 109: {fEUI64}, 256: {fU16, fU16, fOctets}, 257: {fU8, fTag, fOctets}, 258: {fStrs},
+	108: {fEUI48}, 109: {fEUI64}, 256: {fU16, fU16, fOctets}, 257: {fU8, fTag, fOctets}, 258: {fStrs}, 261: {fStrs},
 	32768: {fU16, fAlg, fU8, fHex}, 32769: {fU16, fAlg, fU8, fHex},
 }
 

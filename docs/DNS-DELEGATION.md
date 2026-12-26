@@ -39,6 +39,7 @@ e não há IPv6 aqui); `2` = erro de uso.
 | `delegation.ns-count` | Pelo menos dois servidores | RFC 1034 §4.1 | não |
 | `delegation.glue` | O pai envia o endereço dos servidores com nome dentro da zona | RFC 9471 §3.1 | sim |
 | `delegation.glue-match` | Glue igual ao endereço publicado na zona | RFC 1034 §4.2.2 | não |
+| `delegation.sibling-glue` | A zona funciona sem o glue de zonas irmãs, explicado abaixo | RFC 9471 §3.2 | não |
 | `delegation.diversity` | Servidores em redes diferentes (/24, ou /48 em IPv6) | RFC 2182 §3.1 | não |
 | `ns.address` | O nome de cada servidor tem endereço | RFC 1034 §4.2.1 | sim |
 | `ns.cname` | O nome do servidor é um CNAME (só aparece quando é) | RFC 2181 §10.3 | não |
@@ -97,6 +98,17 @@ Comandos usados: `zonemaster-cli --json --no-raw --level=NOTICE -- <zona>` e
 - Quando o servidor do pai também serve a zona, a delegação não pode ser vista
   separadamente, e as comparações entre pai e zona são puladas.
 
+## Zonas que dependem uma da outra
+
+O pai pode enviar também o endereço de servidores com nome em outra zona dele, o *sibling glue*.
+Se `a.com` usa `ns.b.com` e `b.com` usa `ns.a.com`, só esse glue dá um começo à busca. Desde outubro de
+2025, o BIND 9.18 e o 9.20 só confiam no glue de nomes que ficam dentro da própria zona delegada
+([ISC](https://kb.isc.org/docs/strict-glue)): neles, essas duas zonas deixaram de resolver.
+
+`delegation.sibling-glue` procura os mesmos servidores sem aceitar esse glue. Falha quando nenhum pode
+ser achado assim, e avisa quando só alguns podem. Não muda o código de saída, porque outros resolvedores
+ainda aceitam. A correção é dar a uma das zonas um servidor com nome dentro dela, com glue.
+
 ## Laboratório sem internet
 
 `dns-mock -lab` sobe uma raiz, um TLD `.test` e zonas certas e quebradas. Ele usa vários
@@ -108,5 +120,5 @@ docker run --rm tmsoftbrasil/dns-toolkit sh -c \
 ```
 
 Zonas: `good`, `plain`, `lame`, `dead`, `stale`, `mismatch`, `single`, `noglue`, `badds`,
-`expired`, `forged`, `badnsec`, `open`, `outside`, `loop` e `alias`, todas em `.test`. O defeito de cada uma
-está descrito em [lab.go](../internal/mockdns/lab.go).
+`expired`, `forged`, `badnsec`, `open`, `outside`, `loop`, `alias` e `sibling`, todas em `.test`. O defeito
+de cada uma está descrito em [lab.go](../internal/mockdns/lab.go).

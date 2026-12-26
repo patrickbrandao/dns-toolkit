@@ -569,3 +569,30 @@ func TestTooManyDenials(t *testing.T) {
 		}
 	}
 }
+
+// TestRootRevocation rehearses 11 January 2027, when the root of the Internet revokes the
+// key 20326 and goes on with 38696.
+func TestRootRevocation(t *testing.T) {
+	ask := Authoritative(&iterate.Walker{Exchange: mockdns.Exchange(mockdns.LabRollover()),
+		Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}}})
+	for _, tc := range []struct {
+		name, anchor string
+		good, forged Status
+	}{
+		{"both, as built in", mockdns.LabAnchor() + "\n" + mockdns.LabNewAnchor(), Secure, Bogus},
+		{"only the new", mockdns.LabNewAnchor(), Secure, Bogus},
+		{"only the old", mockdns.LabAnchor(), Bogus, Bogus},
+	} {
+		anchors, err := ParseAnchors(tc.anchor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := &Validator{Anchors: anchors, Ask: ask}
+		if a := v.Validate("www.good.test", dnsmsg.TypeA); a.Status != tc.good {
+			t.Errorf("%s: %s, %s", tc.name, a.Status, a.Reason)
+		}
+		if a := v.Validate("www.forged.test", dnsmsg.TypeA); a.Status != tc.forged {
+			t.Errorf("%s: forged: %s, %s", tc.name, a.Status, a.Reason)
+		}
+	}
+}

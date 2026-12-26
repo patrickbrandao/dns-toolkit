@@ -17,6 +17,7 @@ func mcpCases() []testCase {
 		{tool: "dns-mcp", name: "HTTP com chave, Valkey, e histórico e monitor depois de reiniciar", only: "docker", why: dockerOnly, slow: true, run: mcpHTTP},
 		{tool: "dns-mcp", name: "causa apontada em zonas defeituosas do laboratório", only: "docker", why: noLab, run: mcpLab},
 		{tool: "dns-mcp", name: "dns_health de zona real com DNSSEC quebrado", internet: true, slow: true, run: mcpHealth},
+		{tool: "dns-mcp", name: "chave da raiz em resolvedores públicos", internet: true, run: mcpRootKey},
 	}
 }
 
@@ -157,4 +158,23 @@ func mcpHealth(c *C) {
 	r := c.tool("dns_health", `{"name":"dnssec-failed.org"}`, 1)
 	c.check(strings.Contains(r.Summary, "Root cause: DNSSEC"), "%+v", r)
 	c.note("%s", clip(r.Summary))
+}
+
+func mcpRootKey(c *C) {
+	for server, want := range map[string]string{"1.1.1.1": "PASS", "8.8.8.8": "INFO"} { // the second has no sentinel
+		o := c.run("dns-mcp", "-call", "dns_resolver_check", "-args", fmt.Sprintf(`{"server":%q,"detail":"full"}`, server))
+		var r struct {
+			Results []struct{ ID, Status string }
+		}
+		if c.exit(o, 0) && c.decode(o, &r) {
+			got := "missing"
+			for _, x := range r.Results {
+				if x.ID == "resolver.root-key" {
+					got = x.Status
+				}
+			}
+			c.check(got == want, "%s: %s, not %s", server, got, want)
+		}
+	}
+	c.note("o 1.1.1.1 diz que confia na chave atual; o 8.8.8.8 não diz")
 }

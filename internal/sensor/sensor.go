@@ -65,6 +65,8 @@ type Sensor struct {
 	Record string `json:"record,omitempty"`
 	// Expect lists record values that must all be in the answer.
 	Expect []string `json:"expect,omitempty"`
+	// ExpectExact makes any other value of the same type a failure too.
+	ExpectExact bool `json:"expect_exact,omitempty"`
 	// Domains are the zones an authoritative server must serve.
 	Domains []string `json:"domains,omitempty"`
 
@@ -162,12 +164,15 @@ func (s *Sensor) normalize() error {
 				return fmt.Errorf(`"expect": %w`, err)
 			}
 		}
+		if s.ExpectExact && len(s.Expect) == 0 {
+			return errors.New(`"expect_exact" needs the values in "expect"`)
+		}
 	case Authoritative:
 		if len(s.Domains) == 0 {
 			return errors.New(`an authoritative sensor needs "domains"`)
 		}
-		if len(s.Names) > 0 || s.Record != "" || len(s.Expect) > 0 {
-			return errors.New(`"names", "record" and "expect" are only for recursive sensors`)
+		if len(s.Names) > 0 || s.Record != "" || len(s.Expect) > 0 || s.ExpectExact {
+			return errors.New(`"names", "record", "expect" and "expect_exact" are only for recursive sensors`)
 		}
 	default:
 		return fmt.Errorf(`kind must be "recursive" or "authoritative", not %q`, s.Kind)

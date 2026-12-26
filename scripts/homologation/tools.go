@@ -44,6 +44,7 @@ func toolCases() []testCase {
 		{tool: "dns-validate", name: "-max-time encerra a execução sem concluir", run: validateDeadline},
 		{tool: "dns-validate", name: "-dane com e sem certificado para comparar", run: validateDane},
 		{tool: "dns-validate", name: "zonas certas e falsas do dns-mock -lab", only: "docker", why: noLab, run: validateLab},
+		{tool: "dns-validate", name: "chave da raiz revogada, com o delv", only: "docker", why: noLab, run: validateRollover},
 		{tool: "dns-validate", name: "prova NSEC de outro nome recusada, como faz o delv", only: "docker", why: noLab, run: validateBadNSEC},
 		{tool: "dns-validate", name: "veredito igual ao do delv em zonas reais", internet: true, slow: true, limit: 4 * time.Minute, run: validateReal},
 		{tool: "dns-keys", name: "DS iguais aos do dnssec-dsfromkey", run: keysDS},
@@ -408,6 +409,48 @@ func validateLab(c *C) {
 	out, err := docker(c.ctx, "run", "--rm", "--label", label, image("bundle"), "sh", "-c", script)
 	c.check(err == nil && strings.TrimSpace(out) == strings.Join(want, "\n"), "%v %s", err, clip(out))
 	c.note("2 seguras e 3 falsas")
+}
+
+// validateRollover rehearses 11 January 2027, when the root of the Internet revokes its
+// former key, with the anchors that a resolver may have on that day.
+func validateRollover(c *C) {
+	name := fmt.Sprintf("%s-rollover-%d", network, os.Getpid())
+	_, err := docker(c.ctx, "run", "-d", "--rm", "--label", label, "--name", name, image("bundle"), "sh", "-c", "dns-mock -lab -root-rollover -port 5533 >/tmp/lab")
+	if !c.check(err == nil, "%v", err) {
+		return
+	}
+	c.cleanup(func() { _, _ = docker(context.Background(), "rm", "-f", name) })
+	out, err := docker(c.ctx, "exec", name, "sh", "-c", "sleep 1; sed -n 's/^anchor: //p' /tmp/lab | tee /tmp/both; sed -n 1p /tmp/both >/tmp/old; sed -n 2p /tmp/both >/tmp/new")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if !c.check(err == nil && len(lines) == 2, "anchors: %v %s", err, clip(out)) {
+		return
+	}
+	for _, x := range []struct {
+		file   string
+		lines  []string
+		secure bool
+		match  string
+	}{{"both", lines, true, "PASS"}, {"new", lines[1:], true, "PASS"}, {"old", lines[:1], false, "FAIL"}} {
+		keys := ""
+		for _, l := range x.lines {
+			f := strings.Fields(l) // . DS tag algorithm digest-type digest
+			if !c.check(len(f) == 6, "anchor %q", l) {
+				return
+			}
+			keys += fmt.Sprintf(` . static-ds %s %s %s "%s";`, f[2], f[3], f[4], f[5])
+		}
+		var r report
+		body, _ := docker(c.ctx, "exec", name, "dns-validate", "-json", "-anchor", "/tmp/"+x.file, "-root", "127.0.0.1", "-port", "5533", "www.good.test")
+		c.check(json.Unmarshal([]byte(body), &r) == nil && (r.status("answer.secure", "") == "PASS") == x.secure, "%s: %s", x.file, clip(body))
+		r = report{}
+		body, _ = docker(c.ctx, "exec", name, "dns-keys", "-json", "-anchor", "/tmp/"+x.file, "-root", "127.0.0.1", "-port", "5533", ".")
+		c.check(json.Unmarshal([]byte(body), &r) == nil && r.status("anchor.match", "") == x.match && r.status("keys.revoked", "") == "INFO", "%s: %s", x.file, clip(body))
+		c.check(strings.Contains(body, "the zone revoked") == (x.file != "new"), "%s: %s", x.file, clip(body))
+		theirs, _ := docker(c.ctx, "run", "--rm", "--label", label, "--network", "container:"+name, "--entrypoint", "sh", bindImage, "-c",
+			"echo 'trust-anchors {"+keys+" };' >/tmp/a; delv @127.0.0.1 -p 5533 -a /tmp/a +root=. . SOA 2>&1")
+		c.check(strings.Contains(theirs, "fully validated") == x.secure, "delv, %s: %s", x.file, clip(theirs))
+	}
+	c.note("com as duas âncoras ou só a nova, segura; só com a antiga, falsa; delv concorda")
 }
 
 // validateBadNSEC compares our verdicts with those of delv in the same zone with

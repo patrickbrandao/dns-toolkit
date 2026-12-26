@@ -28,6 +28,7 @@ var (
 	chkNSCount    = check{"delegation.ns-count", groupDelegation, "At least two nameservers", false, report.None("RFC 1034 §4.1")}
 	chkGlue       = check{"delegation.glue", groupDelegation, "Glue for nameservers inside the zone", true, report.Must("RFC 9471 §3.1")}
 	chkGlueMatch  = check{"delegation.glue-match", groupDelegation, "Glue matches the zone's own addresses", false, report.None("RFC 1034 §4.2.2")}
+	chkSibling    = check{"delegation.sibling-glue", groupDelegation, "Works without glue of sibling zones", false, report.None("RFC 9471 §3.2")}
 	chkDiversity  = check{"delegation.diversity", groupDelegation, "Nameservers in different networks", false, report.None("RFC 2182 §3.1")}
 
 	chkAddress       = check{"ns.address", groupNameservers, "Nameserver name has an address", true, report.None("RFC 1034 §4.2.1")}
@@ -52,7 +53,7 @@ var (
 
 // checks lists every check, for documentation and uniqueness tests.
 var checks = []check{
-	chkParent, chkParentSame, chkNSCount, chkGlue, chkGlueMatch, chkDiversity,
+	chkParent, chkParentSame, chkNSCount, chkGlue, chkGlueMatch, chkSibling, chkDiversity,
 	chkAddress, chkCNAME, chkIPv6, chkUDP, chkTCP, chkAuthoritative, chkRecursion,
 	chkParentChild, chkNSSet, chkSerial, chkSOASame, chkTimers, chkMinimum, chkDS, chkSignatures,
 }

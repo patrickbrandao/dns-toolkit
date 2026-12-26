@@ -58,7 +58,8 @@ func TestOptionText(t *testing.T) {
 		want string
 	}{
 		{dnsmsg.EDNSOptionEDE, "\x00\x07late", `EDE 7 (Signature Expired): "late"`},
-		{dnsmsg.EDNSOptionEDE, "\xff\xff", "EDE 65535"},
+		{dnsmsg.EDNSOptionEDE, "\xff\xff", "EDE 65535"}, {dnsmsg.EDNSOptionEDE, "\x00\x23", "EDE 35 (Blocked by Upstream DNS Server)"},
+		{dnsmsg.EDNSOptionEDE, "\x00\x24", "EDE 36"},
 		{dnsmsg.EDNSOptionNSID, "ab", `NSID 6162 ("ab")`},
 		{dnsmsg.EDNSOptionTCPKeep, "\x00\x64", "TCP-KEEPALIVE 10.0 s"},
 		{dnsmsg.EDNSOptionSubnet, "\x00\x01\x18", "CLIENT-SUBNET 000118"},

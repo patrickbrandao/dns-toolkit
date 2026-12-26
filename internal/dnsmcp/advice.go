@@ -8,6 +8,7 @@ var advice = map[string]tip{
 	"delegation.parent-consistent": {"the servers of the parent do not say the same: the change is still going to all of them, or one is stuck", "wait for the TTL and the serial of the parent; if it lasts for hours, tell the registry", "dns_trace"},
 	"delegation.ns-count":          {"there is a single nameserver", "add at least another one, in another network", ""},
 	"delegation.glue":              {"nameservers inside the zone have no address at the parent, so nobody can find them", "register the host objects (glue) at the registrar, or add A and AAAA to the parent zone", ""},
+	"delegation.sibling-glue":      {"the zones of the nameservers depend on each other, or do not have those names, and the glue of the parent was hiding it: resolvers that ignore such glue fail, always or only the first time", "put at least one nameserver inside the zone itself, with glue, and correct the addresses in the zone of the others", "dns_trace"},
 	"delegation.glue-match":        {"the addresses at the parent are not those that the zone has: a server moved and only one side was changed", "update the glue at the registrar, and keep the old address answering until the TTL of the parent ends", ""},
 	"delegation.diversity":         {"all the nameservers are in the same network: one failure takes the domain down", "add a server in another network and AS", "ip_info"},
 	"ns.address":                   {"the name of a nameserver has no address: a spelling mistake, or its own zone is broken", "correct the NS record on both sides, or repair the zone of that name", "dns_trace"},
@@ -169,6 +170,7 @@ var advice = map[string]tip{
 	"resolver.answers":     {"the resolver does not serve this client", "check its access list, the firewall, and that it is a resolver and not an authoritative server", "dns_network_check"},
 	"resolver.tcp":         {"no TCP: large answers will fail", "open TCP port 53", "dns_path_mtu"},
 	"resolver.nxdomain":    {"names that do not exist get an address: advertising, a captive portal or malware", "use another resolver, and look at who configured this one", "dns_network_check"},
+	"resolver.root-key":    {"the resolver validates with an old trust anchor: a fixed key, or a file that RFC 5011 could not update", "put the key 38696 (KSK-2024) in its anchors, or turn on the automatic update (dnssec-validation auto, auto-trust-anchor-file) and check that it can write the file", "dns_keys"},
 	"resolver.dnssec":      {"the resolver does not validate", "turn validation on (dnssec-validation auto, or the validator module of Unbound)", ""},
 	"cache.current":        {"the resolver still has the old answer, and will until its TTL ends", "wait for the time shown, or flush the name there; next time lower the TTL one TTL before the change", "dns_propagation"},
 	"path.udp-size":        {"large answers get lost: fragments are dropped on the way", "set the EDNS size to 1232 on the resolver, and let TCP port 53 pass", ""},
@@ -278,6 +280,11 @@ var edeHelp = map[int]string{
 	28: "The policy of the client, such as encryption, could not be followed.",
 	29: "The answer was made from others in the cache (aggressive NSEC).",
 	30: "This type cannot be asked for.",
+	31: "The client asked too much in a short time. Ask less, or wait.",
+	32: "The client used up what it is allowed.",
+	33: "The operator of the resolver turned validation off for this zone, so a broken signature is not noticed.",
+	34: "The name is only reachable through the new kind of delegation (DELEG), which the client does not know.",
+	35: "The block comes from another resolver, to which this one forwards.",
 }
 
 var typeHelp = map[string]string{

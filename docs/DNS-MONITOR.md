@@ -30,7 +30,7 @@ verificação, não só as mudanças de estado.
 
 | Tipo | Consulta | Falha quando |
 |---|---|---|
-| `recursive` | cada nome, tipo `record` (padrão A), RD=1 | não responde; resposta inválida; RCODE diferente de NOERROR; RA=0; nenhum registro do tipo; falta um valor de `expect` |
+| `recursive` | cada nome, tipo `record` (padrão A), RD=1 | não responde; resposta inválida; RCODE diferente de NOERROR; RA=0; nenhum registro do tipo; falta um valor de `expect`; com `expect_exact`, há um valor a mais |
 | `authoritative` | SOA de cada domínio, RD=0 | não responde; resposta inválida; RCODE diferente de NOERROR; AA=0; sem SOA do domínio |
 
 Nos dois tipos, uma resposta mais lenta que `max_latency` também é falha. Por UDP,
@@ -57,6 +57,7 @@ que não os definirem. O timeout padrão é 2s, ou o intervalo, se for menor.
 | `kind` | `recursive` ou `authoritative` |
 | `server`, `port` | IP ou nome do servidor; a porta também pode vir em `server`, como `192.0.2.53:5353`. O padrão é a porta do transporte |
 | `names`, `record`, `expect` | Só recursivos: nomes, tipo e valores que devem estar na resposta |
+| `expect_exact` | `true` para que a resposta tenha só os valores de `expect` |
 | `domains` | Só autoritativos: domínios que o servidor deve servir |
 | `transport` | `udp` (padrão), `tcp`, `dot` ou `doh` |
 | `tls_server_name`, `doh_url`, `insecure` | Opções de DoT e DoH |
@@ -73,6 +74,9 @@ Assim, dois sensores com a mesma URL vigiam dois nós. Se `port` for dada, deve 
 Os valores de `expect` são comparados como dados, não como texto: `2001:DB8:0::1` vale por
 `2001:db8::1`, maiúsculas em nomes não importam e as aspas de um TXT podem ser omitidas. Um valor
 que não serve para o tipo é erro de configuração.
+
+Por padrão, um valor a mais na resposta não é falha. Para perceber um endereço que alguém acrescentou, por
+engano ou num ataque, use `"expect_exact": true`.
 
 ## Destinos
 

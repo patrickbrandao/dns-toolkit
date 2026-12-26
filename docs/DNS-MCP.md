@@ -58,7 +58,9 @@ Comece por uma destas:
 
 - **`dns_health`**: "o que há de errado com este domínio?". Verifica ao mesmo tempo delegação,
   DNSSEC, registros, certificados e e-mail, e aponta a causa principal, com a correção.
-- **`dns_resolver_check`**: "o resolvedor está bom?".
+- **`dns_resolver_check`**: "o resolvedor está bom?". Diz também se ele confia na chave atual da raiz,
+  quando ele tem a sentinela da RFC 8509 (BIND, Unbound e Knot têm; vários resolvedores públicos, não). Sem
+  `server`, testa só o primeiro do sistema e lista os outros em `system_resolvers_not_tested`.
 - **`dns_cache_check`**: "mudei o registro e ainda vejo o antigo".
 - **`mail_health`**: "meu e-mail cai em spam".
 - **`dns_network_check`**: "o problema é a rede de onde eu pergunto?".

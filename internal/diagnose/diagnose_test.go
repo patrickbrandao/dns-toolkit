@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,8 @@ func expect(t *testing.T, r *report.Report, want map[string]string) {
 }
 
 // fakeResolver answers as a resolver would. lie and blind make it a bad one.
-func fakeResolver(t *testing.T, lie, blind bool) Exchange {
+// It has the sentinel of RFC 8509 when it trusts some key of the root.
+func fakeResolver(t *testing.T, lie, blind bool, trusted ...string) Exchange {
 	a := authority(t, ".", `
 @ SOA ns. h. 1 3600 600 86400 300
 example.com A 192.0.2.1
@@ -90,6 +92,14 @@ _dns.resolver.arpa SVCB 1 dns.example. alpn=dot
 			m.Answers, flags = nil, flags&^15|uint16(dnsmsg.RcodeServFail)
 			m.AddOPT(1232, false, 0, 0, []dnsmsg.EDNSOption{{Code: dnsmsg.EDNSOptionEDE, Data: []byte("\x00\x09no key")}})
 		}
+		if trusted != nil && !spec.CD {
+			if label, tag, ok := strings.Cut(name, "-ta-"); ok && strings.HasPrefix(label, "root-key-sentinel-") {
+				// The table of RFC 8509 section 2.2.
+				if strings.HasSuffix(label, "-is") != slices.Contains(trusted, tag) {
+					flags = flags&^15 | uint16(dnsmsg.RcodeServFail)
+				}
+			}
+		}
 		if lie && m.Rcode() == dnsmsg.RcodeNXDomain {
 			flags &^= 15
 			m.Answers = []dnsmsg.RR{{Name: spec.Name, Type: dnsmsg.TypeA, Class: 1, TTL: 60, Data: []byte{198, 51, 100, 1}}}
@@ -112,6 +122,28 @@ func TestResolver(t *testing.T) {
 		t.Errorf("EDE: %+v", x)
 	}
 	expect(t, Resolver("x", fakeResolver(t, true, true), DefaultProbes), map[string]string{"resolver.nxdomain": "FAIL", "resolver.dnssec": "WARN"})
+	for _, tc := range []struct {
+		trusted      []string
+		want, detail string
+	}{
+		{nil, "INFO", "does not say"},
+		{[]string{"20326", "38696"}, "PASS", "also trusts 20326"},
+		{[]string{"38696"}, "PASS", "it trusts 38696"},
+		{[]string{"20326"}, "FAIL", "does not trust 38696"},
+	} {
+		r := Resolver("x", fakeResolver(t, false, false, tc.trusted...), DefaultProbes)
+		expect(t, r, map[string]string{"resolver.root-key": tc.want})
+		x := r.Find("resolver.root-key")
+		if !strings.Contains(x.Detail, tc.detail) || len(tc.trusted) == 1 && strings.Contains(x.Detail, "also") {
+			t.Errorf("%v: %s", tc.trusted, x.Detail)
+		}
+		if r.ExitCode(false) != 0 {
+			t.Errorf("%v: a DNSSEC finding changed the default exit code", tc.trusted)
+		}
+	}
+	if x := Resolver("x", fakeResolver(t, true, true, "38696"), DefaultProbes).Find("resolver.root-key"); x != nil {
+		t.Errorf("a resolver that does not validate has no anchor to judge: %+v", x)
+	}
 	dead := func(string, client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
 		return nil, 0, errors.New("timeout")
 	}
@@ -217,6 +249,26 @@ func TestCheckCAA(t *testing.T) {
 	expect(t, rep, map[string]string{"caa.records": "PASS", "caa.allowed": "PASS", "caa.critical": "FAIL"})
 	if c.FoundAt != "example.com" || len(c.Report) != 1 {
 		t.Errorf("%+v", c)
+	}
+	bound := resolverOf(t, `$TTL 60
+limited.test CAA 0 issue "ca.test; accounturi=https://ca.test/1; validationmethods=dns-01"
+limited.test CAA 0 issue "free.test"
+nobody.test CAA 0 issue ";"
+`)
+	for ca, want := range map[string]string{"ca.test": "conditions that were not checked here: accounturi, validationmethods", "free.test": "free.test"} {
+		rep, _ := CheckCAA(bound, "limited.test", ca)
+		expect(t, rep, map[string]string{"caa.records": "PASS", "caa.allowed": "PASS"})
+		if d := rep.Find("caa.allowed").Detail; !strings.HasSuffix(d, want) {
+			t.Errorf("%s: %s", ca, d)
+		}
+		if d := rep.Find("caa.records").Detail; !strings.Contains(d, "not checked here: accounturi, validationmethods") {
+			t.Errorf("%s", d)
+		}
+	}
+	rep, _ = CheckCAA(bound, "nobody.test", "ca.test")
+	expect(t, rep, map[string]string{"caa.allowed": "FAIL"})
+	if d := rep.Find("caa.records").Detail; strings.Contains(d, "not checked") {
+		t.Errorf("no parameter: %s", d)
 	}
 	rep, _ = CheckCAA(r, "signed.com", "letsencrypt.org")
 	expect(t, rep, map[string]string{"caa.allowed": "FAIL"})

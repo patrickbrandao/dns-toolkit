@@ -438,7 +438,7 @@ func resolverTools() []*tool {
 	return []*tool{
 		{
 			name: "dns_resolver_check", title: "Resolver check", group: "server", target: "server", ttl: time.Minute, max: 2 * time.Minute,
-			desc: "Judges a recursive resolver as its clients see it: does it answer, tell the truth about names that do not exist, validate DNSSEC, minimise names, rewrite addresses (DNS64), who it is and from which address it asks. " +
+			desc: "Judges a recursive resolver as its clients see it: does it answer, tell the truth about names that do not exist, validate DNSSEC and trust the present key of the root, minimise names, rewrite addresses (DNS64), who it is and from which address it asks. " +
 				"For \"DNS is slow or wrong for our users\". Without server, that of this computer.",
 			in: props{"server": argServer("resolver to judge")},
 			run: func(c *call) (map[string]any, error) {
@@ -446,7 +446,11 @@ func resolverTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return document(diagnose.Resolver(srv.String(), exchange(c.ctx, srv), diagnose.DefaultProbes), nil)
+				var extra map[string]any
+				if others := c.notAsked(); len(others) > 0 {
+					extra = map[string]any{"system_resolvers_not_tested": others}
+				}
+				return document(diagnose.Resolver(srv.String(), exchange(c.ctx, srv), diagnose.DefaultProbes), extra)
 			},
 		},
 		{

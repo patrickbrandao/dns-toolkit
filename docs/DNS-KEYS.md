@@ -20,11 +20,23 @@ Chaves privadas nunca são lidas; de `-dir` só interessam os `K*.key`.
 |---|---|
 | Chaves | `keys.present`, `keys.consistent`, `keys.flags`, `keys.algorithms`, `keys.signed`, `keys.revoked` |
 | Pai | `ds.present`, `ds.consistent`, `ds.match`, `ds.digest` |
-| Sincronismo com o pai (RFC 7344) | `cds.valid`, `cds.consistent`, `cds.signed`, `cds.state` |
+| Sincronismo com o pai (RFC 7344, RFC 9975) | `cds.valid`, `cds.consistent`, `cds.signed`, `cds.state` |
 | Âncora | `anchor.match`, `anchor.new`, `anchor.stale` |
 | Datas dos arquivos | `coverage.signing`, `coverage.prepublish`, `coverage.published` |
 
-`cds.state` diz o que o pai deveria fazer: nada, trocar o DS ou apagá-lo.
+`cds.state` diz o que o pai deveria fazer: nada, trocar o DS ou apagá-lo. `cds.consistent` pergunta a
+cada endereço dos servidores da zona, como a RFC 9975 exige do pai: um que responda diferente, ou que não
+tenha o registro, impede a troca do DS.
+
+`anchor.stale` separa a chave que a zona **revogou** (RFC 5011) da que só deixou de ser publicada.
+
+## Troca de chave da raiz
+
+A KSK-2024 (38696) assina a raiz desde 11/10/2026. A anterior, 20326, será publicada como revogada em
+11/01/2027 e retirada em 22/03/2027 ([IANA](https://www.iana.org/dnssec/files)). Os programas já
+confiam nas duas. O [`dns-mock -lab -root-rollover`](DNS-MOCK.md#raiz-com-a-chave-antiga-revogada) ensaia
+esse dia, e o `dns_resolver_check` do [`dns-mcp`](DNS-MCP.md) pergunta a um resolvedor se ele confia na
+chave atual.
 
 Flags próprias: `-server` (um resolvedor em vez dos autoritativos), `-anchor`, `-file` (pode
 repetir), `-digests` (padrão `2,4`), `-dir`, `-period` (padrão `90d`), `-offline`,

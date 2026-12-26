@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"dnstoolkit/internal/diagnose"
+	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mcp"
 )
 
@@ -58,8 +58,8 @@ var references = []reference{
 	{"extended-errors", "codes of the extended errors (EDE) and what they mean", func() string {
 		b := strings.Builder{}
 		b.WriteString("# Extended errors (RFC 8914)\n\n| Code | Name | Meaning |\n|---|---|---|\n")
-		for i := 0; diagnose.EDEName(i) != "unassigned"; i++ {
-			fmt.Fprintf(&b, "| %d | %s | %s |\n", i, diagnose.EDEName(i), edeHelp[i])
+		for i := 0; dnsmsg.EDEName(i) != ""; i++ {
+			fmt.Fprintf(&b, "| %d | %s | %s |\n", i, dnsmsg.EDEName(i), edeHelp[i])
 		}
 		return b.String()
 	}},

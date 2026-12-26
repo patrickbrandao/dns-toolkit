@@ -195,6 +195,7 @@ the result goes against the cited section.
 | `delegation.ns-count` | NONE | RFC 1034 §4.1 | before RFC 2119 |
 | `delegation.glue` | MUST | RFC 9471 §3.1 | a referral MUST include the glue of in-domain servers |
 | `delegation.glue-match` | NONE | RFC 1034 §4.2.2 | before RFC 2119 |
+| `delegation.sibling-glue` | NONE | RFC 9471 §3.2 | warns that zones that depend on each other may fail without that glue |
 | `delegation.diversity` | NONE | RFC 2182 §3.1 | "must" in lower case, without RFC 2119 |
 | `ns.address` | NONE | RFC 1034 §4.2.1 | before RFC 2119 |
 | `ns.cname` | NONE | RFC 2181 §10.3 | "must not" in lower case, without RFC 2119 |
@@ -240,7 +241,7 @@ the result goes against the cited section.
 | `ds.match` | SHOULD | RFC 4035 §2.4, §5.2 | a DS SHOULD point to a DNSKEY of the zone, which SHOULD sign the key set |
 | `ds.digest` | MUST | RFC 9904 §4, RFC 9905 §2 | SHA-1 MUST NOT be used for new DS records |
 | `cds.valid` | MUST | RFC 7344 §4, §4.1 | CDS and CDNSKEY MUST match, and MUST NOT break the delegation |
-| `cds.consistent` | NONE | RFC 7344 §6.2 | the section is about the parent |
+| `cds.consistent` | MUST | RFC 9975 §3.1 | the parent MUST ask all the servers, and MUST do nothing when they do not agree |
 | `cds.signed` | MUST | RFC 7344 §4.1 | MUST be signed with a key that the DS has |
 | `cds.state` | NONE | RFC 7344 §4.1 | only informs |
 | `anchor.match` | MUST | RFC 4035 §5 | the resolver MUST find the anchor among the keys that sign |
@@ -312,6 +313,7 @@ The checks that only `dns-mcp` has. Its other results come from the programs abo
 | `resolver.tcp` | MUST | RFC 7766 §5 | implementations MUST support both UDP and TCP |
 | `resolver.nxdomain` | NONE | RFC 2308 §2.1 | describes the answer |
 | `resolver.dnssec` | MUST | RFC 4035 §5.5 | the server MUST return RCODE 2 when the signatures do not validate |
+| `resolver.root-key` | NONE | RFC 8509 §3 | describes the test |
 | `resolver.ede` | NONE | RFC 8914 §2 | describes the option |
 | `resolver.cache` | NONE | RFC 1034 §5.3.3 | does not use RFC 2119 |
 | `resolver.identity` | NONE | RFC 5001, RFC 4892 | informs |

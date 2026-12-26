@@ -332,3 +332,60 @@ func TestLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestRootRevocation rehearses 11 January 2027, when the root of the Internet revokes the
+// key 20326 and goes on with 38696.
+func TestRootRevocation(t *testing.T) {
+	ask := Authoritative(&iterate.Walker{Exchange: mockdns.Exchange(mockdns.LabRollover()),
+		Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}}})
+	for name, tc := range map[string]struct {
+		anchor, want, detail string
+	}{
+		"both, as built in": {mockdns.LabAnchor() + "\n" + mockdns.LabNewAnchor(), "anchor.match=PASS anchor.new=PASS anchor.stale=INFO", "the zone revoked"},
+		"only the new":      {mockdns.LabNewAnchor(), "anchor.match=PASS anchor.new=PASS anchor.stale=PASS", ""},
+		"only the old":      {mockdns.LabAnchor(), "anchor.match=FAIL anchor.new=WARN anchor.stale=INFO", "the zone revoked"},
+	} {
+		anchors, err := validate.ParseAnchors(tc.anchor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, out := runChecked(t, Config{Zone: ".", Ask: ask, Anchor: &anchors[0]})
+		if !strings.Contains(summary(r), "keys.signed=PASS") || !strings.Contains(summary(r), "keys.revoked=INFO") || !strings.HasSuffix(summary(r), tc.want) {
+			t.Errorf("%s: %s", name, summary(r))
+		}
+		if x := r.Find("anchor.stale"); !strings.Contains(x.Detail, tc.detail) || strings.Contains(x.Detail, "does not publish") {
+			t.Errorf("%s: %s", name, x.Detail)
+		}
+		if len(out.Keys) != 3 || r.ExitCode(false) != 0 {
+			t.Errorf("%s: %+v", name, out.Keys)
+		}
+	}
+}
+
+// The real keys of the root, of 26 December 2026.
+func TestRootKeysAndAnchor(t *testing.T) {
+	anchor := validate.RootAnchor()
+	key := func(flags, public string) dnssec.Key {
+		raw, err := dnsmsg.ParseRDATA(dnsmsg.TypeDNSKEY, dnsmsg.Tokens(flags, "3", "8", public), ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		k, err := dnssec.ParseKey(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	old, revoked, now := key("257", ksk2017), key("385", ksk2017), key("257", ksk2024)
+	if old.Tag != 20326 || revoked.Tag != 20454 || now.Tag != 38696 {
+		t.Errorf("tags %d, %d and %d", old.Tag, revoked.Tag, now.Tag)
+	}
+	if !anchor.Matches(old) || !anchor.Matches(now) || anchor.Matches(revoked) {
+		t.Error("the anchor must match both keys, and not the revoked one")
+	}
+}
+
+const (
+	ksk2017 = "AwEAAaz/tAm8yTn4Mfeh5eyI96WSVexTBAvkMgJzkKTOiW1vkIbzxeF3+/4RgWOq7HrxRixHlFlExOLAJr5emLvN7SWXgnLh4+B5xQlNVz8Og8kvArMtNROxVQuCaSnIDdD5LKyWbRd2n9WGe2R8PzgCmr3EgVLrjyBxWezF0jLHwVN8efS3rCj/EWgvIWgb9tarpVUDK/b58Da+sqqls3eNbuv7pr+eoZG+SrDK6nWeL3c6H5Apxz7LjVc1uTIdsIXxuOLYA4/ilBmSVIzuDWfdRUfhHdY6+cn8HFRm+2hM8AnXGXws9555KrUB5qihylGa8subX2Nn6UwNR1AkUTV74bU="
+	ksk2024 = "AwEAAa96jeuknZlaeSrvyAJj6ZHv28hhOKkx3rLGXVaC6rXTsDc449/cidltpkyGwCJNnOAlFNKF2jBosZBU5eeHspaQWOmOElZsjICMQMC3aeHbGiShvZsx4wMYSjH8e7Vrhbu6irwCzVBApESjbUdpWWmEnhathWu1jo+siFUiRAAxm9qyJNg/wOZqqzL/dL/q8PkcRU5oUKEpUge71M3ej2/7CPqpdVwuMoTvoB+ZOT4YeGyxMvHmbrxlFzGOHOijtzN+u1TQNatX2XBuzZNQ1K+s2CXkPIZo7s6JgZyvaBevYtxPvYLw4z9mR7K2vaF18UYH9Z9GNUUeayffKC73PYc="
+)

@@ -126,4 +126,12 @@ func TestTargetsAreCleaned(t *testing.T) {
 	if err := c.Normalize(); err == nil || !strings.Contains(err.Error(), "192.0.2.300") {
 		t.Errorf("a value that cannot be: %v", err)
 	}
+	c = Config{Sensors: []Sensor{{Name: "r", Kind: Recursive, Server: "192.0.2.1", Names: []string{"a.test"}, ExpectExact: true}}}
+	if err := c.Normalize(); err == nil || !strings.Contains(err.Error(), "expect_exact") {
+		t.Errorf("expect_exact without values: %v", err)
+	}
+	c = Config{Sensors: []Sensor{{Name: "a", Kind: Authoritative, Server: "192.0.2.1", Domains: []string{"a.test"}, ExpectExact: true}}}
+	if err := c.Normalize(); err == nil {
+		t.Error("expect_exact is not for authoritative sensors")
+	}
 }

@@ -54,7 +54,7 @@ var (
 	chkDSDigest = check{"ds.digest", groupParent, "DS uses a digest that is up to date", report.Must("RFC 9904 §4, RFC 9905 §2")}
 
 	chkCDS       = check{"cds.valid", groupSync, "CDS and CDNSKEY agree with the keys", report.Must("RFC 7344 §4, §4.1")}
-	chkCDSSame   = check{"cds.consistent", groupSync, "Servers return the same CDS and CDNSKEY", report.None("RFC 7344 §6.2")}
+	chkCDSSame   = check{"cds.consistent", groupSync, "Every address of the servers returns the same CDS and CDNSKEY", report.Must("RFC 9975 §3.1")}
 	chkCDSSigned = check{"cds.signed", groupSync, "Signed by a key that the DS vouches for", report.Must("RFC 7344 §4.1")}
 	chkCDSState  = check{"cds.state", groupSync, "What the parent should do", report.None("RFC 7344 §4.1")}
 
@@ -771,11 +771,19 @@ func (c *run) anchorChecks(keys []dnssec.Key, signing map[uint16]bool) {
 	if a == nil {
 		return
 	}
-	var good, fresh, unknown []string
+	var good, fresh, unknown, revoked []string
 	present := map[uint16]bool{}
 	for _, k := range keys {
 		// Revoking a key changes its tag, so revoked keys never match a DS.
 		present[k.Tag] = true
+		if k.Revoked() {
+			raw := append([]byte(nil), k.Raw...)
+			raw[1] &^= dnssec.FlagRevoke
+			if was, err := dnssec.ParseKey(raw); err == nil && a.Matches(was) {
+				present[was.Tag] = true
+				revoked = append(revoked, fmt.Sprintf("%d (now %d)", was.Tag, k.Tag))
+			}
+		}
 		switch {
 		case a.Matches(k) && signing[k.Tag] && !k.Revoked():
 			good = append(good, k.String())
@@ -803,8 +811,15 @@ func (c *run) anchorChecks(keys []dnssec.Key, signing map[uint16]bool) {
 			gone = append(gone, t)
 		}
 	}
+	var old []string
+	if len(revoked) > 0 {
+		old = append(old, "the zone revoked "+strings.Join(revoked, ", ")+": take it out of the anchor; resolvers that follow RFC 5011 do it alone")
+	}
 	if len(gone) > 0 {
-		c.add(chkAnchorOld, "", report.StatusInfo, "the zone does not publish %s", tagList(gone))
+		old = append(old, "the zone does not publish "+tagList(gone))
+	}
+	if len(old) > 0 {
+		c.add(chkAnchorOld, "", report.StatusInfo, "%s", strings.Join(old, "; "))
 	} else {
 		c.add(chkAnchorOld, "", report.StatusPass, "")
 	}

@@ -299,3 +299,32 @@ func TestLimit(t *testing.T) {
 		t.Errorf("too late: %d questions", asked)
 	}
 }
+
+// The names of the servers of .com and .net are in a zone whose servers are under .com, as
+// on the Internet: only the glue of .net, which is inside it, starts the chain.
+func TestStrictGlueIsShared(t *testing.T) {
+	zones := map[string][]mockdns.Zone{
+		"127.0.0.1": {{Name: ".", Records: "@ SOA r. r. 1 1 1 1 1\n@ NS r\nr A 127.0.0.1\ncom NS a.gtld.net\nnet NS a.gtld.net\na.gtld.net A 127.0.0.2"}},
+		"127.0.0.2": {{Name: "com", Records: "@ SOA r. r. 1 1 1 1 1\n@ NS a.gtld.net\nnst.com NS ns.nst.com\nns.nst.com A 127.0.0.3\nhost.com NS ns.host.com\nns.host.com A 127.0.0.4\nx.com NS ns.host.com"},
+			{Name: "net", Records: "@ SOA r. r. 1 1 1 1 1\n@ NS a.gtld.net\ngtld.net NS ns.nst.com"}},
+		"127.0.0.3": {{Name: "nst.com", Records: "@ SOA r. r. 1 1 1 1 1\n@ NS ns.nst.com\nns.nst.com A 127.0.0.3"},
+			{Name: "gtld.net", Records: "@ SOA r. r. 1 1 1 1 1\n@ NS ns.nst.com\na.gtld.net A 127.0.0.2"}},
+		"127.0.0.4": {{Name: "host.com", Records: "@ SOA r. r. 1 1 1 1 1\n@ NS ns.host.com\nns.host.com A 127.0.0.4"}},
+	}
+	lab := map[string]*mockdns.Authority{}
+	for addr, z := range zones {
+		a, err := mockdns.NewAuthority(z...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lab[addr] = a
+	}
+	w := &Walker{Exchange: mockdns.Exchange(lab), Roots: []Server{{Name: "r", Addr: netip.MustParseAddr("127.0.0.1")}}, StrictGlue: true}
+	if h, err := w.Addresses("ns.host.com"); err != nil || len(h.Addrs) != 1 || h.Addrs[0].String() != "127.0.0.4" {
+		t.Errorf("%+v, %v", h, err)
+	}
+	cut, err := w.Find("x.com")
+	if err != nil || len(cut.Glue) != 0 {
+		t.Errorf("glue of a sibling was taken: %+v, %v", cut, err)
+	}
+}

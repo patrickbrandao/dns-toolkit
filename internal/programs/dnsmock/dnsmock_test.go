@@ -12,7 +12,7 @@ func TestExitCodes(t *testing.T) {
 		{[]string{"-nope"}, 2},
 		{[]string{"-port", "99999"}, 1},
 		{[]string{"-fault", "nope"}, 2},
-		{[]string{"-lab", "-fault", "servfail"}, 2},
+		{[]string{"-lab", "-fault", "servfail"}, 2}, {[]string{"-root-rollover"}, 2},
 	}
 	for _, tc := range cases {
 		if got := run(tc.args); got != tc.want {

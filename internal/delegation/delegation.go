@@ -119,6 +119,7 @@ func (c *run) checkAll() {
 	}
 	c.probeAll(pick(hosts, extra))
 	c.checkGlue(hosts)
+	c.checkSiblings()
 	c.checkDiversity()
 	c.reportHosts(hosts)
 	c.reportProbes()
@@ -245,6 +246,45 @@ func (c *run) checkGlue(hosts map[string]host) {
 		add(c.r, chkGlueMatch, "", report.StatusSkip, "no address in the zone to compare with", 0)
 	default:
 		add(c.r, chkGlueMatch, "", report.StatusPass, "same addresses for "+strings.Join(compared, ", "), 0)
+	}
+}
+
+// checkSiblings looks up, without the glue, the nameservers named in other zones of the
+// same parent. RFC 9471 calls them siblings. A resolver may ignore that glue, as
+// BIND 9.18 and 9.20 do since October 2025, and then what it hides breaks the zone.
+func (c *run) checkSiblings() {
+	if c.cut.Authoritative {
+		add(c.r, chkSibling, "", report.StatusSkip, "the parent's servers also serve the zone, so the delegation cannot be seen separately", 0)
+		return
+	}
+	w := &iterate.Walker{Roots: c.cfg.Roots, Exchange: c.cfg.Exchange, IPv6: c.cfg.IPv6, StrictGlue: true}
+	var fine, broken []string
+	others := 0
+	for _, ns := range c.cut.NS {
+		if dnsmsg.SubdomainOf(ns, c.zone) || len(c.cut.Glue[ns]) == 0 {
+			others++
+			continue
+		}
+		h, err := w.Addresses(ns)
+		switch {
+		case err != nil:
+			broken = append(broken, fmt.Sprintf("%s: %v", ns, err))
+		case len(h.Addrs) == 0:
+			broken = append(broken, ns+": its zone has no address for it")
+		default:
+			fine = append(fine, ns)
+		}
+	}
+	const hidden = "only the glue of the parent gives an address, and BIND 9.18 and 9.20 ignore it since October 2025: "
+	switch {
+	case len(broken) > 0 && len(fine)+others == 0:
+		add(c.r, chkSibling, "", report.StatusFail, hidden+strings.Join(broken, "; "), 0)
+	case len(broken) > 0:
+		add(c.r, chkSibling, "", report.StatusWarn, hidden+strings.Join(broken, "; "), 0)
+	case len(fine) > 0:
+		add(c.r, chkSibling, "", report.StatusPass, "also found without it: "+strings.Join(fine, ", "), 0)
+	default:
+		add(c.r, chkSibling, "", report.StatusPass, "not used: no nameserver of a sibling zone came with an address", 0)
 	}
 }
 

@@ -110,8 +110,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	var err error
 	if server == "" {
-		if server, err = cli.SystemServer(); err != nil {
+		var others []string
+		if server, others, err = cli.SystemServer(); err != nil {
 			return a.Fail("%v", err)
+		}
+		if len(others) > 0 && !*short {
+			fmt.Fprintln(stderr, "note:", cli.NotAsked(server, others))
 		}
 	}
 	srv, err := conn.Server(server)

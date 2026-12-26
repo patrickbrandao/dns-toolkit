@@ -27,6 +27,12 @@ const rootAnchor = `
 . 172800 IN DS 20326 8 2 E06D44B80B8F1D39A95C0B0D7C65D08458E880409BBC683457104237C7F8EC8D
 . 172800 IN DS 38696 8 2 683D2D0ACB8C9B712A1948B27F741219298D0A450D612C483AF444A4C0FB2B16`
 
+// Keys of the root, by their tags.
+const (
+	RootKey    uint16 = 38696 // KSK-2024, signs since 11 October 2026
+	OldRootKey uint16 = 20326 // KSK-2017, to be revoked on 11 January 2027
+)
+
 // RootAnchor returns the anchor of the Internet root.
 func RootAnchor() Anchor {
 	a, err := ParseAnchors(rootAnchor)

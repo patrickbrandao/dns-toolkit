@@ -199,10 +199,17 @@ type Walker struct {
 	Roots    []Server
 	Exchange Exchanger
 	IPv6     bool // also use IPv6 addresses
+	// StrictGlue trusts the addresses sent with a referral only for nameservers named
+	// below the zone delegated, as BIND 9.18 and 9.20 do since October 2025
+	// (https://kb.isc.org/docs/strict-glue). The others are looked up. As in BIND, what
+	// is trusted serves for every zone with that nameserver: without it, .com and .net
+	// would wait for each other.
+	StrictGlue bool
 
 	cuts  map[string]*Cut // nil value: known not to be a cut
 	hosts map[string]Host
 	busy  map[string]bool
+	glue  map[string][]netip.Addr // trusted with StrictGlue
 
 	// Since the outermost call of Addresses.
 	lookups int
@@ -225,7 +232,7 @@ func normalize(name string) string { return strings.ToLower(dnsmsg.Fqdn(name)) }
 
 func (w *Walker) init() {
 	if w.cuts == nil {
-		w.cuts, w.hosts, w.busy = map[string]*Cut{}, map[string]Host{}, map[string]bool{}
+		w.cuts, w.hosts, w.busy, w.glue = map[string]*Cut{}, map[string]Host{}, map[string]bool{}, map[string][]netip.Addr{}
 	}
 }
 
@@ -313,6 +320,11 @@ func (w *Walker) step(cur *Cut, name string) (next *Cut, nx bool, err error) {
 		case err != nil:
 			last = fmt.Errorf("%s: %w", s, err)
 		case ref != nil:
+			if w.StrictGlue {
+				for host, addrs := range ref.Glue {
+					w.glue[host] = addrs
+				}
+			}
 			return &Cut{Zone: name, Parent: cur, Referral: *ref, via: s}, false, nil
 		default:
 			return nil, m.Rcode() == dnsmsg.RcodeNXDomain, nil
@@ -324,6 +336,10 @@ func (w *Walker) step(cur *Cut, name string) (next *Cut, nx bool, err error) {
 // AskReferral asks one server of the zone parent about the delegation of
 // name. The referral is nil when the server says there is no zone cut.
 func (w *Walker) AskReferral(s Server, parent, name string) (*Referral, *dnsmsg.Message, error) {
+	within := parent
+	if w.StrictGlue {
+		within = name
+	}
 	m, _, err := w.Exchange(s.Addr, "udp", client.QuerySpec{Name: name, Type: dnsmsg.TypeNS})
 	if err != nil {
 		return nil, m, errors.New(client.DescribeErr(err))
@@ -348,13 +364,13 @@ func (w *Walker) AskReferral(s Server, parent, name string) (*Referral, *dnsmsg.
 		if len(ns) > MaxNS {
 			return nil, m, fmt.Errorf("%d nameservers listed; more than %d are not followed", len(ns), MaxNS)
 		}
-		return &Referral{NS: ns, Glue: Glue(m, parent, ns), Authoritative: true}, m, nil
+		return &Referral{NS: ns, Glue: Glue(m, within, ns), Authoritative: true}, m, nil
 	}
 	if ns := Hosts(m, m.Authorities, name); len(ns) > 0 && len(m.Answers) == 0 {
 		if len(ns) > MaxNS {
 			return nil, m, fmt.Errorf("%d nameservers listed; more than %d are not followed", len(ns), MaxNS)
 		}
-		return &Referral{NS: ns, Glue: Glue(m, parent, ns)}, m, nil
+		return &Referral{NS: ns, Glue: Glue(m, within, ns)}, m, nil
 	}
 	if !m.AA() {
 		return nil, m, fmt.Errorf("server is not authoritative for %s (AA=0)", parent)
@@ -380,12 +396,12 @@ func Hosts(m *dnsmsg.Message, section []dnsmsg.RR, owner string) []string {
 	return out
 }
 
-// Glue collects the addresses sent along with a referral, ignoring those the
-// parent has no authority to give.
-func Glue(m *dnsmsg.Message, parent string, ns []string) map[string][]netip.Addr {
+// Glue collects the addresses sent along with a referral for names below within,
+// which is the parent, that has no authority to give others, or a zone inside it.
+func Glue(m *dnsmsg.Message, within string, ns []string) map[string][]netip.Addr {
 	wanted := map[string]bool{}
 	for _, h := range ns {
-		wanted[h] = dnsmsg.SubdomainOf(h, parent)
+		wanted[h] = dnsmsg.SubdomainOf(h, within)
 	}
 	out := map[string][]netip.Addr{}
 	for _, rr := range m.Additionals {
@@ -470,6 +486,9 @@ func (w *Walker) Addresses(host string) (Host, error) {
 	if h, ok := w.hosts[host]; ok {
 		return h, nil
 	}
+	if g := w.glue[host]; len(g) > 0 {
+		return Host{Addrs: g}, nil
+	}
 	if w.busy[host] {
 		return Host{}, fmt.Errorf("circular dependency resolving %s", host)
 	}
@@ -492,6 +511,9 @@ func (w *Walker) Addresses(host string) (Host, error) {
 	w.busy[host] = true
 	defer delete(w.busy, host)
 	cut, _, err := w.walk(host)
+	if g := w.glue[host]; len(g) > 0 {
+		return Host{Addrs: g}, nil
+	}
 	if err != nil {
 		return Host{}, err
 	}

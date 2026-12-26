@@ -103,7 +103,7 @@ func captureTools() []*tool {
 	return []*tool{
 		{
 			name: "dns_capture", title: "Capture analysis", group: "capture", max: 5 * time.Minute, long: true, local: true,
-			desc: "Reads the DNS traffic of a capture and returns tables of names, types, RCODEs, clients, servers, latency, lost queries and suspicious clients (tunnels, random subdomains). For \"why is the resolver slow or flooded?\".",
+			desc: "Reads the DNS traffic of a capture and returns tables of names, types, RCODEs, clients, servers, latency, lost queries, and how many questions make no sense (unknown TLD, address of an address, PTR of private networks, type ANY). For \"why is the resolver slow or flooded?\".",
 			in:   view(source),
 			run: func(c *call) (map[string]any, error) {
 				path, err := open(c)

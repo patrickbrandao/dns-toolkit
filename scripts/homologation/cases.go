@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -69,7 +70,8 @@ func cases() []testCase {
 		testCase{tool: "dns-monitor", name: "syslog local", only: "mac", why: "não há soquete de syslog no contêiner", run: monitorLocalSyslog},
 		testCase{tool: "dns-delegation", name: "zona correta e zona divergente no BIND, por IPv4 e IPv6", only: "docker", why: noContainer, run: delegationBIND},
 		testCase{tool: "dns-delegation", name: "TCP que só devolve erro é aviso", only: "mac", why: "a zona fica em 127.0.0.1", run: delegationTCP},
-		testCase{tool: "dns-delegation", name: "16 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
+		testCase{tool: "dns-delegation", name: "17 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
+		testCase{tool: "dns-delegation", name: "zonas que dependem uma da outra, com o BIND", only: "docker", why: noLab, run: delegationSiblings},
 		testCase{tool: "dns-delegation", name: "zona real com DNSSEC quebrado e zona inexistente", internet: true, slow: true, limit: 4 * time.Minute, run: delegationBroken},
 		testCase{tool: "dns-compare", name: "valores iguais aos do dig em 14 tipos", run: compareDig},
 		testCase{tool: "dns-compare", name: "diferenças entre servidores", run: compareServers},
@@ -554,7 +556,16 @@ func monitorFailures(c *C) {
 	_ = os.WriteFile(filepath.Join(dir, "bad.json"), []byte(`{"sensors":[{"name":"x","kind":"recursive","servr":"1.1.1.1"}]}`), 0o644)
 	o := opts{dir: dir}
 	c.exit(c.runWith(o, "dns-monitor", "-once", "-config", c.path(o, "bad.json")), 2)
-	c.note("NXDOMAIN, SERVFAIL de DNSSEC, REFUSED, sem recursão, lento e desligado")
+	e, _, _, _ := c.mock()
+	for exact, code := range map[bool]int{false: 0, true: 1} {
+		conf, _ := json.Marshal(map[string]any{"sensors": []any{map[string]any{"name": "x", "kind": "recursive", "server": e.udp(),
+			"names": []string{"example.test"}, "record": "TXT", "expect": []string{"v=spf1 -all"}, "expect_exact": exact}}})
+		_ = os.WriteFile(filepath.Join(dir, "exact.json"), conf, 0o644)
+		out := c.runWith(o, "dns-monitor", "-once", "-config", c.path(o, "exact.json"))
+		c.exit(out, code)
+		c.check(strings.Contains(out.out, "was not expected") == exact, "expect_exact %v: %s", exact, out)
+	}
+	c.note("NXDOMAIN, SERVFAIL de DNSSEC, REFUSED, sem recursão, lento, desligado e valor a mais")
 }
 
 func monitorContinuous(c *C) {
@@ -695,7 +706,7 @@ func delegationLab(c *C) {
 		{"single", "0", "WARN", "delegation.ns-count"}, {"noglue", "1", "FAIL", "delegation.glue"}, {"badds", "0", "FAIL", "dnssec.ds"},
 		{"expired", "0", "FAIL", "dnssec.signatures"}, {"open", "0", "WARN", "ns.recursion"}, {"outside", "0", "PASS", "delegation.glue"},
 		{"loop", "1", "FAIL", "ns.address"}, {"alias", "0", "FAIL", "ns.cname"}, {"forged", "0", "PASS", "dnssec.signatures"},
-		{"badnsec", "0", "PASS", "dnssec.signatures"},
+		{"badnsec", "0", "PASS", "dnssec.signatures"}, {"sibling", "0", "FAIL", "delegation.sibling-glue"},
 	}
 	script := "dns-mock -lab -port 5533 >/dev/null & sleep 1\n"
 	for _, z := range zones {
@@ -1114,4 +1125,43 @@ func bundle(c *C) {
 		c.check(err == nil && strings.TrimSpace(out) == "65532:65532", "%s runs as %q", img, strings.TrimSpace(out))
 	}
 	c.note("%d programas; nenhuma imagem usa root", len(programs))
+}
+
+// delegationSiblings compares delegation.sibling-glue with what BIND can resolve in the
+// same lab.
+func delegationSiblings(c *C) {
+	name := fmt.Sprintf("%s-siblings-%d", network, os.Getpid())
+	_, err := docker(c.ctx, "run", "-d", "--rm", "--label", label, "--name", name, image("bundle"), "dns-mock", "-lab", "-port", "5533")
+	if !c.check(err == nil, "%v", err) {
+		return
+	}
+	c.cleanup(func() { _, _ = docker(context.Background(), "rm", "-f", name) })
+	zones := []string{"good.test", "outside.test", "sibling.test"}
+	script := `cat >/tmp/n.conf <<E
+options { directory "/tmp"; pid-file none; port 5533; listen-on port 5399 { 127.0.0.1; }; listen-on-v6 { none; }; recursion yes; dnssec-validation no; };
+zone "." { type hint; file "/tmp/hints"; };
+E
+printf '. 3600 NS a.root.\na.root. 3600 A 127.0.0.1\n' >/tmp/hints
+named -4 -g -c /tmp/n.conf >/dev/null 2>&1 &
+sleep 3
+`
+	for _, z := range zones {
+		script += fmt.Sprintf("echo '@@'; dig @127.0.0.1 -p 5399 +time=14 +tries=1 +short www.%s A\n", z)
+	}
+	out, _ := docker(c.ctx, "run", "--rm", "--label", label, "--network", "container:"+name, "--entrypoint", "sh", bindImage, "-c", script)
+	parts := strings.Split(out, "@@")[1:]
+	if !c.check(len(parts) == len(zones), "BIND: %s", clip(out)) {
+		return
+	}
+	for i, z := range zones {
+		body, err := docker(c.ctx, "exec", name, "dns-delegation", "-json", "-timeout", "700ms", "-root", "127.0.0.1", "-port", "5533", z)
+		var r report
+		if !c.check(json.Unmarshal([]byte(body), &r) == nil, "%s: %v %s", z, err, clip(body)) {
+			continue
+		}
+		works := strings.Contains(parts[i], "192.0.2.")
+		c.check(works == (z != "sibling.test"), "BIND, %s: %s", z, clip(parts[i]))
+		c.check((r.status("delegation.sibling-glue", "") == "PASS") == works, "%s: BIND resolves it: %v; %s", z, works, clip(body))
+	}
+	c.note("o BIND resolve duas e não a terceira, como previsto")
 }

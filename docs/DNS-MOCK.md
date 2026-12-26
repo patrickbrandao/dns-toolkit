@@ -7,6 +7,7 @@ internet. Responde pela zona `example.test`, ou pela de `-zone`.
 dns-mock -port 5533 -tls-port 8853 -doh-port 8443
 dns-mock -port 5533 -fault drop=20,delay=50ms   # perde 20% das consultas e atrasa as outras
 dns-mock -lab                                   # raiz, TLD e zonas certas e quebradas
+dns-mock -lab -root-rollover                    # o mesmo, com a chave antiga da raiz revogada
 ```
 
 O laboratório de `-lab` está descrito em [DNS-DELEGATION.md](DNS-DELEGATION.md#laboratório-sem-internet).
@@ -22,6 +23,7 @@ O laboratório de `-lab` está descrito em [DNS-DELEGATION.md](DNS-DELEGATION.md
 | `-zone` | `example.test` | Zona servida |
 | `-fault` | — | Falhas simuladas, abaixo |
 | `-lab` | `false` | Serve o laboratório de delegação no lugar da zona |
+| `-root-rollover` | `false` | Com `-lab`, a raiz tem uma chave nova e a antiga revogada |
 | `-cert-out`, `-key-out` | — | Grava o certificado de teste e a chave dele, em PEM |
 | `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
 | `-version` | — | Versão |
@@ -76,6 +78,22 @@ docker run --rm tmsoftbrasil/dns-toolkit sh -c \
 `none.badnsec.test` sai como `bogus`, com o motivo, e `none.good.test` como `secure`. O
 defeito fica no laboratório e não em `-fault` porque as assinaturas de `example.test` são só
 de aparência: nela a resposta seria recusada pela chave, e não pela prova.
+
+## Raiz com a chave antiga revogada
+
+`-root-rollover` deixa a raiz do laboratório como a da internet a partir de 11/01/2027: uma KSK nova
+assina as chaves, a antiga aparece revogada (RFC 5011) e assina também, e uma ZSK assina o resto. As duas
+âncoras saem ao iniciar, primeiro a antiga:
+
+```bash
+docker run --rm tmsoftbrasil/dns-toolkit sh -c \
+  'dns-mock -lab -root-rollover >/tmp/lab & sleep 1; sed -n "s/^anchor: //p" /tmp/lab >/tmp/a
+   dns-keys -anchor /tmp/a -root 127.0.0.1 -port 5533 .
+   head -1 /tmp/a >/tmp/old; dns-validate -anchor /tmp/old -root 127.0.0.1 -port 5533 good.test'
+```
+
+Com as duas âncoras, ou só com a nova, tudo é seguro. Quem ficou só com a antiga recusa tudo, como no
+segundo comando: é o que acontecerá com um resolvedor que não tenha atualizado a sua.
 
 Os endereços saem em texto, ou em JSON com `-json` ou `-jsonl`, para uso em scripts
 ([Formatos de saída](SAIDA.md)).

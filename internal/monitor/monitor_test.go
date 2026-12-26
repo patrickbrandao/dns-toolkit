@@ -132,7 +132,18 @@ func TestProbeAgainstMock(t *testing.T) {
 	if r := Probe(six, "example.test"); !r.OK {
 		t.Errorf("another way to write the address: %+v", r)
 	}
-	s.Expect = []string{"192.0.2.99"}
+	s.ExpectExact = true
+	if r := Probe(s, "example.test"); !r.OK {
+		t.Errorf("the only value, as expected: %+v", r)
+	}
+	txt := mk(sensor.Recursive, "udp", "example.test")
+	txt.Record, txt.Expect = "TXT", []string{"v=spf1 -all"}
+	if r := Probe(txt, "example.test"); !r.OK {
+		t.Errorf("one more value is no failure by default: %+v", r)
+	}
+	txt.ExpectExact = true
+	fail(txt, "example.test", "is in the answer and was not expected")
+	s.Expect, s.ExpectExact = []string{"192.0.2.99"}, false
 	fail(s, "example.test", "192.0.2.99")
 	s.Expect, s.MaxLatency = nil, 1
 	fail(s, "example.test", "exceeds")

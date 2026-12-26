@@ -66,7 +66,7 @@ quem escolhe quantas consultas são necessárias. Depois do prazo nada mais é p
 consulta em andamento, e o que faltava sai `indeterminate` ou SKIP, nunca `bogus`.
 
 As âncoras da raiz são as da IANA e fazem parte do programa; `dns-keys .` avisa quando elas
-ficarem velhas.
+ficarem velhas. O que muda em 11/01/2027 está em [`dns-keys`](DNS-KEYS.md#troca-de-chave-da-raiz).
 
 ## Laboratório sem internet
 

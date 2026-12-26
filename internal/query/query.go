@@ -265,17 +265,14 @@ func ParseOption(s string) (dnsmsg.EDNSOption, error) {
 	return dnsmsg.EDNSOption{Code: uint16(n), Data: raw}, nil
 }
 
+// optionNames follows the IANA registry, as of December 2026.
 var optionNames = map[uint16]string{
 	1: "LLQ", 2: "UL", 3: "NSID", 5: "DAU", 6: "DHU", 7: "N3U", 8: "CLIENT-SUBNET", 9: "EXPIRE", 10: "COOKIE",
-	11: "TCP-KEEPALIVE", 12: "PADDING", 13: "CHAIN", 14: "KEY-TAG", 15: "EDE", 18: "REPORT-CHANNEL", 19: "ZONEVERSION",
+	11: "TCP-KEEPALIVE", 12: "PADDING", 13: "CHAIN", 14: "KEY-TAG", 15: "EDE", 16: "CLIENT-TAG", 17: "SERVER-TAG",
+	18: "REPORT-CHANNEL", 19: "ZONEVERSION", 20: "MQTYPE-QUERY", 21: "MQTYPE-RESPONSE", 22: "EDE-EXTRA-TEXT-LANGUAGE",
+	23: "FILTERING-CONTACT", 24: "FILTERING-ORGANIZATION", 25: "FILTERING-DB", 26: "STRUCTURED-ERROR", 20292: "UMBRELLA-IDENT",
+	26946: "DEVICE-ID",
 }
-
-// edeText has the codes of the IANA registry (RFC 8914 and later).
-var edeText = []string{"Other Error", "Unsupported DNSKEY Algorithm", "Unsupported DS Digest Type", "Stale Answer", "Forged Answer",
-	"DNSSEC Indeterminate", "DNSSEC Bogus", "Signature Expired", "Signature Not Yet Valid", "DNSKEY Missing", "RRSIGs Missing",
-	"No Zone Key Bit Set", "NSEC Missing", "Cached Error", "Not Ready", "Blocked", "Censored", "Filtered", "Prohibited",
-	"Stale NXDomain Answer", "Not Authoritative", "Not Supported", "No Reachable Authority", "Network Error", "Invalid Data",
-	"Signature Expired before Valid", "Too Early", "Unsupported NSEC3 Iterations Value", "Unable to conform to policy", "Synthesized"}
 
 // OptionText describes an EDNS option received from a server.
 func OptionText(o dnsmsg.EDNSOption) (name, text string) {
@@ -306,8 +303,8 @@ func OptionText(o dnsmsg.EDNSOption) (name, text string) {
 	case o.Code == dnsmsg.EDNSOptionEDE && len(d) >= 2:
 		code := int(binary.BigEndian.Uint16(d))
 		text = strconv.Itoa(code)
-		if code < len(edeText) {
-			text += " (" + edeText[code] + ")"
+		if name := dnsmsg.EDEName(code); name != "" {
+			text += " (" + name + ")"
 		}
 		if len(d) > 2 {
 			text += fmt.Sprintf(": %q", d[2:])
