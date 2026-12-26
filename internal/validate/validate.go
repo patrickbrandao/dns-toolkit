@@ -117,6 +117,9 @@ type Validator struct {
 	Ask     Source
 	Now     func() time.Time // default time.Now
 
+	// Deadline is when to stop asking: the rest is indeterminate. Zero for never.
+	Deadline time.Time
+
 	zones map[string]*Zone // nil: known not to be a zone
 	ends  map[string]bool  // names that do not exist
 }
@@ -126,6 +129,19 @@ func (v *Validator) now() time.Time {
 		return v.Now()
 	}
 	return time.Now()
+}
+
+// ask is Ask until the deadline: a hostile zone chooses how many questions it takes.
+func (v *Validator) ask(zone, name string, typ uint16) (*dnsmsg.Message, error) {
+	if v.late() {
+		return nil, iterate.ErrDeadline
+	}
+	return v.Ask(zone, name, typ)
+}
+
+// late uses the real time: Now is only the time that the signatures are judged at.
+func (v *Validator) late() bool {
+	return !v.Deadline.IsZero() && !time.Now().Before(v.Deadline)
 }
 
 const maxHops = 12
@@ -288,7 +304,7 @@ func ancestor(labels []string, n int) string {
 // and proves its keys. It returns nil when name is just a name of parent.
 func (v *Validator) delegation(parent *Zone, name string) *Zone {
 	z := &Zone{Name: name}
-	m, err := v.Ask(parent.Name, name, dnsmsg.TypeDS)
+	m, err := v.ask(parent.Name, name, dnsmsg.TypeDS)
 	if err != nil {
 		z.Status, z.Reason = Indeterminate, "no DS answer: "+err.Error()
 		return z
@@ -363,7 +379,7 @@ func (v *Validator) keys(z *Zone, a *Anchor) {
 			return
 		}
 	}
-	m, err := v.Ask(z.Name, z.Name, dnsmsg.TypeDNSKEY)
+	m, err := v.ask(z.Name, z.Name, dnsmsg.TypeDNSKEY)
 	if err != nil {
 		fail(Indeterminate, "no DNSKEY answer: %v", err)
 		return
@@ -652,7 +668,7 @@ func (v *Validator) hop(z *Zone, name string, typ uint16) *Hop {
 // first unsigned one above it.
 func (v *Validator) askBelow(z *Zone, name string, typ uint16) (*dnsmsg.Message, error) {
 	if z.Status == Secure {
-		return v.Ask(z.Name, name, typ)
+		return v.ask(z.Name, name, typ)
 	}
 	labels := dnsmsg.Labels(name)
 	n := len(labels)
@@ -661,7 +677,7 @@ func (v *Validator) askBelow(z *Zone, name string, typ uint16) (*dnsmsg.Message,
 	}
 	var first error
 	for ; n >= len(dnsmsg.Labels(z.Name)); n-- {
-		m, err := v.Ask(ancestor(labels, n), name, typ)
+		m, err := v.ask(ancestor(labels, n), name, typ)
 		if err == nil {
 			return m, nil
 		}

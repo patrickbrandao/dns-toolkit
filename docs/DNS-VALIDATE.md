@@ -32,8 +32,8 @@ pergunta sem CD mostra se ele também valida (bit AD, ou SERVFAIL no que é fals
 | `dane.tlsa`, `dane.certificate` | TLSA seguro e igual ao certificado apresentado |
 
 Flags próprias: `-server`, `-anchor` (DS, DNSKEY, `trust-anchors` do BIND ou XML da IANA),
-`-root`, `-port`, `-expires`, `-dane` (pode repetir), `-starttls` (`smtp`, `none` ou `auto`) e
-`-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
+`-root`, `-port`, `-expires`, `-dane` (pode repetir), `-starttls` (`smtp`, `none` ou `auto`),
+`-max-time` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
 
 Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
 
@@ -53,6 +53,10 @@ ou com mais de duas combinações de salt e iterações, é recusada, e o result
 (CVE-2023-50868). Um NSEC3 com mais de 2500 iterações, ou com algoritmo de hash desconhecido, não é
 calculado: o resultado é `indeterminate`, porque o limite é deste programa. Validadores comuns param
 bem antes, e a RFC 9276 §3.1 manda usar zero iterações.
+
+`-timeout` vale por consulta; `-max-time` (padrão `10m`) vale para a execução inteira, porque é a zona
+quem escolhe quantas consultas são necessárias. Depois do prazo nada mais é perguntado: termina só a
+consulta em andamento, e o que faltava sai `indeterminate` ou SKIP, nunca `bogus`.
 
 As âncoras da raiz são as da IANA e fazem parte do programa; `dns-keys .` avisa quando elas
 ficarem velhas.

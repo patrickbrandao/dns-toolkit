@@ -53,6 +53,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		port     = a.Int("port", 53, "port of every authoritative server, for labs")
 		expires  = a.String("expires", "", "warn when a signature ends before this, such as 7d")
 		starttls = a.String("starttls", "auto", "how to start TLS with -dane: smtp, none or auto (smtp on ports 25 and 587)")
+		maxTime  = a.Duration("max-time", 10*time.Minute, "time limit for the whole run; what is left is indeterminate")
 	)
 	if code, stop := a.Parse(args); stop {
 		return code
@@ -60,13 +61,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if a.NArg() == 0 && len(danes) == 0 {
 		return a.Fail("no name to validate (see -h)")
 	}
-	if *port < 1 || *port > 65535 || conn.Timeout <= 0 {
-		return a.Fail("the port or the timeout is invalid")
+	if *port < 1 || *port > 65535 || conn.Timeout <= 0 || *maxTime <= 0 {
+		return a.Fail("the port or a time limit is invalid")
 	}
 	if *starttls != "auto" && *starttls != "smtp" && *starttls != "none" {
 		return a.Fail("-starttls must be smtp, none or auto")
 	}
-	cfg := validate.Config{Validator: &validate.Validator{Anchors: []validate.Anchor{validate.RootAnchor()}}}
+	cfg := validate.Config{Validator: &validate.Validator{Anchors: []validate.Anchor{validate.RootAnchor()}, Deadline: time.Now().Add(*maxTime)}}
 	var err error
 	if *anchor != "" {
 		if cfg.Validator.Anchors, err = validate.LoadAnchors(*anchor); err != nil {
@@ -126,7 +127,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return a.Fail("%v", err)
 		}
-		cfg.Validator.Ask = validate.Authoritative(&iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, conn.Timeout), IPv6: iterate.UseIPv6(*roots)})
+		cfg.Validator.Ask = validate.Authoritative(&iterate.Walker{Roots: rootServers, Exchange: iterate.Until(cfg.Validator.Deadline, iterate.NetExchanger(*port, conn.Timeout)), IPv6: iterate.UseIPv6(*roots)})
 	}
 
 	r, outcomes := validate.Run(cfg)

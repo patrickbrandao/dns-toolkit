@@ -39,6 +39,7 @@ func toolCases() []testCase {
 		{tool: "dns-update", name: "mesmo efeito que o nsupdate", run: updateNsupdate},
 		{tool: "dns-validate", name: "veredito igual ao do delv no laboratório", run: validateDelv},
 		{tool: "dns-validate", name: "a partir da raiz do laboratório", only: "docker", why: noContainer, run: validateRoot},
+		{tool: "dns-validate", name: "-max-time encerra a execução sem concluir", run: validateDeadline},
 		{tool: "dns-validate", name: "zonas certas e falsas do dns-mock -lab", only: "docker", why: noLab, run: validateLab},
 		{tool: "dns-validate", name: "prova NSEC de outro nome recusada, como faz o delv", only: "docker", why: noLab, run: validateBadNSEC},
 		{tool: "dns-validate", name: "veredito igual ao do delv em zonas reais", internet: true, slow: true, limit: 4 * time.Minute, run: validateReal},
@@ -324,6 +325,17 @@ func validateRoot(c *C) {
 		}
 	}
 	c.note("homolog.test segura, bogus.test falsa")
+}
+
+func validateDeadline(c *C) {
+	res := c.run("dns-validate", "-json", "-max-time", "1ns", "-server", c.t.r.udp(), "www.homolog.test")
+	var r report
+	c.exit(res, 1)
+	if c.decode(res, &r) {
+		c.check(r.status("answer.secure", "") == "SKIP" && r.status("resolver.verdict", "") == "SKIP" && strings.Contains(res.out, "time limit of the whole run"), "%s", res)
+	}
+	c.exit(c.run("dns-validate", "-max-time", "0s", "www.homolog.test"), 2)
+	c.note("nada é perguntado depois do prazo, e nada sai como falso")
 }
 
 func validateLab(c *C) {

@@ -24,7 +24,7 @@ func exec(args ...string) (int, string, string) {
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{{}, {"bad..name"}, {"x.test", "NOPE"}, {"x.test", "AXFR"}, {"-dane", "x.test"}, {"-dane", "x.test:0"},
 		{"-starttls", "x", "x.test"}, {"-anchor", "/nonexistent", "x.test"}, {"-expires", "x", "x.test"}, {"-port", "0", "x.test"},
-		{"-root", "x", "x.test"}, {"-root", "127.0.0.1", "-server", "127.0.0.1", "x.test"}, {"-timeout", "0s", "x.test"}, {"-nope"}} {
+		{"-root", "x", "x.test"}, {"-root", "127.0.0.1", "-server", "127.0.0.1", "x.test"}, {"-timeout", "0s", "x.test"}, {"-max-time", "0s", "x.test"}, {"-nope"}} {
 		if code, out, errOut := exec(args...); code != 2 || errOut == "" || out != "" {
 			t.Errorf("run(%q) = %d, stdout %q, stderr %q", args, code, out, errOut)
 		}

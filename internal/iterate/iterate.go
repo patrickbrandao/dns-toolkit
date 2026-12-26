@@ -54,6 +54,20 @@ func NetExchanger(port int, timeout time.Duration) Exchanger {
 	}
 }
 
+// ErrDeadline means that the time for the whole run is over.
+var ErrDeadline = errors.New("the time limit of the whole run is over")
+
+// Until is ex until deadline, and then asks nothing. The limits of each query and of
+// each name do not bound a run, because a hostile zone chooses how many there are.
+func Until(deadline time.Time, ex Exchanger) Exchanger {
+	return func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		if !time.Now().Before(deadline) {
+			return nil, 0, ErrDeadline
+		}
+		return ex(addr, transport, spec)
+	}
+}
+
 // UseIPv6 reports whether nameservers can be queried over IPv6 from here. A
 // route is not enough on the Internet: a container or a local network can have
 // one that leads nowhere, and every server would look broken. So one of three

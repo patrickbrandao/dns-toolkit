@@ -247,3 +247,34 @@ func TestPartialGlue(t *testing.T) {
 		t.Errorf("%v, %v", servers, err)
 	}
 }
+
+// After the deadline nothing is sent, also inside a walk with many servers.
+func TestUntil(t *testing.T) {
+	asked := 0
+	lab := mockdns.LabExchange()
+	count := func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		asked++
+		return lab(addr, transport, spec)
+	}
+	w := labWalker(t)
+	w.Exchange = Until(time.Now().Add(time.Hour), count)
+	cut, err := w.Find("outside.test")
+	if err != nil || asked == 0 {
+		t.Fatalf("before the deadline: %v, %d queries", err, asked)
+	}
+	asked = 0
+	w, cut.Glue = labWalker(t), nil // without what was learned
+	w.Exchange = Until(time.Now().Add(-time.Second), count)
+	if _, err := w.Servers(cut, 0); err == nil || !strings.Contains(err.Error(), ErrDeadline.Error()) {
+		t.Errorf("Servers = %v", err)
+	}
+	if _, err := w.Find("good.test"); err == nil || !strings.Contains(err.Error(), ErrDeadline.Error()) {
+		t.Errorf("Find = %v", err)
+	}
+	if _, _, err := w.Exchange(netip.MustParseAddr(mockdns.LabRoot), "udp", client.QuerySpec{Name: "."}); !errors.Is(err, ErrDeadline) {
+		t.Errorf("Exchange = %v", err)
+	}
+	if asked != 0 {
+		t.Errorf("%d queries after the deadline", asked)
+	}
+}

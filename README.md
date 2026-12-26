@@ -438,6 +438,7 @@ docs/SAIDA.md          formatos de saída
 docs/RFC-CHECKLIST.md  mapa verificação → RFC
 docs/PERFIS.md         perfis zonemaster e icann-rst, e o que não cobrem
 docs/FUZZING.md        entradas ao acaso nos leitores, local e toda noite no GitHub
+docs/DECISIONS.md     decisões que valem para o projeto, com o motivo
 docs/report.schema.json  esquema do JSON dos relatórios
 ```
 

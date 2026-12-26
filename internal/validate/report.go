@@ -11,6 +11,7 @@ import (
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/dnssec"
+	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/query"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/version"
@@ -135,7 +136,10 @@ func Run(cfg Config) (*report.Report, []Outcome) {
 		typ, _ := dnsmsg.TypeByName(q.Type)
 		a := judge(q.Name, typ)
 		if cfg.Resolver != nil {
-			st, ref, detail := verdict(*cfg.Resolver, q.Name, typ, a)
+			st, ref, detail := report.StatusSkip, chkResolver.Ref, iterate.ErrDeadline.Error()
+			if !cfg.Validator.late() {
+				st, ref, detail = verdict(*cfg.Resolver, q.Name, typ, a)
+			}
 			add(chkResolver.citing(ref), dnsmsg.LowerName(q.Name)+" "+q.Type, st, "%s", detail)
 		}
 	}
@@ -326,12 +330,20 @@ func (d Dane) report(records [][]byte, v *Validator, add func(name string, st re
 			}
 		}
 	}
+	if len(addrs) == 0 && v.late() {
+		add(d.Host, report.StatusSkip, iterate.ErrDeadline.Error())
+		return
+	}
 	if len(addrs) == 0 {
 		add(d.Host, report.StatusSkip, "the host has no address")
 		return
 	}
 	for _, addr := range addrs {
 		name := netip.AddrPortFrom(addr, uint16(d.Port)).String()
+		if v.late() {
+			add(name, report.StatusSkip, iterate.ErrDeadline.Error())
+			continue
+		}
 		certs, err := d.certificates(addr)
 		if err != nil {
 			add(name, report.StatusSkip, client.DescribeErr(err))
