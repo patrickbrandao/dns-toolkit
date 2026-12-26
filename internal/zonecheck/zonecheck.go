@@ -56,6 +56,7 @@ var (
 	chkKeys       = check{"dnssec.keys", groupDNSSEC, "Keys are valid", false, report.Must("RFC 4034 §2.1.1, §2.1.2")}
 	chkAlgorithms = check{"dnssec.algorithms", groupDNSSEC, "Algorithms and sizes are up to date", false, report.Must("RFC 9904 §3, RFC 9905 §2")}
 	chkSigs       = check{"dnssec.signatures", groupDNSSEC, "Every set has good signatures", false, report.Must("RFC 4035 §2.2")}
+	chkEntry      = check{"dnssec.entry", groupDNSSEC, "A key-signing key signs the key set", false, report.None("RFC 4034 §2.1.1")}
 	chkStray      = check{"dnssec.stray", groupDNSSEC, "No signatures or denial records where they do not belong", false, report.Must("RFC 4035 §2.2, §2.3, §2.4")}
 	chkSigTTL     = check{"dnssec.signature-ttl", groupDNSSEC, "Signatures have the TTL of the data", false, report.Must("RFC 4034 §3")}
 	chkExpires    = check{"dnssec.expires", groupDNSSEC, "Signatures stay valid", false, report.None("RFC 6781 §4.4.2")}
@@ -71,7 +72,7 @@ var (
 	chkOutsiders = check{"live.targets", groupLive, "Targets outside the zone have addresses", false, report.None("RFC 1912 §2.4")}
 
 	checks = []check{chkSyntax, chkSOA, chkNS, chkNSCount, chkOutside, chkTimers, chkZonemd, chkAlias, chkNSTarget, chkGlue, chkTargets, chkOccluded,
-		chkDup, chkTTLSame, chkTTL, chkHosts, chkWildcard, chkMail, chkSigned, chkKeys, chkAlgorithms, chkSigs, chkStray, chkSigTTL, chkExpires,
+		chkDup, chkTTLSame, chkTTL, chkHosts, chkWildcard, chkMail, chkSigned, chkKeys, chkAlgorithms, chkSigs, chkEntry, chkStray, chkSigTTL, chkExpires,
 		chkChain, chkDenialTTL, chkNSEC3, chkDS, chkSerial, chkSame, chkParent, chkChildren, chkOutsiders}
 )
 

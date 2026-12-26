@@ -67,6 +67,7 @@ func (c *run) dnssec() {
 	}
 	c.settle(algorithms, report.StatusWarn, weak, "")
 	c.signatures(keys, algs)
+	c.entry(keys)
 	c.stray()
 	c.denial()
 	c.delegations()
@@ -167,6 +168,42 @@ func (c *run) signatures(keys []dnssec.Key, algs map[uint8]bool) {
 		}
 	}
 	c.add(chkExpires, "", st, "the first, of %s, ends on %s, in %s", first, until.Format(time.RFC3339), validate.Span(left))
+}
+
+// signs reports whether the set of the zone has a signature made with the key.
+// Whether it is good is up to signatures.
+func signs(set *dnssec.RRset, zone string, k dnssec.Key) bool {
+	return slices.ContainsFunc(set.Sigs, func(sig dnssec.Sig) bool {
+		return sig.Signer == zone && sig.Tag == k.Tag && sig.Algorithm == k.Algorithm
+	})
+}
+
+// entry looks for a key-signing key that signs the key set. Validators enter the
+// zone through the key in the DS of the parent, usually one with the SEP flag, but
+// the flag is only a hint: without the DS, this is no more than a warning.
+func (c *run) entry(keys []dnssec.Key) {
+	set := c.at[c.zone][dnsmsg.TypeDNSKEY]
+	if len(keys) == 0 || len(set.Sigs) == 0 {
+		return // other checks say so
+	}
+	var signing, idle []dnssec.Key
+	for _, k := range keys {
+		switch {
+		case !k.SEP() || k.Revoked():
+		case signs(set, c.zone, k):
+			signing = append(signing, k)
+		default:
+			idle = append(idle, k)
+		}
+	}
+	switch {
+	case len(signing) > 0:
+		c.add(chkEntry, "", report.StatusPass, "%s", validate.KeyList(signing))
+	case len(idle) > 0:
+		c.add(chkEntry, "", report.StatusWarn, "the key set is not signed by %s: if the DS of the parent is of such a key, resolvers that validate refuse the zone", validate.KeyList(idle))
+	default:
+		c.add(chkEntry, "", report.StatusInfo, "no key in use has the SEP flag")
+	}
 }
 
 func (c *run) stray() {

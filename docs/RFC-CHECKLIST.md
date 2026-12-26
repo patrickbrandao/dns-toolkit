@@ -276,6 +276,7 @@ the result goes against the cited section.
 | `dnssec.keys` | MUST | RFC 4034 §2.1.1, §2.1.2 | the protocol MUST be 3, and the owner MUST be a zone |
 | `dnssec.algorithms` | MUST, NONE | RFC 9904 §3, RFC 9905 §2 | algorithms marked MUST NOT for signing; NONE when only the key is short (RFC 6781 §3.4.2) |
 | `dnssec.signatures` | MUST | RFC 4035 §2.2, §5.3 | every set MUST have an RRSIG, which MUST meet the conditions of validation |
+| `dnssec.entry` | NONE | RFC 4034 §2.1.1 | the SEP flag is only a hint, and validators MUST NOT change their behavior because of it |
 | `dnssec.stray` | MUST | RFC 4035 §2.2, §2.3, §2.4 | glue, delegations and RRSIG MUST NOT be signed; NSEC MUST NOT be alone; DS MUST NOT be at the top |
 | `dnssec.signature-ttl` | MUST | RFC 4034 §3 | the TTL MUST match that of the set |
 | `dnssec.expires` | NONE | RFC 6781 §4.4.2 | the RFC says that it does not use RFC 2119 |
@@ -285,7 +286,7 @@ the result goes against the cited section.
 | `dnssec.delegations` | SHOULD, MUST | RFC 4035 §2.4 | a DS SHOULD be present when the child is signed; MUST when the only digest is SHA-1 (RFC 9905 §2) |
 | `live.serial` | NONE | RFC 1034 §4.3.5 | before RFC 2119 |
 | `live.records` | NONE | RFC 1034 §4.3.5 | before RFC 2119 |
-| `live.parent` | NONE | RFC 1034 §4.2.2 | before RFC 2119 |
+| `live.parent` | NONE, SHOULD | RFC 1034 §4.2.2, RFC 4035 §2.4 | the first is before RFC 2119; SHOULD when the DS is of a key that does not sign: the key set SHOULD be signed by it |
 | `live.children` | SHOULD, NONE | RFC 4035 §2.4, §5.2 | a DS SHOULD point to a DNSKEY of the zone; NONE when a child only does not answer |
 | `live.targets` | NONE | RFC 1912 §2.4 | before RFC 2119 |
 

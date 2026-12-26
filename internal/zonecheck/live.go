@@ -68,9 +68,10 @@ func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
 		}
 	}
 	ds, err := lookupDS(w, cut)
-	keys := c.get(c.zone, dnsmsg.TypeDNSKEY)
-	match, known := vouched(c.zone, ds, keys)
-	if err == nil && !match && !known {
+	keys := c.at[c.zone][dnsmsg.TypeDNSKEY]
+	match, entry, known := vouched(c.zone, ds, keys)
+	ck := chkParent
+	if err == nil && !known {
 		c.add(chkParent, "DS", report.StatusSkip, "a digest of the DS is not supported here")
 	} else {
 		compared = append(compared, fmt.Sprintf("%d DS", len(ds)))
@@ -78,31 +79,42 @@ func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
 	switch {
 	case err != nil:
 		bad.add("no DS answer: %v", err)
-	case !match && !known:
+	case !known:
 	case len(ds) > 0 && !match:
 		bad.add("the parent has a DS that matches no key of the zone")
-	case len(ds) == 0 && len(keys) > 0:
+	case len(ds) > 0 && !entry:
+		ck = chkParent.citing(report.Should("RFC 4035 §2.4"))
+		bad.add("no DS of the parent leads to a valid key that signs the key set: resolvers that validate refuse the zone")
+	case len(ds) == 0 && keys != nil && len(keys.Data) > 0:
 		bad.add("the zone is signed but the parent has no DS")
 	}
 	if len(compared) > 0 {
-		c.settle(chkParent, report.StatusWarn, bad, strings.Join(compared, ", "))
+		c.settle(ck, report.StatusWarn, bad, strings.Join(compared, ", "))
 	}
 }
 
-// vouched tells whether a DS vouches for one of the keys. known is false when no
-// DS does, but one refers to a key with a digest that is not supported here.
-func vouched(zone string, ds, keys [][]byte) (match, known bool) {
-	known = true
+// vouched tells whether a DS is of one of the keys, and whether it is of one that
+// signs the key set, through which validators enter the zone (RFC 4035 section 5.2).
+// known is false when a DS with a digest that is not supported here leaves that open.
+func vouched(zone string, ds [][]byte, keys *dnssec.RRset) (match, entry, known bool) {
+	if keys == nil {
+		return false, false, true
+	}
+	mayMatch, mayEnter := false, false
 	for _, d := range dnssec.ActiveDS(ds) {
-		for _, k := range keys {
-			ok, _ := dnsmsg.DSMatches(zone, d, k)
-			match = match || ok
-			if key, err := dnssec.ParseKey(k); err == nil && dnssec.MayVouch([][]byte{d}, key) {
-				known = false
+		for _, raw := range keys.Data {
+			k, err := dnssec.ParseKey(raw)
+			if err != nil {
+				continue
 			}
+			ok, _ := dnsmsg.DSMatches(zone, d, raw)
+			may := dnssec.MayVouch([][]byte{d}, k)
+			enters := k.Usable() && !k.Revoked() && signs(keys, zone, k)
+			match, mayMatch = match || ok, mayMatch || may
+			entry, mayEnter = entry || ok && enters, mayEnter || may && enters
 		}
 	}
-	return match, known || match
+	return match, entry, entry || !mayEnter && (match || !mayMatch)
 }
 
 func lookupDS(w *iterate.Walker, cut *iterate.Cut) ([][]byte, error) {
@@ -114,6 +126,15 @@ func lookupDS(w *iterate.Walker, cut *iterate.Cut) ([][]byte, error) {
 }
 
 func lookup(w *iterate.Walker, servers []iterate.Server, name string, typ uint16) ([][]byte, error) {
+	set, err := lookupSet(w, servers, name, typ)
+	if set == nil {
+		return nil, err
+	}
+	return set.Data, nil
+}
+
+// lookupSet returns the set with its signatures, or nil when there is none.
+func lookupSet(w *iterate.Walker, servers []iterate.Server, name string, typ uint16) (*dnssec.RRset, error) {
 	m, err := w.Ask(servers, client.QuerySpec{Name: name, Type: typ, EDNS: true, DO: true})
 	if err != nil {
 		return nil, err
@@ -124,7 +145,7 @@ func lookup(w *iterate.Walker, servers []iterate.Server, name string, typ uint16
 	}
 	for _, s := range sets {
 		if s.Name == dnsmsg.LowerName(name) && s.Type == typ {
-			return s.Data, nil
+			return s, nil
 		}
 	}
 	return nil, nil
@@ -230,15 +251,19 @@ func (c *run) liveChildren(w *iterate.Walker) {
 		if len(ds) == 0 {
 			continue
 		}
-		keys, err := lookup(w, servers, n, dnsmsg.TypeDNSKEY)
-		match, known := vouched(n, ds, keys)
-		if err != nil {
+		keys, err := lookupSet(w, servers, n, dnsmsg.TypeDNSKEY)
+		match, entry, known := vouched(n, ds, keys)
+		switch {
+		case err != nil:
 			bad.add("%s: no DNSKEY: %v", n, err)
-		} else if !match && !known {
+		case !known:
 			unknown++
-		} else if !match {
+		case !match:
 			ck = chkChildren
 			bad.add("%s: the DS matches no key", n)
+		case !entry:
+			ck = chkChildren
+			bad.add("%s: no DS leads to a valid key that signs the key set", n)
 		}
 	}
 	if total > 0 {

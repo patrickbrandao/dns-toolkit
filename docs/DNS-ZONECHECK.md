@@ -27,6 +27,7 @@ confia, use `-no-include`.
 | `data.ttl-equal`, `data.ttl-range` | TTL igual no conjunto e razoável | não |
 | `data.hostnames`, `data.wildcards`, `data.mail` | Nomes, curingas e SPF | não |
 | `dnssec.signed`, `dnssec.keys`, `dnssec.algorithms` | Assinatura e chaves | não |
+| `dnssec.entry` | Uma chave com o flag SEP (KSK) assina o conjunto de chaves | não |
 | `dnssec.signatures`, `dnssec.signature-ttl`, `dnssec.expires`, `dnssec.stray` | Todas as assinaturas, com prazo | não |
 | `dnssec.chain`, `dnssec.denial-ttl`, `dnssec.nsec3` | Cadeia NSEC ou NSEC3 completa | não |
 | `dnssec.delegations` | Delegações com DS | não |
@@ -37,6 +38,14 @@ aceita a zona.
 
 Quando os servidores do pai também servem a zona, a delegação não pode ser vista separadamente:
 `live.parent` compara só o DS, e os NS saem como `SKIP`.
+
+Quem valida entra na zona pela chave que está no DS do pai, e é ela que precisa assinar o conjunto
+DNSKEY; a assinatura de outra chave não basta. Só pelo arquivo não se sabe qual é o DS: quando nenhuma
+KSK assina as chaves, `dnssec.entry` é um aviso (o `dnssec-verify` recusa a zona). Com `-live` a conclusão é possível: `live.parent` avisa,
+e `live.children` falha, quando nenhum DS leva a uma chave que assina o conjunto. Isso acontece, por
+exemplo, numa troca de KSK em que a antiga parou de assinar antes de o pai trocar o DS. Das filhas se
+confere só se essa assinatura existe, não a sua validade; para isso há o [`dns-validate`](DNS-VALIDATE.md).
+Zonas com uma chave só, ou sem nenhuma com SEP, são aceitas.
 
 Flags próprias: `-axfr`, `-tsig`, `-tsig-file`, `-live`, `-root`, `-port`, `-print`, `-record`,
 `-expires`, `-no-include` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).

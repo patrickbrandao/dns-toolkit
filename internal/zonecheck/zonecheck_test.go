@@ -135,6 +135,61 @@ func signed(t *testing.T) []dnsmsg.RR {
 	return out
 }
 
+// twoKeys signs the zone in text with a KSK and a ZSK of the same algorithm. The ZSK
+// signs everything; the KSK signs the keys, or not.
+func twoKeys(t *testing.T, zone, text string, kskSigns bool) (rrs []dnsmsg.RR, ksk, zsk dnssec.Key) {
+	t.Helper()
+	records, errs := zonefile.Parse(strings.NewReader(text), "zone", zone, false)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	from, to := time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour)
+	k, z := dnssec.NewSigner("ksk", from, to), dnssec.NewSigner("zsk", from, to)
+	z.Key = withFlags(t, z.Key, dnssec.FlagZone)
+	rrs = append(rrs, dnsmsg.RR{Name: zone, Type: dnsmsg.TypeDNSKEY, Class: dnsmsg.ClassIN, TTL: 300, Data: k.Key.Raw})
+	for _, r := range records {
+		rrs = append(rrs, r.RR)
+	}
+	rrs, err := z.SignZone(zone, rrs, 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kskSigns {
+		rrs = append(rrs, signKeys(t, rrs, zone, k))
+	}
+	return rrs, k.Key, z.Key
+}
+
+// withFlags is the key with other flags, and so with another tag.
+func withFlags(t *testing.T, k dnssec.Key, flags uint16) dnssec.Key {
+	t.Helper()
+	k, err := dnssec.ParseKey(append([]byte{byte(flags >> 8), byte(flags)}, k.Raw[2:]...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// signKeys is the signature of the key set of the zone by s.
+func signKeys(t *testing.T, rrs []dnsmsg.RR, zone string, s *dnssec.Signer) dnsmsg.RR {
+	t.Helper()
+	sets, err := dnssec.Group(rrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range sets {
+		if set.Name == zone && set.Type == dnsmsg.TypeDNSKEY {
+			sig, err := s.Sign(set, zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return sig
+		}
+	}
+	t.Fatal("no DNSKEY")
+	return dnsmsg.RR{}
+}
+
 func wrap(rrs []dnsmsg.RR) []zonefile.Record {
 	var out []zonefile.Record
 	for i, rr := range rrs {
@@ -212,6 +267,60 @@ func TestDNSSEC(t *testing.T) {
 	r = runChecked(t, Config{Zone: "x.test", Records: wrap(signed(t)), Now: time.Now().Add(48 * time.Hour)})
 	if got := bad(r); got != "dnssec.signatures=FAIL" {
 		t.Errorf("expired: %q", got)
+	}
+}
+
+// Validators come in through the key in the DS, which must sign the key set. Any other
+// signature of the set is good, but does not help them.
+func TestEntry(t *testing.T) {
+	from, to := time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour)
+	key := func(seed string, flags uint16) *dnssec.Signer {
+		s := dnssec.NewSigner(seed, from, to)
+		s.Key = withFlags(t, s.Key, flags)
+		return s
+	}
+	const zone, sep = dnssec.FlagZone, dnssec.FlagZone | dnssec.FlagSEP
+	for name, tc := range map[string]struct {
+		all    *dnssec.Signer   // signs the whole zone
+		more   []*dnssec.Signer // sign the keys too
+		idle   []*dnssec.Signer // sign nothing
+		status report.Status
+	}{
+		"one key for all":             {key("a", sep), nil, nil, report.StatusPass},
+		"KSK and ZSK":                 {key("a", zone), []*dnssec.Signer{key("b", sep)}, nil, report.StatusPass},
+		"only the ZSK signs":          {key("a", zone), nil, []*dnssec.Signer{key("b", sep)}, report.StatusWarn},
+		"a KSK in reserve":            {key("a", zone), []*dnssec.Signer{key("b", sep)}, []*dnssec.Signer{key("c", sep)}, report.StatusPass},
+		"no SEP":                      {key("a", zone), nil, nil, report.StatusInfo},
+		"no SEP besides a revoked":    {key("a", zone), []*dnssec.Signer{key("b", sep|dnssec.FlagRevoke)}, nil, report.StatusInfo},
+		"only a revoked KSK signs":    {key("a", zone), []*dnssec.Signer{key("b", sep|dnssec.FlagRevoke)}, []*dnssec.Signer{key("c", sep)}, report.StatusWarn},
+		"the KSK signs, a ZSK is new": {key("a", zone), []*dnssec.Signer{key("b", sep)}, []*dnssec.Signer{key("c", zone)}, report.StatusPass},
+	} {
+		records, _ := zonefile.Parse(strings.NewReader(good), "zone", "x.test", false)
+		var rrs []dnsmsg.RR
+		for _, r := range records {
+			rrs = append(rrs, r.RR)
+		}
+		for _, s := range append(append([]*dnssec.Signer(nil), tc.more...), tc.idle...) {
+			rrs = append(rrs, dnsmsg.RR{Name: "x.test", Type: dnsmsg.TypeDNSKEY, Class: dnsmsg.ClassIN, TTL: 300, Data: s.Key.Raw})
+		}
+		rrs, err := tc.all.SignZone("x.test", rrs, 3600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range tc.more {
+			rrs = append(rrs, signKeys(t, rrs, "x.test", s))
+		}
+		r := runChecked(t, Config{Zone: "x.test", Records: wrap(rrs)})
+		want := ""
+		if tc.status == report.StatusWarn {
+			want = "dnssec.entry=WARN"
+		}
+		if got := bad(r); got != want || r.Find("dnssec.entry").Status != tc.status || r.Find("dnssec.signatures").Status != report.StatusPass {
+			t.Errorf("%s: %q, %+v", name, got, r.Find("dnssec.entry"))
+		}
+		if r.ExitCode(false) != 0 || (r.ExitCode(true) == 1) != (want != "") {
+			t.Errorf("%s: exits %d and %d", name, r.ExitCode(false), r.ExitCode(true))
+		}
 	}
 }
 
@@ -388,6 +497,61 @@ func TestLiveWithUnsupportedDigest(t *testing.T) {
 		}
 		if got := strings.Join(liveX(t, "live.children", "y NS ns1\ny "+ds, "", "@ "+dnskey), "|"); got != tc.children {
 			t.Errorf("%s: %q, want %q", name, got, tc.children)
+		}
+	}
+}
+
+// The DS must lead to a key that signs the key set, not only to one that is there.
+func TestLiveEntry(t *testing.T) {
+	text := func(rrs []dnsmsg.RR) string { // only what liveX does not have
+		var out strings.Builder
+		for _, rr := range rrs {
+			if rr.Type == dnsmsg.TypeDNSKEY || rr.Type == dnsmsg.TypeRRSIG && dnsmsg.TypeDNSKEY == uint16(rr.Data[0])<<8|uint16(rr.Data[1]) {
+				fmt.Fprintf(&out, "@ 300 %s %s\n", dnsmsg.TypeName(rr.Type), dnsmsg.RDATAText(rr.Type, rr.Data))
+			}
+		}
+		return out.String()
+	}
+	const (
+		parentBad = "WARN no DS of the parent leads to a valid key that signs the key set: resolvers that validate refuse the zone"
+		childBad  = "FAIL y.x: no DS leads to a valid key that signs the key set"
+	)
+	const soa = "@ 300 SOA ns1.x. h.x. 1 7200 3600 1209600 3600\n"
+	for _, tc := range []struct {
+		name             string
+		kskSigns         bool
+		ofKSK, ofZSK     bool // which keys have a DS
+		digest           int  // of the DS of the KSK
+		parent, children string
+	}{
+		{"both sign", true, true, false, 2, "PASS 1 DS", "PASS 1 of 1"},
+		{"the KSK does not sign", false, true, false, 2, parentBad, childBad},
+		{"the KSK does not sign, the ZSK has a DS too", false, true, true, 2, "PASS 2 DS", "PASS 1 of 1"},
+		{"the DS of the ZSK", false, false, true, 2, "PASS 1 DS", "PASS 1 of 1"},
+		{"unsupported digest, and it signs", true, true, false, 6, "DS SKIP a digest of the DS is not supported here", "PASS 1 of 1|DS SKIP 1 with a DS whose digest is not supported here"},
+	} {
+		ds := func(owner, zone string, ksk, zsk dnssec.Key) string {
+			var out strings.Builder
+			if tc.ofKSK {
+				sum, ok := dnsmsg.DSDigest(zone, ksk.Raw, uint8(tc.digest))
+				if !ok {
+					sum = make([]byte, 32)
+				}
+				fmt.Fprintf(&out, "%s DS %d %d %d %X\n", owner, ksk.Tag, ksk.Algorithm, tc.digest, sum)
+			}
+			if tc.ofZSK {
+				sum, _ := dnsmsg.DSDigest(zone, zsk.Raw, 2)
+				fmt.Fprintf(&out, "%s DS %d %d 2 %X\n", owner, zsk.Tag, zsk.Algorithm, sum)
+			}
+			return out.String()
+		}
+		rrs, ksk, zsk := twoKeys(t, "x", soa, tc.kskSigns)
+		if got := liveX(t, "live.parent", text(rrs), ds("x", "x", ksk, zsk), ""); len(got) != 2 || got[1] != tc.parent {
+			t.Errorf("%s, parent: %q, want %q", tc.name, got, tc.parent)
+		}
+		rrs, ksk, zsk = twoKeys(t, "y.x", soa, tc.kskSigns)
+		if got := strings.Join(liveX(t, "live.children", "y NS ns1\n"+ds("y", "y.x", ksk, zsk), "", text(rrs)), "|"); got != tc.children {
+			t.Errorf("%s, child: %q, want %q", tc.name, got, tc.children)
 		}
 	}
 }

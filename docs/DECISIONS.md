@@ -87,3 +87,20 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   veredito. O servidor que recusa o nome nos dois transportes continua como antes.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** quem usa o programa em CI precisar que o caso reprove sem `-strict`.
+
+## DEC-006 — 2026-12-25 — KSK que não assina as chaves é aviso no arquivo e conclusão só com `-live`
+
+- **Situação:** vigente
+- **Tarefa:** 034-ZONECHECK-APROVA-DNSKEY-SEM-ASSINATURA-DA-CHAVE-DO-DS
+- **Contexto:** o `dns-zonecheck` aceitava o conjunto DNSKEY assinado só por uma ZSK, e um DS que leva a
+  uma chave publicada que não assina. Quem valida recusa essa zona inteira.
+- **Opções consideradas:** FAIL no arquivo, como o `dnssec-verify` (reprovaria uma zona válida, com uma
+  chave 256 no DS e uma 257 só de reserva, e o flag SEP é só uma dica: RFC 4034 §2.1.1); acusar dentro
+  de `dnssec.signatures` (mudaria o sentido de um ID público); corrigir só o `-live` (quem confere o
+  arquivo antes de publicar continuaria sem saber).
+- **Decisão:** ID novo, `dnssec.entry`: WARN quando há chave SEP em uso e nenhuma assina as chaves, INFO
+  sem nenhuma chave SEP. Com `-live`, `live.parent` é WARN e `live.children` é FAIL quando nenhum DS leva
+  a uma chave que assina (RFC 4035 §2.4). O código de saída padrão não muda; `-strict` reprova. Confere-se
+  se a assinatura existe, sem criptografia nova: no arquivo, `dnssec.signatures` já verifica todas.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** o falso aviso da chave 257 de reserva aparecer em zonas reais.

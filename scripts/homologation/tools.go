@@ -552,9 +552,16 @@ func zoneVerify(c *C) {
 	c.check(err == nil, "%v", err)
 	rrsig := regexp.MustCompile(`(?m)^\s+300\s+RRSIG\s+AAAA [^)]*\)\n`)
 	nsec := regexp.MustCompile(`(?m)^\s+300\s+NSEC\s+alias[^\n]*\n|^[^\n]*NSEC\s+www[^\n]*\n`)
+	ksk := regexp.MustCompile(`; KSK;[^\n]* key id = (\d+)`).FindSubmatch(signed)
+	c.check(ksk != nil, "homolog.test has no KSK")
+	if ksk == nil {
+		return
+	}
+	byKSK := regexp.MustCompile(`(?m)^\s+300\s+RRSIG\s+DNSKEY [^(]*\(\n[^\n]*\s` + string(ksk[1]) + ` homolog\.test\.\n[^)]*\)\n`)
 	o := opts{dir: c.tempDir()}
 	zones := map[string]string{
 		"homolog.test signed":        string(signed),
+		"homolog.test idle ksk":      byKSK.ReplaceAllString(string(signed), ""),
 		"homolog.test changed":       strings.Replace(string(signed), "192.0.2.80", "192.0.2.81", 1),
 		"homolog.test sig removed":   rrsig.ReplaceAllString(string(signed), ""),
 		"homolog.test nsec removed":  nsec.ReplaceAllString(string(signed), ""),
@@ -579,7 +586,8 @@ func zoneVerify(c *C) {
 		}
 		var failed []string
 		for _, x := range r.Results {
-			if x.Status == "FAIL" && strings.HasPrefix(x.ID, "dnssec.") {
+			// Without the DS of the parent, a KSK that does not sign is only a warning.
+			if x.Status == "FAIL" && strings.HasPrefix(x.ID, "dnssec.") || x.Status == "WARN" && x.ID == "dnssec.entry" {
 				failed = append(failed, x.ID)
 			}
 		}
