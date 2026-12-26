@@ -1,5 +1,12 @@
 # Homologação
 
+Execução de 26/12/2026, versão 1.21.0, com o BIND 9.20.32: **231 casos aprovados, nenhum reprovado**. Outros
+23 não se aplicam ao ambiente. Os casos novos comparam com o BIND o conteúdo dos registros: 23 zonas com o
+achado esperado, das quais os dois recusam as mesmas nove, e 20 registros de tipos variados iguais, byte a
+byte, aos do `named-rrchecker`. Depois dela o fuzzing achou uma falha com nomes que não existem na rede; foi
+corrigida, e os casos do `dns-zonecheck` passaram de novo. A tabela no fim deste documento ainda é a da
+1.15.2.
+
 Execução de 26/12/2026, versão 1.20.0, com o BIND 9.20.32: **227 casos aprovados, nenhum reprovado**. Outros
 23 não se aplicam ao ambiente. O caso novo pergunta ao `dns_caa`, com registros servidos pelo BIND, se seis
 pedidos de certificado seriam aceitos, por conta, método e curinga. A tabela no fim deste documento ainda é a

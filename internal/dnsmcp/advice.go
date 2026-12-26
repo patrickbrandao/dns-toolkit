@@ -1,5 +1,7 @@
 package dnsmcp
 
+import "strings"
+
 // advice is what is known about each check that may fail: the usual cause, what to do
 // and the tool that shows more.
 var advice = map[string]tip{
@@ -133,6 +135,11 @@ var advice = map[string]tip{
 	"data.ttl-range":  {"a TTL is very short, which loads the servers, or very long, which delays any correction", "use from 5 minutes to 1 day; lower it only before a change", ""},
 	"data.hostnames":  {"a host name has a character that mail and web software refuse, such as _", "use only letters, digits and hyphens in names that have an address", ""},
 	"data.wildcards":  {"a wildcard does less, or more, than it seems: it does not cover names that exist, nor what is below them", "write the names that matter, or put the wildcard also where it is missing", ""},
+	"data.aliases":    {"a CNAME goes round in circles, or leads to a name that the zone does not have", "correct its target, or remove it if the service is gone: a name left behind may be taken over", ""},
+	"data.final-dot":  {"a name has the zone twice, as in www.example.com.example.com: its final dot is missing in the file", "end whole names with a dot, or write only the part before the zone", ""},
+	"data.place":      {"a record that only counts at the top of the zone, or at a delegation, is somewhere else, and nobody will use it", "move it to its place, or remove it", ""},
+	"data.types":      {"the zone has a type that was abandoned, or that only exists in messages", "remove it, or use the type that replaced it", ""},
+	"record.any":      {"the content of a record is wrong or does less than it seems: the detail says which rule it breaks", "correct the value and test it with dns_record_check before publishing", "dns_record_check"},
 	"data.mail":       {"the zone has a mistake in its mail records, such as two SPF records", "leave a single TXT that starts with v=spf1, and check the rest with mail_health", "mail_health"},
 	"dnssec.entry":    {"no key marked as key-signing signs the keys", "check that the DS at the parent is of the key that does sign them", "dns_keys"},
 	"dnssec.stray":    {"there are signatures or denial records where validators do not expect them, left by the signer or put by hand", "remove them, and sign the whole zone again", ""},
@@ -315,4 +322,14 @@ var typeHelp = map[string]string{
 	"AXFR": "Not a type: copy of the whole zone.", "IXFR": "Not a type: changes of the zone since a serial.",
 	"OPENPGPKEY": "PGP key of a mail address.", "SMIMEA": "S/MIME certificate of a mail address.", "URI": "Address of a resource.",
 	"DSYNC": "Where to tell the parent that the DS or NS changed (generalized NOTIFY).",
+}
+
+// adviceFor is the advice of a check. All those of the content of a record, such as
+// record.caa, have the same.
+func adviceFor(id string) (tip, bool) {
+	if strings.HasPrefix(id, "record.") {
+		id = "record.any"
+	}
+	t, ok := advice[id]
+	return t, ok
 }

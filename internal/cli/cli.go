@@ -50,6 +50,9 @@ func (a *App) StrictFlag() {
 	a.BoolVar(&a.strict, "strict", false, "exit 1 on warnings and optional failures too")
 }
 
+// Strict reports whether -strict was given.
+func (a *App) Strict() bool { return a.strict }
+
 // Parse reads args. With stop, the program must end with code.
 func (a *App) Parse(args []string) (code int, stop bool) {
 	if err := a.FlagSet.Parse(args); err != nil {

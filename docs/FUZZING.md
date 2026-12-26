@@ -9,6 +9,7 @@ leem dados de terceiros:
 | `FuzzRead` | `internal/capture` | Arquivos pcap, pcapng e dnstap |
 | `FuzzParse` | `internal/zonefile` | Arquivos de zona; o que é aceito deve ser lido igual de novo |
 | `FuzzUnpunycode` | `internal/diagnose` | Nomes em punycode |
+| `FuzzSet` | `internal/rrcheck` | O conteúdo de registros de qualquer tipo |
 
 ```bash
 make fuzz                  # 1 minuto por alvo, um de cada vez

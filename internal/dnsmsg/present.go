@@ -44,6 +44,15 @@ const (
 	fEUI64
 	fNode64 // four groups of four hexadecimal digits
 	fLOC
+	fCertType // accepts mnemonics
+	fScheme   // of DSYNC, accepts and writes the mnemonic (RFC 9859 section 2.2)
+	fU64
+	fWKS // this and those below: see whole.go
+	fAPL
+	fIPSECKEY
+	fHIP
+	fAMTRELAY
+	fNSAP
 )
 
 // layouts describes the RDATA of every type this package can read and write as
@@ -54,15 +63,18 @@ var layouts = map[uint16][]field{
 	13: {fStr, fStr}, 14: {fName, fName}, 15: {fU16, fName}, 16: {fStrs}, 17: {fName, fName}, 18: {fU16, fName},
 	19: {fStr}, 20: {fStrs}, 21: {fU16, fName}, 24: {fType, fAlg, fU8, fU32, fTime, fTime, fU16, fName, fB64},
 	25: {fU16, fU8, fAlg, fB64}, 26: {fU16, fName, fName}, 28: {fIPv6}, 29: {fLOC}, 33: {fU16, fU16, fU16, fName},
-	35: {fU16, fU16, fStr, fStr, fStr, fName}, 36: {fU16, fName}, 37: {fU16, fU16, fAlg, fB64}, 39: {fName},
+	35: {fU16, fU16, fStr, fStr, fStr, fName}, 36: {fU16, fName}, 37: {fCertType, fU16, fAlg, fB64}, 39: {fName},
 	43: {fU16, fAlg, fU8, fHex}, 44: {fU8, fU8, fHex},
 	46: {fType, fAlg, fU8, fU32, fTime, fTime, fU16, fName, fB64},
 	47: {fNameExact, fBitmap}, 48: {fU16, fU8, fAlg, fB64}, 49: {fB64},
 	50: {fU8, fU8, fU16, fSalt, fHash, fBitmap}, 51: {fU8, fU8, fU16, fSalt},
 	52: {fU8, fU8, fU8, fHex}, 53: {fU8, fU8, fU8, fHex}, 59: {fU16, fAlg, fU8, fHex}, 60: {fU16, fU8, fAlg, fB64},
 	61: {fB64}, 62: {fU32, fU16, fBitmap}, 63: {fU32, fU8, fU8, fHex}, 64: {fU16, fNameExact, fSvc}, 65: {fU16, fNameExact, fSvc},
-	66: {fType, fU8, fU16, fNameExact}, 99: {fStrs}, 104: {fU16, fNode64}, 105: {fU16, fIPv4}, 106: {fU16, fNode64}, 107: {fU16, fNameExact},
+	66: {fType, fScheme, fU16, fNameExact}, 99: {fStrs}, 104: {fU16, fNode64}, 105: {fU16, fIPv4}, 106: {fU16, fNode64}, 107: {fU16, fNameExact},
 	108: {fEUI48}, 109: {fEUI64}, 256: {fU16, fU16, fOctets}, 257: {fU8, fTag, fOctets}, 258: {fStrs}, 261: {fStrs},
+	11: {fWKS}, 22: {fNSAP}, 23: {fNameExact}, 27: {fStr, fStr, fStr}, 31: {fHex}, 32: {fHex}, 42: {fAPL}, 45: {fIPSECKEY}, 55: {fHIP},
+	56: {fStrs}, 57: {fU16, fU8, fAlg, fB64}, 58: {fNameExact, fNameExact}, 67: {fB64}, 68: {fB64}, 260: {fAMTRELAY},
+	262: {fStrs}, 263: {fStrs}, 264: {fU64},
 	32768: {fU16, fAlg, fU8, fHex}, 32769: {fU16, fAlg, fU8, fHex},
 }
 
@@ -71,7 +83,7 @@ var layouts = map[uint16][]field{
 func HasLayout(typ uint16) bool { return layouts[typ] != nil }
 
 var fixedSize = map[field]int{
-	fU8: 1, fU16: 2, fU32: 4, fPeriod: 4, fTime: 4, fAlg: 1, fType: 2, fIPv4: 4, fIPv6: 16, fEUI48: 6, fEUI64: 8, fNode64: 8, fLOC: 16,
+	fU8: 1, fScheme: 1, fU16: 2, fCertType: 2, fU32: 4, fU64: 8, fPeriod: 4, fTime: 4, fAlg: 1, fType: 2, fIPv4: 4, fIPv6: 16, fEUI48: 6, fEUI64: 8, fNode64: 8, fLOC: 16,
 }
 
 var errRDATA = errors.New("dns: malformed RDATA")
@@ -127,6 +139,12 @@ func eachField(typ uint16, src []byte, off, end int, visit func(f field, raw []b
 		case fSvc:
 			if _, ok := svcParams(raw); !ok {
 				return errRDATA
+			}
+		default:
+			if w, ok := wholes[f]; ok {
+				if _, ok := w.text(raw); !ok {
+					return errRDATA
+				}
 			}
 		}
 		visit(f, raw, "")
@@ -227,10 +245,18 @@ func rdataText(typ uint16, data []byte, dots bool) (string, bool) {
 			add(name)
 		case fU8, fAlg:
 			add(itoa(int(raw[0])))
-		case fU16:
+		case fScheme:
+			if raw[0] == 1 {
+				add("NOTIFY")
+			} else {
+				add(itoa(int(raw[0])))
+			}
+		case fU16, fCertType:
 			add(itoa(int(binary.BigEndian.Uint16(raw))))
 		case fU32, fPeriod:
 			add(strconv.FormatUint(uint64(binary.BigEndian.Uint32(raw)), 10))
+		case fU64:
+			add(strconv.FormatUint(binary.BigEndian.Uint64(raw), 10))
 		case fTime:
 			add(time.Unix(int64(binary.BigEndian.Uint32(raw)), 0).UTC().Format(sigTime))
 		case fType:
@@ -283,6 +309,9 @@ func rdataText(typ uint16, data []byte, dots bool) (string, bool) {
 		case fLOC:
 			text, ok := locText(raw)
 			valid = valid && ok
+			add(text)
+		default:
+			text, _ := wholes[f].text(raw)
 			add(text)
 		}
 	})
@@ -467,7 +496,7 @@ func ParseRDATA(typ uint16, words []Token, origin string) ([]byte, error) {
 	}
 	var out []byte
 	for _, f := range layout {
-		if len(words) == 0 && f != fHex && f != fB64 && f != fBitmap && f != fSvc {
+		if len(words) == 0 && f != fHex && f != fB64 && f != fBitmap && f != fSvc && f != fAPL {
 			return nil, errors.New("missing fields")
 		}
 		used, data, err := parseField(f, words, origin)
@@ -495,13 +524,6 @@ func join(words []Token) string {
 }
 
 func parseField(f field, words []Token, origin string) (used int, data []byte, err error) {
-	number := func(bits int) (uint64, error) {
-		n, err := strconv.ParseUint(words[0].Text, 10, bits)
-		if err != nil {
-			return 0, fmt.Errorf("%q is not a number of %d bits", words[0].Text, bits)
-		}
-		return n, nil
-	}
 	charString := func(w Token) ([]byte, error) {
 		b, err := Unescape(w.Text)
 		if err == nil && len(b) > 255 {
@@ -512,14 +534,30 @@ func parseField(f field, words []Token, origin string) (used int, data []byte, e
 	used = 1
 	var n uint64
 	switch f {
+	case fScheme:
+		if strings.EqualFold(words[0].Text, "NOTIFY") {
+			return 1, []byte{1}, nil
+		}
+		n, err = number(words[0].Text, 8)
+		data = []byte{byte(n)}
 	case fU8:
-		n, err = number(8)
+		n, err = number(words[0].Text, 8)
 		data = []byte{byte(n)}
 	case fU16:
-		n, err = number(16)
+		n, err = number(words[0].Text, 16)
 		data = binary.BigEndian.AppendUint16(nil, uint16(n))
+	case fCertType:
+		code, known := certTypes[strings.ToUpper(words[0].Text)]
+		if !known {
+			n, err = number(words[0].Text, 16)
+			code = uint16(n)
+		}
+		data = binary.BigEndian.AppendUint16(nil, code)
+	case fU64:
+		n, err = number(words[0].Text, 64)
+		data = binary.BigEndian.AppendUint64(nil, n)
 	case fU32:
-		n, err = number(32)
+		n, err = number(words[0].Text, 32)
 		data = binary.BigEndian.AppendUint32(nil, uint32(n))
 	case fPeriod:
 		var p uint32
@@ -529,7 +567,7 @@ func parseField(f field, words []Token, origin string) (used int, data []byte, e
 		if t, terr := time.Parse(sigTime, words[0].Text); terr == nil {
 			data = binary.BigEndian.AppendUint32(nil, uint32(t.Unix()))
 		} else {
-			n, err = number(32)
+			n, err = number(words[0].Text, 32)
 			data = binary.BigEndian.AppendUint32(nil, uint32(n))
 		}
 	case fAlg:
@@ -538,7 +576,7 @@ func parseField(f field, words []Token, origin string) (used int, data []byte, e
 				return 1, []byte{a}, nil
 			}
 		}
-		n, err = number(8)
+		n, err = number(words[0].Text, 8)
 		data = []byte{byte(n)}
 	case fType:
 		t, ok := TypeByName(strings.ToUpper(words[0].Text))
@@ -585,7 +623,7 @@ func parseField(f field, words []Token, origin string) (used int, data []byte, e
 		data, err = hex.DecodeString(join(words))
 	case fB64:
 		used = len(words)
-		data, err = base64.StdEncoding.DecodeString(join(words))
+		data, err = strictBase64.DecodeString(join(words))
 	case fSalt:
 		if words[0].Text != "-" {
 			data, err = hex.DecodeString(words[0].Text)
@@ -622,6 +660,9 @@ func parseField(f field, words []Token, origin string) (used int, data []byte, e
 	case fLOC:
 		used = len(words)
 		data, err = parseLOC(words)
+	default:
+		used = len(words)
+		data, err = wholes[f].parse(words, origin)
 	}
 	if err != nil {
 		return 0, nil, err
@@ -708,7 +749,7 @@ func parseSvcParams(words []Token) ([]byte, error) {
 				p.val = append(p.val, a.AsSlice()...)
 			}
 		case name == "ech":
-			p.val, err = base64.StdEncoding.DecodeString(val)
+			p.val, err = strictBase64.DecodeString(val)
 		default:
 			p.val, err = Unescape(val)
 		}

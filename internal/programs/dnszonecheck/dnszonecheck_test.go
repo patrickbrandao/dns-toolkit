@@ -77,6 +77,21 @@ func TestRecord(t *testing.T) {
 	if code, out, _ := exec("-record", "WWW.x.test. 60 in a 192.0.2.1"); code != 0 || !strings.Contains(out, `60 CLASS1 TYPE1 \# 4 C0000201`) {
 		t.Errorf("good = %d %s", code, out)
 	}
+	for _, tc := range []struct {
+		code int
+		word string
+		args []string
+	}{
+		{0, "SPF: ?all says nothing", []string{"-record", `x.test. TXT "v=spf1 ?all"`}},
+		{1, "SPF: ?all says nothing", []string{"-strict", "-record", `x.test. TXT "v=spf1 ?all"`}},
+		{0, `"status": "WARN"`, []string{"-json", "-record", `x.test. TXT "v=spf1 ?all"`}},
+		{1, `"level": "MUST"`, []string{"-json", "-record", "x.test. HTTPS 1 . mandatory=port"}},
+		{0, `"problems": []`, []string{"-json", "-strict", "-record", "x.test. MX 10 a.test."}},
+	} {
+		if code, out, _ := exec(tc.args...); code != tc.code || !strings.Contains(out, tc.word) {
+			t.Errorf("%v: %d\n%s", tc.args, code, out)
+		}
+	}
 	if code, out, errOut := exec("-record", "www.x.test. A 192.0.2"); code != 1 || out != "" || errOut == "" {
 		t.Errorf("bad = %d %s %s", code, out, errOut)
 	}

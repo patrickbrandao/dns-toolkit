@@ -269,7 +269,7 @@ func explain(c *call) (map[string]any, error) {
 	topic := strings.TrimSpace(c.str("topic"))
 	key := strings.ToLower(topic)
 	found := map[string]any{}
-	if t, ok := advice[key]; ok {
+	if t, ok := adviceFor(key); ok {
 		found["check"] = map[string]any{"id": key, "cause": t.Cause, "fix": t.Fix, "next_tool": t.Next}
 	}
 	if s, ok := terms[key]; ok {

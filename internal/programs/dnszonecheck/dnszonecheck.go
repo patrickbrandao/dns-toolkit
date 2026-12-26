@@ -14,6 +14,8 @@ import (
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
+	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/rrcheck"
 	"dnstoolkit/internal/transfer"
 	"dnstoolkit/internal/version"
 	"dnstoolkit/internal/zonecheck"
@@ -149,6 +151,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
+// problem is what is wrong with the content of a record.
+type problem struct {
+	Status report.Status `json:"status"`
+	Detail string        `json:"detail"`
+	RFC    string        `json:"rfc"`
+	Level  report.Level  `json:"level"`
+}
+
 func checkRecord(a *cli.App, text string) int {
 	if a.NArg() > 0 {
 		return a.Fail("-record does not go with a zone")
@@ -161,15 +171,25 @@ func checkRecord(a *cli.App, text string) int {
 		fmt.Fprintln(a.Err, "error:", err)
 		return 1
 	}
+	code, problems := 0, []problem{}
+	for _, x := range rrcheck.Set(rr.Name, rr.Type, [][]byte{rr.Data}) {
+		problems = append(problems, problem{x.Status, client.Clean(x.Text), x.Ref.RFC, x.Ref.Level})
+		if x.Refused || a.Strict() && x.Status != report.StatusInfo {
+			code = 1
+		}
+	}
 	generic := fmt.Sprintf(`\# %d %s`, len(rr.Data), strings.ToUpper(hex.EncodeToString(rr.Data)))
 	if a.JSON() {
-		if !a.WriteJSON(map[string]any{"tool_version": version.Version, "record": zonefile.Format(rr), "type": dnsmsg.TypeName(rr.Type), "code": rr.Type, "generic": generic}) {
+		if !a.WriteJSON(map[string]any{"tool_version": version.Version, "record": zonefile.Format(rr), "type": dnsmsg.TypeName(rr.Type), "code": rr.Type, "generic": generic, "problems": problems}) {
 			return 1
 		}
-		return 0
+		return code
 	}
 	p := a.UI()
 	fmt.Fprintln(a.Out, p.Record(zonefile.Format(rr)))
 	fmt.Fprintln(a.Out, p.Record(fmt.Sprintf("%s %d CLASS%d TYPE%d %s", dnsmsg.Dotted(rr.Name), rr.TTL, rr.Class, rr.Type, generic)))
-	return 0
+	for _, x := range problems {
+		fmt.Fprintln(a.Out, p.Mark(x.Status, string(x.Status)), x.Detail, p.Dim("("+x.RFC+")"))
+	}
+	return code
 }

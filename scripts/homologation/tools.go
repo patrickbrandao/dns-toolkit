@@ -52,6 +52,8 @@ func toolCases() []testCase {
 		{tool: "dns-keys", name: "-max-time encerra a execução sem concluir", run: keysDeadline},
 		{tool: "dns-keys", name: "âncora e chaves da raiz", internet: true, slow: true, run: keysRoot},
 		{tool: "dns-zonecheck", name: "aceita e recusa como named-checkzone", run: zoneCheckzone},
+		{tool: "dns-zonecheck", name: "conteúdo dos registros como no named-checkzone", run: zoneContents},
+		{tool: "dns-zonecheck", name: "formatos iguais aos do named-rrchecker", run: zoneFormats},
 		{tool: "dns-zonecheck", name: "aceita e recusa como dnssec-verify", run: zoneVerify},
 		{tool: "dns-zonecheck", name: "-max-time encerra o -live sem acusar a zona", run: zoneDeadline},
 		{tool: "dns-zonecheck", name: "forma canônica igual à do named-compilezone", run: zoneCompile},
@@ -658,6 +660,84 @@ func zoneCheckzone(c *C) {
 		}
 	}
 	c.note("%d zonas, %d aceitas pelos dois", len(zones), accepted)
+}
+
+// zoneContents has records that can be read and do not work. BIND refuses only some of them,
+// and only those may fail the zone here.
+func zoneContents(c *C) {
+	sum := strings.Repeat("ab", 32)
+	records := map[string]struct {
+		text, id, status string
+	}{
+		"null-mx":        {"@ MX 0 .", "record.mx", "PASS"},
+		"null-mx-other":  {"@ MX 0 .\n@ MX 10 www", "record.mx", "FAIL"},
+		"loopback":       {"a A 127.0.0.1", "record.a", "WARN"},
+		"private":        {"a A 10.0.0.1", "record.a", "INFO"},
+		"spf-all":        {`@ TXT "v=spf1 +all"`, "record.txt", "FAIL"},
+		"dmarc":          {`_dmarc TXT "v=DMARC1; p=foo"`, "record.txt", "FAIL"},
+		"caa-critical":   {`@ CAA 128 isue "ca.test"`, "record.caa", "FAIL"},
+		"tlsa-length":    {"_443._tcp TLSA 3 1 1 abab", "record.tlsa", "FAIL"},
+		"tlsa":           {"_443._tcp TLSA 3 1 1 " + sum, "record.tlsa", "INFO"},
+		"sshfp":          {"a SSHFP 4 2 " + sum, "record.sshfp", "PASS"},
+		"sshfp-length":   {"a SSHFP 4 2 abab", "record.sshfp", "FAIL"},
+		"ds-length":      {"sub NS ns1\nsub DS 1 13 2 abab", "record.ds", "FAIL"},
+		"https":          {"@ HTTPS 1 . alpn=h2 ipv4hint=192.0.2.7", "record.https", "PASS"},
+		"https-required": {"@ HTTPS 1 . mandatory=port alpn=h2", "record.https", "FAIL"},
+		"doh-no-path":    {"_dns SVCB 1 www alpn=h2", "record.svcb", "FAIL"},
+		"naptr-regexp":   {`@ NAPTR 1 1 "U" "E2U+sip" "!^(a$!b!" .`, "record.naptr", "FAIL"},
+		"naptr-both":     {`@ NAPTR 1 1 "U" "E2U+sip" "!a!b!" www`, "record.naptr", "FAIL"},
+		"uri-empty":      {`_http._tcp URI 1 1 ""`, "record.uri", "FAIL"},
+		"cds-no-key":     {"@ CDS 1 13 2 " + sum, "record.cds", "FAIL"},
+		"zonemd-length":  {"@ ZONEMD 1 1 1 " + sum, "record.zonemd", "FAIL"},
+		"resinfo-two":    {"@ RESINFO qnamemin\n@ RESINFO exterr=1", "record.resinfo", "FAIL"},
+		"alias-nowhere":  {"old CNAME gone", "data.aliases", "WARN"},
+		"final-dot":      {"www.z.test A 192.0.2.7", "data.final-dot", "WARN"},
+	}
+	o := opts{dir: c.tempDir()}
+	refused := 0
+	for name, r := range records {
+		ours, theirs := c.share(o, name+".zone", goodZone+r.text+"\n")
+		out, err := bind(c, "named-checkzone", "-i", "none", "-k", "warn", "z.test", theirs)
+		res := c.runWith(o, "dns-zonecheck", "-json", "z.test", ours)
+		c.check((err == nil) == (res.code == 0), "%s: named-checkzone says %s; %s", name, clip(out), res)
+		var got report
+		if !c.decode(res, &got) {
+			continue
+		}
+		c.want(got, r.status, "", r.id)
+		if err != nil {
+			refused++
+		}
+	}
+	c.note("%d zonas com o achado esperado; %d recusadas pelos dois", len(records), refused)
+}
+
+// zoneFormats compares the bytes of records of many types, given with -record, with those
+// of BIND.
+func zoneFormats(c *C) {
+	records := []string{
+		"A 192.0.2.1", "AAAA 2001:db8::1", "MX 10 a.test.", "WKS 10.0.0.1 tcp smtp http", "APL 1:192.168.32.0/21 !2:FF00::/8",
+		"IPSECKEY 10 1 2 192.0.2.38 AQNRU3mG", "IPSECKEY 10 3 2 gw.a.test. AQNRU3mG", "HIP 2 200100107B1A74DF365639CC39F1D578 AwEA rvs.a.test.",
+		"AMTRELAY 10 0 1 203.0.113.15", "AMTRELAY 128 1 3 a.test.", "CERT PKIX 65535 5 AAAA", "NSAP 0x47.0005.80", "GPOS -22.6882 116.8652 250.0",
+		"TALINK a.test. b.test.", "EUI48 00-11-22-33-44-55", "LOC 52 22 23.000 N 4 53 32.000 E -2.00m 0.00m 10000m 10m", `CAA 0 issue "ca.test"`,
+		`NAPTR 100 50 "s" "SIP+D2U" "" _sip._udp.a.test.`, "HTTPS 1 . alpn=h2,h3 port=8443 ipv4hint=192.0.2.1", `URI 10 1 "https://a.test/"`,
+	}
+	o := opts{dir: c.tempDir()}
+	same := 0
+	generic := regexp.MustCompile(`\\# [0-9]+( [0-9A-Fa-f ]+)?`)
+	for i, r := range records {
+		_, theirs := c.share(o, fmt.Sprintf("record-%d", i), "IN "+r+"\n")
+		out, err := bind(c, "sh", "-c", "named-rrchecker -u < "+theirs)
+		res := c.runWith(o, "dns-zonecheck", "-json", "-record", "a.test. "+r)
+		var got struct{ Generic string }
+		if !c.decode(res, &got) {
+			continue
+		}
+		flat := func(s string) string { return strings.ToUpper(strings.Join(strings.Fields(generic.FindString(s)), "")) }
+		c.check(err == nil && res.code == 0 && flat(out) != "" && flat(out) == flat(got.Generic), "%s: named-rrchecker says %s; we say %s", r, clip(out), got.Generic)
+		same++
+	}
+	c.note("%d registros iguais, byte a byte", same)
 }
 
 func zoneVerify(c *C) {

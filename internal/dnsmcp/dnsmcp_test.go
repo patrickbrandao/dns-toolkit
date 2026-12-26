@@ -175,7 +175,7 @@ func TestAdviceExists(t *testing.T) {
 		known[id] = true
 	}
 	for id := range advice {
-		built := strings.HasPrefix(id, "dangling.") // with the type of the record
+		built := strings.HasPrefix(id, "dangling.") || id == "record.any" // with the type of the record
 		if !known[id] && !built && !strings.Contains(text, `"`+id+`"`) {
 			t.Errorf("nothing gives the check %q", id)
 		}
@@ -292,6 +292,15 @@ func TestCalls(t *testing.T) {
 	const zone = `$TTL 3600\n@ SOA ns1 h 1 7200 3600 1209600 300\n@ NS ns1\nns1 A 192.0.2.1\n`
 	if d = good(t, s, "dns_zonecheck", `{"zone":"a.test","text":"`+zone+`"}`); d["problem"] != false || d["server"] != "the text given" {
 		t.Errorf("a zone with a warning: %v", d)
+	}
+	if d = good(t, s, "dns_record_check", `{"record":"x.test. HTTPS 1 . mandatory=port"}`); d["problem"] != true || !strings.Contains(fmt.Sprint(d["summary"]), "port is mandatory") {
+		t.Errorf("%v", d)
+	}
+	if d = good(t, s, "dns_record_check", `{"record":"x.test. MX 10 a.test."}`); d["problem"] != false {
+		t.Errorf("%v", d)
+	}
+	if d = good(t, s, "dns_zonecheck", `{"zone":"a.test","text":"`+zone+`@ TXT \"v=spf1 +all\"\n"}`); !strings.Contains(fmt.Sprint(d["advice"], d["next"], d), "dns_record_check") {
+		t.Errorf("no advice for record.txt: %v", d)
 	}
 	if d = good(t, s, "dns_zonecheck", `{"zone":"a.test","text":"`+zone+`ns1 CNAME x\n"}`); d["problem"] != true {
 		t.Errorf("a zone with a mistake: %v", d)

@@ -23,7 +23,12 @@ confia, use `-no-include`.
 | `data.ns-target`, `data.glue` | Servidores da zona com endereço e delegações com glue | sim |
 | `zone.ns-count`, `zone.outside`, `zone.timers` | Dois servidores, nomes dentro da zona, tempos do SOA | não |
 | `zone.digest` | ZONEMD confere (RFC 8976) | não |
-| `data.targets`, `data.occluded`, `data.duplicates` | Destinos de MX e SRV, dados escondidos, repetidos | não |
+| `data.targets`, `data.occluded`, `data.duplicates` | Destinos de MX, SRV, SVCB, HTTPS, AFSDB, KX, RT, RP e LP, dados escondidos, repetidos | não |
+| `data.aliases` | Apelidos em círculo ou que levam a um nome que não existe | não |
+| `data.final-dot` | Nome com a zona repetida, sinal de ponto final esquecido | não |
+| `data.place` | CDS, CDNSKEY, CSYNC, ZONEMD, NSEC3PARAM, DNSKEY e DS fora do lugar em que valem | não |
+| `data.types` | Tipos abandonados ou que só existem em mensagens; diz também de quais só o formato foi conferido | não |
+| `record.<tipo>`, como `record.caa` | O conteúdo de cada registro (veja abaixo) | só quando o BIND recusaria a zona |
 | `data.ttl-equal`, `data.ttl-range` | TTL igual no conjunto e razoável | não |
 | `data.hostnames`, `data.wildcards`, `data.mail` | Nomes, curingas e SPF | não |
 | `dnssec.signed`, `dnssec.keys`, `dnssec.algorithms` | Assinatura e chaves | não |
@@ -36,6 +41,34 @@ confia, use `-no-include`.
 Uma delegação sem glue é falha obrigatória aqui. O `named-checkzone` mostra o erro, mas
 aceita a zona.
 
+## Conteúdo dos registros
+
+Há um resultado `record.<tipo>` para cada tipo presente na zona, com a RFC da regra mais grave violada.
+Um registro pode ser lido sem erro e mesmo assim não servir; é isso que se procura aqui.
+
+| Tipos | O que se confere |
+|---|---|
+| A, AAAA | Endereços que não são de host algum, do próprio host, do enlace, privados ou reservados |
+| NS, CNAME, DNAME, PTR, MX, AFSDB, KX, SRV | Endereço escrito como nome, destino em si mesmo, MX e SRV nulos junto de outros, `_serviço._protocolo` |
+| SOA | `@` escrito no e-mail do responsável |
+| TXT | SPF (mecanismos, ordem, consultas, `+all`), DMARC, DKIM, MTA-STS, TLS-RPT e BIMI |
+| CAA | Tags, valores, flags e os parâmetros da RFC 8657 |
+| SVCB, HTTPS | Ordem e valores dos parâmetros, `mandatory`, apelidos, ECH, `dohpath` e endereços diferentes dos do destino |
+| TLSA, SMIMEA, SSHFP, OPENPGPKEY, CERT, DHCID | Códigos, tamanho do resumo, certificado ou chave legível, nome do registro |
+| IPSECKEY, HIP | Algoritmo e chave coerentes, tamanho da identidade |
+| DS, DLV, CDS, CDNSKEY, CSYNC, DSYNC, ZONEMD, NSEC3PARAM | Códigos, tamanhos, pedidos de remoção e se os CDS são das chaves da zona |
+| NAPTR, URI, LOC, RESINFO | Flags, expressão regular e grupos, URI absoluta, limites, chaves conhecidas |
+
+- `FAIL`: o registro não funciona, ou viola uma regra que alguém aplica. Só é obrigatório, e só muda o código
+  de saída, quando o BIND recusaria carregar a zona.
+- `WARN`: funciona menos do que parece, ou é má prática.
+- `INFO`: pode ser de propósito, como um endereço privado numa zona interna.
+
+Dos demais tipos conhecidos só o formato é conferido, e `data.types` diz quais são. As mesmas regras valem
+com `-record`, sem o que depende do resto da zona. Com `-json`, os problemas saem em `problems`.
+
+## Delegações e chaves
+
 Quando os servidores do pai também servem a zona, a delegação não pode ser vista separadamente:
 `live.parent` compara só o DS, e os NS saem como `SKIP`.
 
@@ -46,6 +79,8 @@ e `live.children` falha, quando nenhum DS leva a uma chave que assina o conjunto
 exemplo, numa troca de KSK em que a antiga parou de assinar antes de o pai trocar o DS. Das filhas se
 confere só se essa assinatura existe, não a sua validade; para isso há o [`dns-validate`](DNS-VALIDATE.md).
 Zonas com uma chave só, ou sem nenhuma com SEP, são aceitas.
+
+## Uso
 
 Flags próprias: `-axfr`, `-tsig`, `-tsig-file`, `-live`, `-root`, `-port`, `-print`, `-record`,
 `-expires`, `-no-include`, `-max-time` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
@@ -58,5 +93,5 @@ esse motivo, nunca como falha da zona, e não muda o código de saída, nem com
 
 Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
 
-Códigos de saída: `0` = zona utilizável; `1` = falha obrigatória, transferência recusada, ou
+Códigos de saída: `0` = zona ou registro utilizável; `1` = falha obrigatória, registro ilegível, transferência recusada, ou
 qualquer falha ou aviso com `-strict`; `2` = erro de uso.

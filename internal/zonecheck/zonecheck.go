@@ -20,6 +20,7 @@ import (
 const (
 	groupZone   = "Zone"
 	groupData   = "Data"
+	groupRecord = "Records"
 	groupDNSSEC = "DNSSEC"
 	groupLive   = "Published zone"
 )
@@ -44,13 +45,17 @@ var (
 	chkAlias    = check{"data.cname", groupData, "An alias has no other data", true, report.None("RFC 2181 §10.1")}
 	chkNSTarget = check{"data.ns-target", groupData, "Nameservers inside the zone have addresses", true, report.None("RFC 1035 §3.3.11")}
 	chkGlue     = check{"data.glue", groupData, "Delegations have the glue they need", true, report.None("RFC 1034 §4.2.1")}
-	chkTargets  = check{"data.targets", groupData, "MX and SRV targets inside the zone have addresses", false, report.None("RFC 2181 §10.3")}
+	chkTargets  = check{"data.targets", groupData, "Targets inside the zone, of MX, SRV and others, have addresses", false, report.None("RFC 2181 §10.3")}
 	chkOccluded = check{"data.occluded", groupData, "No data hidden by a delegation or DNAME", false, report.None("RFC 2136 §7.18")}
 	chkDup      = check{"data.duplicates", groupData, "No repeated records", false, report.None("RFC 2181 §5")}
 	chkTTLSame  = check{"data.ttl-equal", groupData, "Records of a set have the same TTL", false, report.None("RFC 2181 §5.2")}
 	chkTTL      = check{"data.ttl-range", groupData, "TTLs are reasonable", false, report.None("RFC 1912 §2.2")}
 	chkHosts    = check{"data.hostnames", groupData, "Host names use only letters, digits and hyphens", false, report.None("RFC 1123 §2.1")}
 	chkWildcard = check{"data.wildcards", groupData, "Wildcards work as expected", false, report.None("RFC 4592 §4")}
+	chkAliases  = check{"data.aliases", groupData, "Aliases lead somewhere inside the zone", false, report.None("RFC 1034 §3.6.2")}
+	chkFinalDot = check{"data.final-dot", groupData, "No name with the zone written twice", false, report.None("RFC 1035 §5.1")}
+	chkPlace    = check{"data.place", groupData, "Records that only work at the top, or at a delegation, are there", false, report.Must("RFC 7344 §4.1, RFC 7477 §2")}
+	chkTypes    = check{"data.types", groupData, "Types can be in a zone, and are in use", false, report.None("RFC 6895 §3.1")}
 	chkMail     = check{"data.mail", groupData, "Mail records", false, report.Must("RFC 7208 §3.1, §3.2")}
 
 	chkSigned     = check{"dnssec.signed", groupDNSSEC, "Zone is signed", false, report.None("RFC 4035 §2")}
@@ -73,7 +78,7 @@ var (
 	chkOutsiders = check{"live.targets", groupLive, "Targets outside the zone have addresses", false, report.None("RFC 1912 §2.4")}
 
 	checks = []check{chkSyntax, chkSOA, chkNS, chkNSCount, chkOutside, chkTimers, chkZonemd, chkAlias, chkNSTarget, chkGlue, chkTargets, chkOccluded,
-		chkDup, chkTTLSame, chkTTL, chkHosts, chkWildcard, chkMail, chkSigned, chkKeys, chkAlgorithms, chkSigs, chkEntry, chkStray, chkSigTTL, chkExpires,
+		chkDup, chkTTLSame, chkTTL, chkHosts, chkWildcard, chkAliases, chkFinalDot, chkPlace, chkTypes, chkMail, chkSigned, chkKeys, chkAlgorithms, chkSigs, chkEntry, chkStray, chkSigTTL, chkExpires,
 		chkChain, chkDenialTTL, chkNSEC3, chkDS, chkSerial, chkSame, chkParent, chkChildren, chkOutsiders}
 )
 
@@ -150,13 +155,14 @@ func Run(cfg Config) *report.Report {
 	if c.load() {
 		c.top()
 		c.data()
+		c.records()
 		c.dnssec()
 		c.zonemd()
 		if cfg.Live != nil {
 			c.live()
 		}
 	}
-	c.r.Arrange(groupZone, groupData, groupDNSSEC, groupLive)
+	c.r.Arrange(groupZone, groupData, groupRecord, groupDNSSEC, groupLive)
 	c.r.Duration = time.Since(start)
 	c.r.Compute()
 	return c.r
@@ -504,6 +510,7 @@ func (c *run) data() {
 	c.settle(chkAlias, report.StatusFail, alias, "")
 	c.settle(chkNSTarget, report.StatusFail, nsTarget, "")
 	c.settle(chkGlue, report.StatusFail, glue, fmt.Sprintf("%d delegations", delegations))
+	c.otherTargets(&targets)
 	c.settle(chkTargets, report.StatusWarn, targets, "")
 	c.settle(chkOccluded, report.StatusWarn, occluded, "")
 	c.settle(chkTTL, report.StatusWarn, ttl, "")

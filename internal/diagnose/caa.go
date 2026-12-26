@@ -2,8 +2,6 @@ package diagnose
 
 import (
 	"fmt"
-	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -11,6 +9,7 @@ import (
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/lookup"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/rrcheck"
 )
 
 // CAA is who may issue certificates for a name.
@@ -25,17 +24,7 @@ type CAA struct {
 }
 
 // CAARule is a value of issue or issuewild, read as an authority does.
-type CAARule struct {
-	Tag       string   `json:"tag"`
-	Authority string   `json:"authority"`            // empty: nobody
-	Account   string   `json:"accounturi,omitempty"` // only for this account
-	Methods   []string `json:"validationmethods,omitempty"`
-	// Problem is why nobody can ever be authorized by it.
-	Problem  string   `json:"problem,omitempty"`
-	Warnings []string `json:"warnings,omitempty"`
-
-	malformed bool
-}
+type CAARule = rrcheck.CAARule
 
 // CAARequest is a certificate that someone wants. Each field may be empty.
 type CAARequest struct {
@@ -44,160 +33,15 @@ type CAARequest struct {
 	Method    string // how the control of the name is proved, such as dns-01
 }
 
-// The grammar of RFC 8659 section 4.2 and RFC 8657 section 4.
-var (
-	caaIssuer = regexp.MustCompile(`^[A-Za-z0-9](-*[A-Za-z0-9])*(\.[A-Za-z0-9](-*[A-Za-z0-9])*)*$`)
-	caaTag    = regexp.MustCompile(`^[A-Za-z0-9](-*[A-Za-z0-9])*$`)
-	caaValue  = regexp.MustCompile(`^[\x21-\x3a\x3c-\x7e]*$`)
-	caaMethod = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
-	leAccount = regexp.MustCompile(`^https://acme-v0(1\.api\.letsencrypt\.org/acme/reg|2\.api\.letsencrypt\.org/acme/acct)/[0-9]+$`)
-)
-
-// caaMethods are the validation methods for host names, and whether each may be used for
-// a wildcard. All but the last are registered at IANA:
-// https://www.iana.org/assignments/acme/acme.xhtml#acme-validation-methods
-// The last is a draft that authorities already use.
-var caaMethods = map[string]bool{
-	"http-01": false, "tls-alpn-01": false,
-	"dns-01": true, "dns-account-01": true, "onion-csr-01": true, "dns-persist-01": true,
-}
-
-// proves says whether a method, by its label, can prove the control of a name. Labels that
-// begin with ca- are defined by each authority.
-func proves(method string, wildcard bool) bool {
-	method = strings.ToLower(method)
-	forWildcard, known := caaMethods[method]
-	return strings.HasPrefix(method, "ca-") || known && (forWildcard || !wildcard)
-}
-
-// parseCAA reads a value of issue or issuewild.
-func parseCAA(tag, value string) CAARule {
-	const wsp = " \t"
-	parts := strings.Split(value, ";")
-	rule := CAARule{Tag: tag, Authority: strings.ToLower(strings.Trim(parts[0], wsp))}
-	bad := func(format string, a ...any) CAARule {
-		return CAARule{Tag: tag, Problem: client.Clean(fmt.Sprintf(format, a...)), malformed: true}
-	}
-	if rule.Authority != "" && !caaIssuer.MatchString(rule.Authority) {
-		return bad("%q is not a domain", rule.Authority)
-	}
-	params := parts[1:]
-	if len(params) == 1 && strings.Trim(params[0], wsp) == "" {
-		params = nil // a semicolon alone, as in ";"
-	}
-	accounts, lists := 0, 0
-	methods := ""
-	for i, p := range params {
-		name, v, ok := strings.Cut(p, "=")
-		name, v = strings.Trim(name, wsp), strings.Trim(v, wsp)
-		switch {
-		case !ok && name == "" && i == len(params)-1:
-			return bad("it ends with a semicolon after the parameters")
-		case !ok:
-			return bad("%q is not name=value", name)
-		case !caaTag.MatchString(name):
-			return bad("%q is not the name of a parameter", name)
-		case strings.ContainsAny(v, wsp):
-			return bad("the value of %s has a space inside", name)
-		case !caaValue.MatchString(v):
-			return bad("the value of %s has a character that is not allowed", name)
-		}
-		switch name {
-		case "accounturi":
-			accounts++
-			rule.Account = v
-		case "validationmethods":
-			lists++
-			methods = v
-		default:
-			for _, known := range []string{"accounturi", "validationmethods"} {
-				if distance(strings.ToLower(name), known) <= 2 {
-					rule.Warnings = append(rule.Warnings, fmt.Sprintf("%q is not %s: an authority ignores the parameters it does not know, and then nothing is limited", name, known))
-				}
-			}
-		}
-	}
-	if lists > 0 && methods != "" {
-		rule.Methods = strings.Split(methods, ",")
-	}
-	if rule.Authority == "" {
-		return rule // it authorizes nobody, on purpose
-	}
-	rule.judge(accounts, lists)
-	return rule
-}
-
-// judge finds out whether any request can meet the conditions of the rule.
-func (rule *CAARule) judge(accounts, lists int) {
-	u, err := url.Parse(rule.Account)
-	switch {
-	case accounts > 1:
-		rule.Problem = "accounturi appears more than once, and then no account serves"
-	case accounts == 1 && (err != nil || u.Scheme == "" || u.Host == "" && u.Opaque == "" && u.Path == ""):
-		rule.Problem = fmt.Sprintf("accounturi is not a URI: %q", rule.Account)
-	case lists > 1:
-		rule.Problem = "validationmethods appears more than once: RFC 8657 does not say what to do, and Let's Encrypt refuses"
-	case lists == 1 && len(rule.Methods) == 0:
-		rule.Problem = "validationmethods is empty, and then no method serves"
-	}
-	if rule.Problem != "" {
-		return
-	}
-	if rule.Authority == "letsencrypt.org" && accounts == 1 && !leAccount.MatchString(rule.Account) {
-		rule.Warnings = append(rule.Warnings, "accounturi does not look like those of Let's Encrypt, https://acme-v02.api.letsencrypt.org/acme/acct/ and a number")
-	}
-	wildcard := rule.Tag == "issuewild"
-	var useless []string
-	for i, m := range rule.Methods {
-		if !caaMethod.MatchString(m) {
-			// RFC 8657 forbids it, but does not say what to do. Let's Encrypt stops
-			// reading here, and takes the methods that come before.
-			if i == len(useless) {
-				rule.Problem = fmt.Sprintf("%q is not the name of a validation method", m)
-				return
-			}
-			rule.Warnings = append(rule.Warnings, fmt.Sprintf("%q is not the name of a validation method, and an authority may refuse because of it", m))
-			rule.Methods = rule.Methods[:i]
-			break
-		}
-		if !proves(m, wildcard) {
-			why := "is not a method for host names"
-			if proves(m, false) {
-				why = "cannot prove the control of a wildcard"
-			}
-			useless = append(useless, m+" "+why)
-		} else if m != strings.ToLower(m) {
-			rule.Warnings = append(rule.Warnings, m+" is not in lower case, and authorities may not take it")
-		}
-	}
-	if len(useless) > 0 && len(useless) == len(rule.Methods) {
-		rule.Problem = "no method serves: " + strings.Join(useless, ", ")
-		return
-	}
-	rule.Warnings = append(rule.Warnings, useless...)
-}
-
-// conditions are what the rule asks for besides the authority.
-func (rule CAARule) conditions() []string {
-	var out []string
-	if rule.Account != "" {
-		out = append(out, "for the account "+rule.Account)
-	}
-	if len(rule.Methods) > 0 {
-		out = append(out, "with "+strings.Join(rule.Methods, " or "))
-	}
-	return out
-}
-
 // refuses is why the rule does not authorize the request, or "". left are the conditions
 // that the request says nothing about.
-func (rule CAARule) refuses(req CAARequest, wildcard bool) (why string, left []string) {
+func refuses(rule CAARule, req CAARequest, wildcard bool) (why string, left []string) {
 	switch {
 	case rule.Problem != "":
 		return rule.Problem, nil
 	case rule.Account != "" && req.Account != "" && rule.Account != req.Account:
 		return "it is for another account, " + rule.Account, nil
-	case len(rule.Methods) > 0 && !slices.ContainsFunc(rule.Methods, func(m string) bool { return proves(m, wildcard) }):
+	case len(rule.Methods) > 0 && !slices.ContainsFunc(rule.Methods, func(m string) bool { return rrcheck.Proves(m, wildcard) }):
 		return "none of its methods can prove the control of a wildcard: " + strings.Join(rule.Methods, ", "), nil
 	case len(rule.Methods) > 0 && req.Method != "" && !slices.ContainsFunc(rule.Methods, func(m string) bool { return strings.EqualFold(m, req.Method) }):
 		return "it only takes " + strings.Join(rule.Methods, " or "), nil
@@ -208,7 +52,7 @@ func (rule CAARule) refuses(req CAARequest, wildcard bool) (why string, left []s
 	if req.Method != "" {
 		rule.Methods = nil
 	}
-	return "", rule.conditions()
+	return "", rule.Conditions()
 }
 
 // CheckCAA finds the CAA records that apply to a name, climbing as a certificate
@@ -242,10 +86,10 @@ func CheckCAA(r *lookup.Resolver, name string, req CAARequest) (*report.Report, 
 			switch tag {
 			case "issue":
 				out.Issue = append(out.Issue, value)
-				out.Rules = append(out.Rules, parseCAA(tag, value))
+				out.Rules = append(out.Rules, rrcheck.ParseCAA(tag, value))
 			case "issuewild":
 				out.Wildcard = append(out.Wildcard, value)
-				out.Rules = append(out.Rules, parseCAA(tag, value))
+				out.Rules = append(out.Rules, rrcheck.ParseCAA(tag, value))
 			case "iodef":
 				out.Report = append(out.Report, value)
 			default:
@@ -289,7 +133,7 @@ func (b *builder) caaRules(c CAA) {
 	for _, rule := range c.Rules {
 		who := rule.Tag + " " + rule.Authority + ": "
 		switch {
-		case rule.malformed:
+		case rule.Malformed:
 			malformed = append(malformed, rule.Tag+": "+rule.Problem)
 			continue
 		case rule.Problem != "":
@@ -299,13 +143,13 @@ func (b *builder) caaRules(c CAA) {
 		for _, w := range rule.Warnings {
 			warned = append(warned, who+w)
 		}
-		left := rule.conditions()
+		left := rule.Conditions()
 		if len(left) == 0 || rule.Authority == "" {
 			continue
 		}
 		limits = append(limits, who+strings.Join(left, " and "))
 		if slices.ContainsFunc(c.Rules, func(o CAARule) bool {
-			return o.Tag == rule.Tag && o.Authority == rule.Authority && o.Problem == "" && len(o.conditions()) == 0
+			return o.Tag == rule.Tag && o.Authority == rule.Authority && o.Problem == "" && len(o.Conditions()) == 0
 		}) {
 			warned = append(warned, who+"another record allows it without conditions, so these limit nothing")
 		}
@@ -341,7 +185,7 @@ func (b *builder) caaAllowed(c CAA, tag string, req CAARequest, critical string,
 		add(fail, "%s must refuse: the tag %s is critical and not known", ca, critical)
 		return
 	}
-	if wildcard && req.Method != "" && !proves(req.Method, true) && proves(req.Method, false) {
+	if wildcard && req.Method != "" && !rrcheck.Proves(req.Method, true) && rrcheck.Proves(req.Method, false) {
 		add(fail, "%s cannot prove the control of a wildcard: use dns-01", req.Method)
 		return
 	}
@@ -356,7 +200,7 @@ func (b *builder) caaAllowed(c CAA, tag string, req CAARequest, critical string,
 			continue
 		}
 		named = true
-		why, left := rule.refuses(req, wildcard)
+		why, left := refuses(rule, req, wildcard)
 		switch {
 		case why != "":
 			reasons = append(reasons, why)
@@ -377,25 +221,4 @@ func (b *builder) caaAllowed(c CAA, tag string, req CAARequest, critical string,
 	default:
 		add(fail, "%s is not in the list, and will refuse", ca)
 	}
-}
-
-// distance is how many letters have to be added, taken out or changed to make b of a.
-func distance(a, b string) int {
-	row := make([]int, len(b)+1)
-	for j := range row {
-		row[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		diagonal := row[0]
-		row[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := diagonal
-			if a[i-1] != b[j-1] {
-				cost++
-			}
-			diagonal = row[j]
-			row[j] = min(cost, row[j]+1, row[j-1]+1)
-		}
-	}
-	return row[len(b)]
 }

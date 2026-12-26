@@ -203,7 +203,7 @@ func (c *run) spf() {
 		c.add("spf.record", groupSPF, title, skip, false, report.Must("RFC 7208 §3.2"), "the TXT records could not be read: %v", res.Err)
 		return
 	}
-	records := spfText(texts)
+	records := SPFRecords(texts)
 	switch {
 	case len(records) == 0:
 		detail := "no SPF record: anyone may send as the domain, as far as SPF says"
@@ -295,7 +295,7 @@ func (c *run) spfEnd(terms []Term) {
 // ParseDKIM reads the record of a key.
 func ParseDKIM(selector, text string) (DKIMKey, error) {
 	k := DKIMKey{Selector: selector, Kind: "rsa"}
-	tags, err := parseTags(text)
+	tags, err := ParseTags(text)
 	if err != nil {
 		return k, err
 	}
@@ -303,19 +303,19 @@ func ParseDKIM(selector, text string) (DKIMKey, error) {
 	for _, t := range tags {
 		has = has || t.Name == "p"
 	}
-	if v := get(tags, "v"); v != "" && v != "DKIM1" {
+	if v := GetTag(tags, "v"); v != "" && v != "DKIM1" {
 		return k, fmt.Errorf("the version is %q", v)
 	}
 	if !has {
 		return k, errors.New("there is no tag p, with the key")
 	}
-	if v := get(tags, "k"); v != "" {
+	if v := GetTag(tags, "k"); v != "" {
 		k.Kind = strings.ToLower(v)
 	}
-	for _, f := range strings.Split(get(tags, "t"), ":") {
+	for _, f := range strings.Split(GetTag(tags, "t"), ":") {
 		k.Testing = k.Testing || strings.TrimSpace(f) == "y"
 	}
-	p := strings.Join(strings.Fields(get(tags, "p")), "")
+	p := strings.Join(strings.Fields(GetTag(tags, "p")), "")
 	if p == "" {
 		k.Revoked = true
 		return k, nil
@@ -448,26 +448,26 @@ func (c *run) dmarc() {
 		return
 	}
 	c.out.DMARC = &p
-	if _, err := parseTags(p.Record); err != nil {
+	if _, err := ParseTags(p.Record); err != nil {
 		c.add("dmarc.record", groupDMARC, title, fail, false, ref, "%v: %s", err, p.Record)
 	} else {
 		c.add("dmarc.record", groupDMARC, title, pass, false, ref, "found at _dmarc.%s: %s", p.At, p.Record)
 	}
 	const policy = "The policy protects the domain"
-	raw := strings.ToLower(get(p.Tags, "p"))
+	raw := strings.ToLower(GetTag(p.Tags, "p"))
 	switch {
 	case raw == "":
 		c.add("dmarc.policy", groupDMARC, policy, warn, false, report.Should("RFC 9989 §4.7"), "there is no p, and it counts as none: forged mail is delivered")
 	case raw != "none" && raw != "quarantine" && raw != "reject":
 		c.add("dmarc.policy", groupDMARC, policy, fail, false, report.Must("RFC 9989 §4.10.1"), "p=%s is not valid: it counts as p=none, or as no record without rua", raw)
-	case strings.EqualFold(get(p.Tags, "t"), "y"):
+	case strings.EqualFold(GetTag(p.Tags, "t"), "y"):
 		c.add("dmarc.policy", groupDMARC, policy, warn, false, report.None("RFC 9989 §4.7"), "%s with t=y: a test, which receivers are asked not to apply", p.Apply)
 	case p.Apply == "none":
 		c.add("dmarc.policy", groupDMARC, policy, warn, false, report.None("RFC 9989 §4.7"), "none only watches: forged mail is delivered. Go to quarantine and reject when the reports show that the true mail passes")
 	default:
 		c.add("dmarc.policy", groupDMARC, policy, pass, false, report.None("RFC 9989 §4.7"), "%s", p.Apply)
 	}
-	if sp := strings.ToLower(get(p.Tags, "sp")); sp == "none" && raw != "none" {
+	if sp := strings.ToLower(GetTag(p.Tags, "sp")); sp == "none" && raw != "none" {
 		c.add("dmarc.subdomains", groupDMARC, "Subdomains are protected too", warn, false, report.None("RFC 9989 §4.7"), "sp=none: forged mail from any subdomain is delivered")
 	}
 	known := []string{"v", "p", "sp", "np", "psd", "t", "adkim", "aspf", "fo", "rua", "ruf"}
@@ -492,12 +492,12 @@ func (c *run) dmarc() {
 func (c *run) reports(p Policy) {
 	const title = "Reports have where to go"
 	ref := report.Must("RFC 9990 §4")
-	hosts, problems := destinations(get(p.Tags, "rua"))
+	hosts, problems := Destinations(GetTag(p.Tags, "rua"))
 	if len(hosts) == 0 && len(problems) == 0 {
 		c.add("dmarc.reports", groupDMARC, title, warn, false, report.None("RFC 9989 §4.7"), "no rua: you will not see who sends as the domain")
 		return
 	}
-	more, problems2 := destinations(get(p.Tags, "ruf"))
+	more, problems2 := Destinations(GetTag(p.Tags, "ruf"))
 	problems = append(problems, problems2...)
 	for _, h := range append(hosts, more...) {
 		if dnsmsg.EqualName(h, p.Org) || dnsmsg.SubdomainOf(h, p.Org) {
@@ -517,7 +517,7 @@ func (c *run) reports(p Policy) {
 		c.add("dmarc.reports", groupDMARC, title, fail, false, ref, "%s", strings.Join(problems, "; "))
 		return
 	}
-	c.add("dmarc.reports", groupDMARC, title, pass, false, ref, "%s", get(p.Tags, "rua"))
+	c.add("dmarc.reports", groupDMARC, title, pass, false, ref, "%s", GetTag(p.Tags, "rua"))
 }
 
 func (c *run) transport() {
@@ -529,8 +529,8 @@ func (c *run) transport() {
 	texts, res := c.r.TXT("_mta-sts." + c.Domain)
 	id := ""
 	for _, t := range texts {
-		if tags, err := parseTags(t); err == nil && get(tags, "v") == "STSv1" {
-			id = get(tags, "id")
+		if tags, err := ParseTags(t); err == nil && GetTag(tags, "v") == "STSv1" {
+			id = GetTag(tags, "id")
 		}
 	}
 	switch {
@@ -545,7 +545,7 @@ func (c *run) transport() {
 	}
 	texts, _ = c.r.TXT("_smtp._tls." + c.Domain)
 	for _, t := range texts {
-		if tags, err := parseTags(t); err == nil && get(tags, "v") == "TLSRPTv1" {
+		if tags, err := ParseTags(t); err == nil && GetTag(tags, "v") == "TLSRPTv1" {
 			c.out.TLSReport = t
 		}
 	}
@@ -606,12 +606,12 @@ func (c *run) bimi() {
 	ref := report.None("draft-brand-indicators-for-message-identification")
 	texts, _ := c.r.TXT("default._bimi." + c.Domain)
 	for _, t := range texts {
-		tags, err := parseTags(t)
-		if err != nil || get(tags, "v") != "BIMI1" {
+		tags, err := ParseTags(t)
+		if err != nil || GetTag(tags, "v") != "BIMI1" {
 			continue
 		}
 		c.out.BIMI = t
-		logo := get(tags, "l")
+		logo := GetTag(tags, "l")
 		switch {
 		case logo == "":
 			c.add("bimi.record", groupBrand, title, info, false, ref, "the domain declines to have a logo")
@@ -619,7 +619,7 @@ func (c *run) bimi() {
 			c.add("bimi.record", groupBrand, title, warn, false, ref, "the logo must be at an https:// address")
 		case c.out.DMARC == nil || c.out.DMARC.Apply == "none":
 			c.add("bimi.record", groupBrand, title, warn, false, ref, "a logo is published, but no one shows it without a DMARC policy of quarantine or reject")
-		case get(tags, "a") == "":
+		case GetTag(tags, "a") == "":
 			c.add("bimi.record", groupBrand, title, info, false, ref, "without a certificate (a=), Gmail and Apple do not show the logo")
 		default:
 			c.add("bimi.record", groupBrand, title, pass, false, ref, "%s", t)

@@ -34,8 +34,8 @@ type Term struct {
 	Modifier  bool
 }
 
-// spfText finds the SPF records among the texts of a name.
-func spfText(texts []string) []string {
+// SPFRecords finds the SPF records among the texts of a name.
+func SPFRecords(texts []string) []string {
 	out := []string{}
 	for _, t := range texts {
 		if low := strings.ToLower(t); low == "v=spf1" || strings.HasPrefix(low, "v=spf1 ") {
@@ -318,7 +318,7 @@ func (s *spfRun) check(domain string) (result, reason string) {
 	if res.Failed() {
 		return "temperror", fmt.Sprintf("the TXT of %s could not be read: %v", domain, res.Err)
 	}
-	records := spfText(texts)
+	records := SPFRecords(texts)
 	switch {
 	case len(records) == 0:
 		return "none", domain + " has no SPF record"
@@ -576,7 +576,7 @@ func walkSPF(r *lookup.Resolver, domain string, terms []Term, t *tree, path []st
 
 func follow(r *lookup.Resolver, target, how string, t *tree, path []string, deadline time.Time) {
 	texts, res := r.TXT(target)
-	records := spfText(texts)
+	records := SPFRecords(texts)
 	switch {
 	case res.Failed():
 		t.problems = append(t.problems, fmt.Sprintf("%s of %s: %v", how, target, res.Err))

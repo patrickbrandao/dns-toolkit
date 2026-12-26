@@ -24,7 +24,7 @@ first. Summary:
   Delegation: `internal/iterate`, `internal/delegation`. Profiles: `internal/profile`. Comparable answers: `internal/answer`,
   `internal/compare`, `internal/propagation`, `internal/atlas` (spends credits: keep its limits).
   DNSSEC: `internal/dnssec`, `internal/validate`, `internal/keys`. Zones: `internal/zonefile`,
-  `internal/zonecheck`. Captures: `internal/capture`; sent again: `internal/replay` (keep its limits). Tools of others: `internal/external`. Common flags: `internal/cli`.
+  `internal/zonecheck`; content of each record type: `internal/rrcheck`. Captures: `internal/capture`; sent again: `internal/replay` (keep its limits). Tools of others: `internal/external`. Common flags: `internal/cli`.
   Load: `internal/bench`, `internal/burn` (keep their limits). Amplification: `internal/exposure` (keep its limits).
 - MCP server: `internal/dnsmcp` (tools, limits to keep: see AGENTS.md) over `internal/mcp`, `internal/store`,
   `internal/valkey`, `internal/realip`; diagnoses in `internal/diagnose`, `internal/maildns`, `internal/netinfo`.

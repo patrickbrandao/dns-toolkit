@@ -137,7 +137,7 @@ func zoneTools() []*tool {
 		},
 		{
 			name: "dns_zonecheck", title: "Zone file check", group: "zone", target: "zone", max: 6 * time.Minute, long: true,
-			desc: "Checks a whole zone from its text, a file or a transfer: syntax, NS, glue, CNAME conflicts, MX and SRV targets, wildcards, timers and every DNSSEC signature. " +
+			desc: "Checks a whole zone from its text, a file or a transfer: syntax, NS, glue, CNAME conflicts, targets, wildcards, timers, the content of each record (SPF, DMARC, CAA, TLSA, SSHFP, HTTPS...) and every DNSSEC signature. " +
 				"With live=true it also compares the zone with its servers and parent. Use it before publishing a zone.",
 			in: props{
 				"zone": argZone(), "text": mcp.Str("content of the zone file").Max(8 << 20),
@@ -178,7 +178,7 @@ func zoneTools() []*tool {
 		},
 		{
 			name: "dns_record_check", title: "Record check", group: "reference", target: "record", local: true,
-			desc: `Checks the syntax of one record as in a zone file, such as "www.example.com. 300 IN A 192.0.2.1", and shows its canonical and generic (RFC 3597) forms.`,
+			desc: `Checks the syntax and the content of one record as in a zone file (SPF, DMARC, DKIM, CAA, TLSA, SSHFP, HTTPS, NAPTR and others), such as "www.example.com. 300 IN A 192.0.2.1", and shows its canonical and generic (RFC 3597) forms.`,
 			in:   props{"record": mcp.Str("the record: name, TTL, type and data").Max(70000).Match(`^[^\-]`)}, required: []string{"record"},
 			run: func(c *call) (map[string]any, error) {
 				d, err := c.program("dns-zonecheck", []string{"-record=" + c.str("record")})
@@ -188,7 +188,16 @@ func zoneTools() []*tool {
 				if why, _ := d["error"].(string); why != "" {
 					d["problem"], d["summary"] = true, "not valid: "+why
 				} else {
+					list, _ := d["problems"].([]any)
+					d["problem"] = false
 					d["summary"] = fmt.Sprintf("valid: %v", d["record"])
+					for _, x := range list {
+						if p, _ := x.(map[string]any); p["status"] == "FAIL" || p["status"] == "WARN" {
+							d["problem"] = true
+							d["summary"] = fmt.Sprintf("it can be read, but %v", p["detail"])
+							break
+						}
+					}
 				}
 				return d, nil
 			},

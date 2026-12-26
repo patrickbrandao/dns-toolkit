@@ -427,6 +427,7 @@ internal/tsig/       assinatura TSIG
 internal/update/     atualizações dinâmicas
 internal/zonefile/   leitura de arquivos de zona
 internal/zonecheck/  verificações de zona
+internal/rrcheck/    regras do conteúdo de cada tipo de registro
 internal/dnssec/     assinaturas, NSEC e NSEC3
 internal/validate/   cadeia de confiança e DANE
 internal/keys/       verificações de chaves

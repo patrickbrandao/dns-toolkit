@@ -30,6 +30,7 @@ jobs:
           - { target: FuzzRead, package: internal/capture }
           - { target: FuzzParse, package: internal/zonefile }
           - { target: FuzzUnpunycode, package: internal/diagnose }
+          - { target: FuzzSet, package: internal/rrcheck }
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:

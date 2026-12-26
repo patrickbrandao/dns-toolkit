@@ -272,7 +272,12 @@ the result goes against the cited section.
 | `data.ttl-range` | NONE | RFC 1912 §2.2 | before RFC 2119 |
 | `data.hostnames` | NONE | RFC 1123 §2.1 | the MUST is for the software that reads names |
 | `data.wildcards` | NONE | RFC 4592 §4 | "discouraged, but not barred" |
+| `data.aliases` | NONE | RFC 1034 §3.6.2 | before RFC 2119 |
+| `data.final-dot` | NONE | RFC 1035 §5.1 | describes relative names; the zone twice is only a sign of a mistake |
+| `data.place` | MUST, NONE | RFC 7344 §4.1, RFC 7477 §2, RFC 8976 §2.1, RFC 4034 §2.1.1, RFC 4035 §2.4 | CDS, CDNSKEY and CSYNC MUST be at the apex; NONE for NSEC3PARAM (RFC 5155 §4) |
+| `data.types` | NONE | RFC 6895 §3.1 | describes the kinds of types |
 | `data.mail` | MUST, NONE | RFC 7208 §3.1, §3.2 | a name MUST NOT have several SPF records, which MUST be TXT; NONE for a zone without MX (RFC 5321 §5.1) |
+| `record.any` | NONE, MUST, SHOULD | the RFC of each type | stands for every `record.<type>`; the usual one is NONE, because it is where the content is described. A problem has the level of the section that it breaks |
 | `dnssec.signed` | NONE | RFC 4035 §2 | signing is optional |
 | `dnssec.keys` | MUST | RFC 4034 §2.1.1, §2.1.2 | the protocol MUST be 3, and the owner MUST be a zone |
 | `dnssec.algorithms` | MUST, NONE | RFC 9904 §3, RFC 9905 §2 | algorithms marked MUST NOT for signing; NONE when only the key is short (RFC 6781 §3.4.2) |

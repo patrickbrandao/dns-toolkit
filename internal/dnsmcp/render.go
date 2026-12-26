@@ -225,7 +225,7 @@ func advise(data any) []any {
 	walk(data)
 	order := []string{}
 	for id := range ids {
-		if _, ok := advice[id]; ok {
+		if _, ok := adviceFor(id); ok {
 			order = append(order, id)
 		}
 	}
@@ -240,7 +240,7 @@ func advise(data any) []any {
 		if i == 8 {
 			break
 		}
-		t := advice[id]
+		t, _ := adviceFor(id)
 		m := map[string]any{"id": id, "cause": t.Cause, "fix": t.Fix}
 		if t.Next != "" {
 			m["next_tool"] = t.Next

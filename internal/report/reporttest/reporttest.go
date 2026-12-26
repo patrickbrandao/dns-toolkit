@@ -59,6 +59,8 @@ func Results(t *testing.T, results []report.Result) {
 		id := res.ID
 		if strings.HasPrefix(id, "types.") {
 			id = "types.any"
+		} else if strings.HasPrefix(id, "record.") {
+			id = "record.any"
 		}
 		if !slices.Contains(levels[id], res.Level) {
 			t.Errorf("%s (%s %q, %s) has the level %q, but docs/RFC-CHECKLIST.md says %v", res.ID, res.Status, res.Detail, res.RFC, res.Level, levels[id])

@@ -250,3 +250,18 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   `dns-persist-01` é aceito como método, embora ainda não esteja no registro da IANA.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** a RFC for atualizada, ou outra autoridade documentar uma regra diferente.
+
+## DEC-016 — 2026-12-26 — O conteúdo de um registro só reprova a zona quando o BIND a recusaria
+
+- **Situação:** vigente
+- **Tarefa:** validação de cada tipo de registro, pedida pelo responsável
+- **Contexto:** o `dns-zonecheck` lia todos os registros, mas só olhava o conteúdo de poucos: um DMARC
+  inválido ou um TLSA com o resumo cortado passavam em silêncio. Reprovar a zona por tudo isso mudaria o
+  código de saída de quem já usa o programa antes de publicar.
+- **Opções consideradas:** só avisos (esconde o que impede o carregamento); toda violação reprova (a zona carrega e
+  responde, e o programa deixaria de concordar com o `named-checkzone`); reprovar só o que o BIND recusa.
+- **Decisão:** a terceira. As regras ficam em `internal/rrcheck`, uma vez só para todos os programas, cada uma com
+  a sua RFC. O que pode ser de propósito, como um endereço privado, é informação. Exceção: um IPSECKEY com
+  algoritmo sem chave é aceito aqui, porque a RFC 4025 §2.4 só proíbe o contrário; o BIND o recusa.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** uma versão estável do BIND mudar o que recusa.

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -78,7 +79,34 @@ func TestData(t *testing.T) {
 		"long TTL":               {"long 30d A 192.0.2.7", "", "data.ttl-range=WARN"},
 		"host name":              {"my_host A 192.0.2.7", "", "data.hostnames=WARN"},
 		"wildcard in the middle": {"a.*.b TXT x", "", "data.wildcards=WARN"},
-		"two SPF":                {`@ TXT "v=spf1 +all"`, "", "data.mail=WARN"},
+		"two SPF":                {`@ TXT "v=spf1 ~all"`, "", "data.mail=WARN"},
+		"alias to nowhere":       {"old CNAME gone", "", "data.aliases=WARN"},
+		"alias by a wildcard":    {"old CNAME a.wild\n*.wild A 192.0.2.4", "", ""},
+		"alias of an alias":      {"old CNAME www", "", ""},
+		"alias in circles":       {"a CNAME b\nb CNAME c\nc CNAME b", "", "data.aliases=FAIL"},
+		"alias of itself":        {"a CNAME a", "", "record.cname=FAIL"},
+		"final dot in a name":    {"www.x.test A 192.0.2.9", "", "data.final-dot=WARN"},
+		"final dot in a target":  {"a CNAME www.x.test", "", "data.aliases=WARN data.final-dot=WARN"},
+		"DS without NS":          {"a DS 1 13 2 " + strings.Repeat("ab", 32), "", "data.place=FAIL"},
+		"DNSKEY below":           {"a DNSKEY 257 3 13 AAAA", "", "data.place=FAIL"},
+		"CSYNC below":            {"a CSYNC 1 1 NS", "", "data.place=FAIL"},
+		"ZONEMD below":           {"a ZONEMD 1 1 1 " + strings.Repeat("ab", 48), "", "data.place=FAIL"},
+		"CDS below":              {"a CDS 0 0 0 00", "", "data.place=FAIL"},
+		"CDS of another zone":    {"_dsboot.a.test._signal.ns1 CDS 1 13 2 " + strings.Repeat("ab", 32), "", ""},
+		"CDS without keys":       {"@ CDS 0 0 0 00", "", "record.cds=WARN"},
+		"CDS of no key":          {"@ CDS 1 13 2 " + strings.Repeat("ab", 32), "", "record.cds=FAIL"},
+		"obsolete type":          {`a WKS 192.0.2.1 6 25`, "", "data.types=WARN"},
+		"type of messages":       {`a TYPE250 \# 0`, "", "data.types=FAIL"},
+		"hint of another":        {"mail HTTPS 1 . ipv6hint=2001:db8::9", "", "record.https=WARN"},
+		"hint of the target":     {"@ HTTPS 1 mail ipv6hint=2001:db8::1", "", ""},
+		"HTTPS to nowhere":       {"@ HTTPS 1 gone", "", "data.targets=WARN"},
+		"HTTPS to an alias":      {"@ HTTPS 1 www", "", ""},
+		"RP without text":        {"@ RP john gone", "", "data.targets=WARN"},
+		"RP with text":           {"@ RP john who\nwho TXT x", "", ""},
+		"LP to nowhere":          {"a LP 10 gone", "", "data.targets=WARN"},
+		"LP":                     {"a LP 10 net\nnet L32 10 192.0.2.0", "", ""},
+		"record that BIND bars":  {"a SSHFP 4 2 abcd", "", "record.sshfp=FAIL"},
+		"all kinds of record":    {"a APL 1:192.0.2.0/24\nb IPSECKEY 10 0 0 .\nc AMTRELAY 0 0 0 .\nd HINFO x y\ne EUI48 00-11-22-33-44-55", "", ""},
 	} {
 		text := good + tc.add + "\n"
 		if tc.remove != "" {
@@ -91,12 +119,67 @@ func TestData(t *testing.T) {
 		if got := bad(r); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
-		if (r.ExitCode(false) == 1) != strings.Contains(tc.want, "FAIL") {
+		// The content of a record only fails the zone when BIND would refuse to load it.
+		optional := tc.want != "record.sshfp=FAIL" && tc.want != "record.cds=FAIL" && (strings.HasPrefix(tc.want, "record.") || slices.Contains([]string{"data.aliases=FAIL", "data.place=FAIL", "data.types=FAIL"}, tc.want))
+		if (r.ExitCode(false) == 1) != (strings.Contains(tc.want, "FAIL") && !optional) {
 			t.Errorf("%s: exit code %d", name, r.ExitCode(false))
 		}
 	}
 	if r := check1(t, ""); r.ExitCode(false) != 1 {
 		t.Error("an empty zone was accepted")
+	}
+}
+
+// The worst comes first, each problem has its own reference, and what was not judged is said.
+func TestContents(t *testing.T) {
+	r := check1(t, good+"a A 0.0.0.0\nb A 10.0.0.1\nc HINFO x y\nd TYPE65280 \\# 1 00\nssh SSHFP 1 1 "+strings.Repeat("ab", 20)+"\nssh2 SSHFP 9 2 "+strings.Repeat("ab", 32))
+	for id, want := range map[string][]string{
+		"record.a":     {"WARN", "a.x.test.: 0.0.0.0 is not", "; b.x.test.: 10.0.0.1 is private", "(RFC 1918 §5)"},
+		"record.sshfp": {"FAIL", "ssh2.x.test.: the algorithm 9", "; ssh.x.test.: the key RSA"},
+		"record.mx":    {"PASS", "1", ""},
+		"data.types":   {"PASS", "only the format was checked of HINFO", "not even the format is known here of TYPE65280"},
+	} {
+		res := r.Find(id)
+		if res == nil || string(res.Status) != want[0] || res.Required {
+			t.Errorf("%s: %+v", id, res)
+			continue
+		}
+		for _, w := range want[1:] {
+			if !strings.Contains(res.Detail, w) {
+				t.Errorf("%s: %q does not have %q", id, res.Detail, w)
+			}
+		}
+	}
+	if r.Find("record.hinfo") != nil {
+		t.Error("a PASS for a type without rules")
+	}
+}
+
+// CDS and CDNSKEY must be of the keys of the zone.
+func TestPublishedKeys(t *testing.T) {
+	const key = "DNSKEY 257 3 13 mdsswUyr3DPW132mOi8V9xESWE8jTo0dxCjjnopKl+GqJxpVXckHAeF+KkxLbxILfDLUT0rAK9iUzy1L53eKGQ=="
+	records, _ := zonefile.Parse(strings.NewReader("@ 60 "+key), "zone", "x.test", false)
+	sum, _ := dnsmsg.DSDigest("x.test", records[0].Data, 2)
+	good2 := fmt.Sprintf("%s@ %s\n@ CDS %d 13 2 %x\n", good, key, dnsmsg.KeyTag(records[0].Data), sum)
+	for name, tc := range map[string]struct {
+		text string
+		want report.Status
+	}{
+		"right":   {good2 + strings.Replace("@ "+key, "DNSKEY", "CDNSKEY", 1), report.StatusPass},
+		"CDS":     {good2 + "@ CDS 1 13 2 " + strings.Repeat("ab", 32), report.StatusFail},
+		"CDNSKEY": {good2 + "@ CDNSKEY 257 3 13 AAAA", report.StatusFail},
+		"remove":  {good + "@ " + key + "\n@ CDS 0 0 0 00", report.StatusPass},
+	} {
+		r := check1(t, tc.text)
+		worst := report.StatusPass
+		for _, id := range []string{"record.cds", "record.cdnskey"} {
+			if x := r.Find(id); x != nil && x.Status == report.StatusFail {
+				worst = report.StatusFail
+			}
+		}
+		if worst != tc.want {
+			t.Errorf("%s: %s, want %s", name, worst, tc.want)
+		}
 	}
 }
 

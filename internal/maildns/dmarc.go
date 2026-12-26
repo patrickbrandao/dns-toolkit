@@ -12,8 +12,8 @@ import (
 // Tag is a tag of a record such as "v=DMARC1; p=none".
 type Tag struct{ Name, Value string }
 
-// parseTags reads a list of tags. Names are in lowercase.
-func parseTags(text string) (tags []Tag, err error) {
+// ParseTags reads a list of tags. Names are in lowercase.
+func ParseTags(text string) (tags []Tag, err error) {
 	seen := map[string]bool{}
 	for _, part := range strings.Split(text, ";") {
 		if part = strings.TrimSpace(part); part == "" {
@@ -33,7 +33,8 @@ func parseTags(text string) (tags []Tag, err error) {
 	return tags, nil
 }
 
-func get(tags []Tag, name string) string {
+// GetTag is the value of a tag, empty without it.
+func GetTag(tags []Tag, name string) string {
 	for _, t := range tags {
 		if t.Name == name {
 			return t.Value
@@ -68,7 +69,7 @@ func dmarcAt(r *lookup.Resolver, domain string) (record string, tags []Tag, many
 	if len(found) != 1 {
 		return "", nil, len(found) > 1, res
 	}
-	tags, _ = parseTags(found[0])
+	tags, _ = ParseTags(found[0])
 	return found[0], tags, false, res
 }
 
@@ -92,7 +93,7 @@ func Discover(r *lookup.Resolver, domain string) Policy {
 		}
 		if record != "" {
 			all = append(all, found{name, record, tags})
-			if psd := get(tags, "psd"); psd == "n" || psd == "y" {
+			if psd := GetTag(tags, "psd"); psd == "n" || psd == "y" {
 				break
 			}
 		}
@@ -105,7 +106,7 @@ func Discover(r *lookup.Resolver, domain string) Policy {
 	// the shortest with a record.
 	for i, f := range all {
 		p.Org = f.domain
-		if psd := get(f.tags, "psd"); psd == "n" {
+		if psd := GetTag(f.tags, "psd"); psd == "n" {
 			break
 		} else if psd == "y" && (i > 0 || f.domain != domain) {
 			n := len(dnsmsg.Labels(f.domain))
@@ -128,14 +129,14 @@ func Discover(r *lookup.Resolver, domain string) Policy {
 	if p.Record == "" {
 		return p
 	}
-	p.Apply = strings.ToLower(get(p.Tags, "p"))
+	p.Apply = strings.ToLower(GetTag(p.Tags, "p"))
 	if p.At != domain {
 		sub := []string{"sp"}
 		if r.Get(domain, dnsmsg.TypeTXT).NX { // np is for names that do not exist
 			sub = []string{"np", "sp"}
 		}
 		for _, tag := range sub {
-			if v := strings.ToLower(get(p.Tags, tag)); v != "" {
+			if v := strings.ToLower(GetTag(p.Tags, tag)); v != "" {
 				p.Apply = v
 				break
 			}
@@ -149,8 +150,8 @@ func Discover(r *lookup.Resolver, domain string) Policy {
 	return p
 }
 
-// destinations are the domains of the addresses for reports.
-func destinations(list string) (hosts []string, problems []string) {
+// Destinations are the domains of the addresses for reports.
+func Destinations(list string) (hosts []string, problems []string) {
 	for _, u := range strings.Split(list, ",") {
 		if u = strings.TrimSpace(u); u == "" {
 			continue

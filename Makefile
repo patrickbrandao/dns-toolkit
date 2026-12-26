@@ -64,6 +64,7 @@ fuzz:
 	$(GO) test -run '^$$' -fuzz '^FuzzRead$$' -fuzztime $(FUZZTIME) ./internal/capture
 	$(GO) test -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME) ./internal/zonefile
 	$(GO) test -run '^$$' -fuzz '^FuzzUnpunycode$$' -fuzztime $(FUZZTIME) ./internal/diagnose
+	$(GO) test -run '^$$' -fuzz '^FuzzSet$$' -fuzztime $(FUZZTIME) ./internal/rrcheck
 
 # Runs the programs and the images against BIND, dig and the Internet.
 homologation: build docker
