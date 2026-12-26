@@ -182,7 +182,7 @@ func TestLimit(t *testing.T) {
 				}
 				for _, s := range res.Steps {
 					for _, r := range s.Responses {
-						if r.Outcome == Failed || r.Outcome == Lame {
+						if r.Outcome == Failed || r.Outcome == Lame || r.Outcome == NotAsked && !res.TimedOut {
 							t.Errorf("%s, late=%d: %+v", name, late, r)
 						}
 					}
@@ -196,5 +196,24 @@ func TestLimit(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// One server refuses and there is no time for the other: nobody knows if it would answer.
+func TestLimitAfterRefusal(t *testing.T) {
+	cfg := lab("www.good.test", dnsmsg.TypeA)
+	cfg.Parallel, cfg.Limit = 1, iterate.NewLimit(time.Hour)
+	ex := cfg.Exchange
+	cfg.Exchange = func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		m, lat, err := ex(addr, transport, spec)
+		if err == nil && strings.HasPrefix(addr.String(), "127.0.1.") {
+			m.Flags, m.Answers = m.Flags&^0xf|dnsmsg.RcodeRefused, nil
+			cfg.Limit.End()
+		}
+		return m, lat, err
+	}
+	res := Run(cfg)
+	if res.Outcome != Failed || !res.TimedOut || len(res.Problems) != 1 || !strings.Contains(res.Problems[0], "REFUSED") {
+		t.Errorf("%+v", res)
 	}
 }

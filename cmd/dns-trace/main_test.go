@@ -9,6 +9,8 @@ import (
 
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
+	"dnstoolkit/internal/trace"
+	"dnstoolkit/internal/ui"
 )
 
 func exec(args ...string) (int, string, string) {
@@ -82,5 +84,14 @@ func TestTraceWithoutEDNS(t *testing.T) {
 	_, port, _ := net.SplitHostPort(s.UDPAddr)
 	if code, out, errOut := exec("-root", "127.0.0.1", "-port", port, "-timeout", "2s", "top.example"); code != 0 || !strings.Contains(out, ", without EDNS") {
 		t.Errorf("%d\n%s%s", code, out, errOut)
+	}
+}
+
+// What was not asked is shown, and is not a problem.
+func TestPrintTimedOut(t *testing.T) {
+	var out bytes.Buffer
+	printText(&ui.Printer{Out: &out}, &out, &trace.Result{Type: "A", Outcome: trace.Answer, Zone: "x.test", TimedOut: true})
+	if !strings.Contains(out.String(), "- some servers were not asked") || !strings.Contains(out.String(), "answered by zone x.test") {
+		t.Errorf("%s", out.String())
 	}
 }

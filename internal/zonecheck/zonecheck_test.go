@@ -666,6 +666,8 @@ func TestVouched(t *testing.T) {
 	a, b := dnssec.NewSigner("a", from, to), dnssec.NewSigner("b", from, to)
 	revoked := dnssec.NewSigner("a", from, to)
 	revoked.Key = withFlags(t, a.Key, dnssec.FlagZone|dnssec.FlagSEP|0x80)
+	unusable := dnssec.NewSigner("a", from, to) // not a zone key
+	unusable.Key = withFlags(t, a.Key, dnssec.FlagSEP)
 	keys := func(signer *dnssec.Signer, list ...dnssec.Key) *dnssec.RRset {
 		var rrs []dnsmsg.RR
 		for _, k := range list {
@@ -692,6 +694,7 @@ func TestVouched(t *testing.T) {
 	}{
 		"it signs":                        {[][]byte{ds(a.Key, 2)}, keys(a, a.Key, b.Key), true, true, true},
 		"another signs":                   {[][]byte{ds(b.Key, 2)}, keys(a, a.Key, b.Key), true, false, true},
+		"it signs, but is not of a zone":  {[][]byte{ds(unusable.Key, 2)}, keys(unusable, unusable.Key, b.Key), true, false, true},
 		"it signs, but is revoked":        {[][]byte{ds(revoked.Key, 2)}, keys(revoked, revoked.Key, b.Key), true, false, true},
 		"another signs, and may have one": {[][]byte{ds(b.Key, 2), ds(a.Key, other)}, keys(a, a.Key, b.Key), true, false, false},
 		"no key":                          {[][]byte{ds(b.Key, 2)}, keys(a, a.Key), false, false, true},
