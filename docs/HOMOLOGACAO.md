@@ -1,5 +1,12 @@
 # Homologação
 
+Versão 1.23.2, 26/12/2026: só documentação e exemplos mudaram, e a homologação não foi repetida. Os comandos do
+README foram extraídos dele e executados contra domínios e resolvedores reais; os de carga, contra o laboratório.
+Os dois exemplos do `dns-mcp` com Traefik 3 subiram com certificado emitido por uma autoridade ACME de teste
+(Pebble, sem conferir o domínio) no lugar do Let's Encrypt: `401` sem chave, `200` com ela, `X-Forwarded-For` falso
+ignorado. O Claude Code 2.1.352 e o opencode 2.5.1 se ligaram com os blocos do README e acharam o defeito de
+`dnssec-failed.org`.
+
 Execução de 26/12/2026, versão 1.23.1, com o BIND 9.20.32: só os casos do `dns-mcp`, o único programa que mudou.
 **19 aprovados, nenhum reprovado**; 3 não se aplicam ao ambiente. Uma correção é de um pedido recusado quando o
 cliente repetia o número do anterior no instante em que a resposta chegava. A outra é do caso que falhou às vezes

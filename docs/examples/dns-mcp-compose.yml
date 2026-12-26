@@ -18,6 +18,8 @@ services:
     ports: ["127.0.0.1:8053:8053"]
     environment:
       DNS_MCP_TOKEN_FILE: /run/secrets/dns-mcp-key
+      # O resolvedor interno do Docker pode trocar SERVFAIL por NXDOMAIN e enganar o diagnóstico.
+      DNS_MCP_RESOLVER: 1.1.1.1
       DNS_MCP_DATABASE: /data/dns-mcp.db
       DNS_MCP_VALKEY: valkey://valkey:6379/0
       # TRUSTED_PROXIES: 172.30.0.2

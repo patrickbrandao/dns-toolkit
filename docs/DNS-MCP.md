@@ -40,7 +40,11 @@ Nos clientes que usam um arquivo `mcpServers`, como o Claude Desktop e o Cursor:
 ```
 
 Com Docker, o comando é `docker` e os argumentos são
-`["run", "--rm", "-i", "tmsoftbrasil/dns-mcp", "-stdio"]`.
+`["run", "--rm", "-i", "-e", "DNS_MCP_RESOLVER=1.1.1.1", "tmsoftbrasil/dns-mcp", "-stdio"]`. Defina sempre
+`DNS_MCP_RESOLVER` em contêineres: o resolvedor interno do Docker pode trocar `SERVFAIL` por `NXDOMAIN`, e a causa
+do problema desaparece.
+
+O [README](../README.md#5-use-no-opencode) mostra também o opencode.
 
 ### Servidor para a rede
 
@@ -50,7 +54,8 @@ DNS_MCP_LISTEN=:8053 DNS_MCP_TOKEN_FILE=/run/secrets/chave DNS_MCP_DATABASE=/var
 ```
 
 Com Docker, use o [exemplo de compose](examples/dns-mcp-compose.yml), que sobe o servidor com
-SQLite e Valkey. A imagem escuta em `:8053` e, por isso, **só começa com uma chave**.
+SQLite e Valkey, ou o [exemplo com Traefik](examples/dns-mcp-traefik.yml), que traz HTTPS com certificado
+automático ([passo a passo](../README.md#servidor-mcp-com-docker-traefik-e-chave)). A imagem escuta em `:8053` e, por isso, **só começa com uma chave**.
 
 ## Como o agente trabalha
 

@@ -19,6 +19,7 @@ São 18 programas gratuitos, de código aberto, para Linux e macOS. Você pode u
 [Qual ferramenta usar](#qual-ferramenta-usar) ·
 [Recursos novos](#recursos-novos) ·
 [Use com uma IA](#use-com-uma-ia-dns-mcp) ·
+[Servidor MCP com Traefik](#servidor-mcp-com-docker-traefik-e-chave) ·
 [Mudança sem sair do ar](#receita-mudar-de-provedor-sem-sair-do-ar) ·
 [Todos os programas](#todos-os-programas) ·
 [Docker](#docker) ·
@@ -26,8 +27,8 @@ São 18 programas gratuitos, de código aberto, para Linux e macOS. Você pode u
 
 ## O que é DNS, em um minuto
 
-O DNS é a agenda de contatos da internet. Você digita um nome, `www.example.com`, e ele devolve o número
-que os computadores usam, como `192.0.2.10`. Quem procura por você é o **resolvedor**, em geral o do seu
+O DNS é a agenda de contatos da internet. Você digita um nome, `wikipedia.org`, e ele devolve o número que
+os computadores usam, como `195.200.68.224`. Quem procura por você é o **resolvedor**, em geral o do seu
 provedor ou um público, como o `1.1.1.1`. Ele vai perguntando até achar quem sabe:
 
 ```mermaid
@@ -35,16 +36,16 @@ sequenceDiagram
     participant V as Você
     participant R as Resolvedor
     participant Z as Raiz da internet
-    participant T as Servidores do .com
-    participant D as Servidores de example.com
-    V->>R: Qual é o endereço de www.example.com?
-    R->>Z: Quem cuida do .com?
+    participant T as Servidores do .org
+    participant D as Servidores da wikipedia.org
+    V->>R: Qual é o endereço de wikipedia.org?
+    R->>Z: Quem cuida do .org?
     Z-->>R: Estes servidores
-    R->>T: Quem cuida de example.com?
+    R->>T: Quem cuida de wikipedia.org?
     T-->>R: Estes servidores (delegação)
-    R->>D: Qual é o endereço de www?
-    D-->>R: 192.0.2.10
-    R-->>V: 192.0.2.10 (e guarda uma cópia por um tempo)
+    R->>D: Qual é o seu endereço?
+    D-->>R: 195.200.68.224
+    R-->>V: 195.200.68.224 (e guarda uma cópia por um tempo)
 ```
 
 Qualquer uma dessas etapas pode falhar, e no navegador o erro parece sempre o mesmo. Estas ferramentas
@@ -63,19 +64,39 @@ O DNS guarda mais do que endereços. Cada informação é um **registro**, e cad
 ## Comece em 2 minutos
 
 O caminho mais curto é o [Docker](https://docs.docker.com/get-started/get-docker/): você não instala mais
-nada. Troque `example.com` pelo seu domínio.
+nada. Os exemplos desta página usam domínios e servidores reais, então dá para copiar e ver o resultado na
+hora. Depois, troque o domínio pelo seu.
 
 **1. O domínio está ligado corretamente à internet?**
 
 ```bash
-docker run --rm tmsoftbrasil/dns-toolkit dns-delegation example.com
+docker run --rm tmsoftbrasil/dns-toolkit dns-delegation registro.br
 ```
 
 **2. Os registros dele dizem algo que faz sentido?**
 
 ```bash
-docker run --rm tmsoftbrasil/dns-toolkit dns-query -check @1.1.1.1 example.com A MX TXT CAA
+docker run --rm tmsoftbrasil/dns-toolkit dns-query -check @1.1.1.1 registro.br A MX TXT CAA
 ```
+
+**3. E um domínio com defeito, como aparece?** O `dnssec-failed.org` é mantido quebrado de propósito, para testes:
+
+```bash
+docker run --rm tmsoftbrasil/dns-toolkit dns-validate dnssec-failed.org
+```
+
+O resultado termina com `bogus`: a assinatura não confere, e quem usa um resolvedor que a verifica não abre o
+site.
+
+### Os servidores usados nos exemplos
+
+O `@1.1.1.1` diz a quem perguntar. São resolvedores públicos e gratuitos; use qualquer um, ou o da sua rede:
+
+| Endereço | De quem é |
+|---|---|
+| `1.1.1.1` | Cloudflare |
+| `8.8.8.8` | Google |
+| `9.9.9.9` | Quad9, que também bloqueia nomes perigosos |
 
 **Sem Docker:** baixe o arquivo do seu sistema na
 [última versão](https://github.com/patrickbrandao/dns-toolkit/releases/latest), extraia-o e use os programas
@@ -103,16 +124,19 @@ idioma.
 
 | O que está acontecendo | No terminal | Ou peça à IA |
 |---|---|---|
-| Não sei o que há de errado com o domínio | `dns-delegation example.com` | "O que há de errado com example.com?" |
-| O site não abre só para algumas pessoas | `dns-propagation www.example.com` | "Por que example.com falha só às vezes?" |
-| Mudei um registro e ainda vejo o antigo | `dns-propagation www.example.com` | "Quando a mudança de www.example.com vai aparecer para todos?" |
-| Meu e-mail cai em spam | `dns-query -check @1.1.1.1 example.com MX TXT` | "Por que o e-mail de example.com cai em spam?" |
-| O certificado do site não renova | `dns-query -check @1.1.1.1 example.com CAA` | "O Let's Encrypt pode emitir para example.com?" |
+| Não sei o que há de errado com o domínio | `dns-delegation registro.br` | "O que há de errado com registro.br?" |
+| O site não abre só para algumas pessoas | `dns-propagation www.wikipedia.org` | "Por que www.wikipedia.org falha só às vezes?" |
+| Mudei um registro e ainda vejo o antigo | `dns-propagation registro.br` | "Quando a mudança de registro.br vai aparecer para todos?" |
+| Meu e-mail cai em spam | `dns-query -check @8.8.8.8 google.com MX TXT` | "Por que o e-mail de google.com cairia em spam?" |
+| O certificado do site não renova | `dns-query -check @1.1.1.1 wikipedia.org CAA` | "O Let's Encrypt pode emitir para wikipedia.org?" |
 | Vou publicar um registro e quero conferir antes | `dns-zonecheck -record '...'` | "Este registro está certo?" |
-| Vou mudar de provedor de DNS | `dns-compare -servers antigo,novo example.com` | "Planeje a mudança de example.com para outro provedor" |
-| O DNS da empresa está lento | `dns-compliance 192.168.0.53 example.com` | "O resolvedor 192.168.0.53 está bom?" |
-| Quero ser avisado quando algo cair ou mudar | `dns-monitor -expect 192.0.2.10 1.1.1.1 example.com` | "Vigie example.com e me diga se o endereço mudar" |
-| O erro fala em DNSSEC ou `SERVFAIL` | `dns-validate example.com` | "A assinatura DNSSEC de example.com está quebrada?" |
+| Vou mudar de provedor de DNS | `dns-compare -servers ns0.wikimedia.org,ns1.wikimedia.org -norecurse wikipedia.org` | "Planeje a mudança do meu domínio para outro provedor" |
+| O DNS que eu uso é bom? | `dns-compliance 9.9.9.9 registro.br` | "O resolvedor 9.9.9.9 está bom?" |
+| Quero ser avisado quando algo cair ou mudar | `dns-monitor -expect 200.160.2.3 1.1.1.1 registro.br` | "Vigie registro.br e me diga se o endereço mudar" |
+| O erro fala em DNSSEC ou `SERVFAIL` | `dns-validate dnssec-failed.org` | "Por que dnssec-failed.org dá SERVFAIL?" |
+
+> Sites grandes podem dar um endereço diferente em cada região do mundo. Com eles, uma diferença no
+> `dns-propagation` não é defeito: tente `wikipedia.org`, sem o `www`, para ver.
 
 ## Recursos novos
 
@@ -153,7 +177,7 @@ Confira um registro sem publicar nada e sem usar a internet. Aqui, alguém escre
 português:
 
 ```bash
-dns-zonecheck -record '_dmarc.example.com. TXT "v=DMARC1; p=rejeitar"'
+dns-zonecheck -record '_dmarc.seudominio.com.br. TXT "v=DMARC1; p=rejeitar"'
 ```
 
 ```text
@@ -166,40 +190,53 @@ A nota 40 avisa: o registro seria publicado sem erro e **não protegeria nada**.
 Para o domínio inteiro, exporte o arquivo de zona do seu provedor e confira tudo de uma vez:
 
 ```bash
-dns-zonecheck example.com db.example.com
+dns-zonecheck seudominio.com.br db.seudominio.com.br
+```
+
+Não tem um arquivo à mão? O `zonetransfer.me` é um domínio real que deixa copiar a zona inteira, para ensino:
+
+```bash
+dns-zonecheck -axfr nsztm1.digi.ninja zonetransfer.me
 ```
 
 O resumo traz a média, a menor nota e os cinco piores registros. São conferidos 35 tipos,
 entre eles MX, CAA, TLSA, HTTPS e DS, e as regras de e-mail que ficam nos `TXT`: SPF, DKIM e DMARC.
 
-> **Pela IA:** *"Confira este registro antes de eu publicar: `_dmarc.example.com. TXT "v=DMARC1; p=rejeitar"`"*
+> **Pela IA:** *"Confira este registro antes de eu publicar: `_dmarc.seudominio.com.br. TXT "v=DMARC1; p=rejeitar"`"*
 
 ### Conferir o que está no ar
 
 O mesmo exame, nos registros já publicados:
 
 ```bash
-dns-query -check @1.1.1.1 example.com A MX TXT CAA
+dns-query -check @8.8.8.8 wikipedia.org A MX TXT CAA
 ```
 
 Só os registros com algo a dizer aparecem com nota; o resto é resumido em uma linha. Num script, acrescente
 `-strict`: o comando sai com código 1 se houver falha ou aviso.
 
-> **Pela IA:** *"Algum registro de example.com está com nota baixa? Como corrijo?"*
+> **Pela IA:** *"Algum registro de wikipedia.org está com nota baixa? Como corrijo?"*
 
 ### Ser avisado se alguém mudar um registro
 
 O monitor já avisava quando um servidor parava de responder. Agora ele também percebe quando a resposta
-**não é a esperada**, inclusive com um valor a mais, posto por engano ou num ataque:
+**não é a esperada**, inclusive com um valor a mais, posto por engano ou num ataque. O `dns.google` tem dois
+endereços, sempre os mesmos:
 
 ```bash
-dns-monitor -expect 192.0.2.10 -expect-exact 1.1.1.1 www.example.com
+dns-monitor -expect 8.8.8.8 -expect 8.8.4.4 -expect-exact 1.1.1.1 dns.google
+```
+
+Tire um dos `-expect` para ver o alarme:
+
+```text
+FAIL 1.1.1.1 1.1.1.1/udp dns.google A 9.46 ms  value "8.8.4.4" is in the answer and was not expected
 ```
 
 Ele fica em execução até o Ctrl-C. Com `-once`, verifica uma vez e termina. Os avisos também podem ir para
 syslog, arquivo ou webhook: veja o [manual](docs/DNS-MONITOR.md).
 
-> **Pela IA:** *"Vigie www.example.com: o endereço tem de ser só 192.0.2.10"*
+> **Pela IA:** *"Vigie dns.google: os endereços têm de ser só 8.8.8.8 e 8.8.4.4"*
 
 ### Saber se o certificado vai renovar
 
@@ -208,27 +245,27 @@ método, e um erro nele **impede a renovação**. A partir de 15/03/2027, todas 
 obrigadas a obedecer a esses limites; o Let's Encrypt já obedece.
 
 ```bash
-dns-mcp -call dns_caa -args '{"name":"www.example.com","authority":"letsencrypt.org","method":"http-01"}'
+dns-mcp -call dns_caa -args '{"name":"www.wikipedia.org","authority":"letsencrypt.org","method":"http-01"}'
 ```
 
-> **Pela IA:** *"O Let's Encrypt pode renovar www.example.com usando http-01?"*
+> **Pela IA:** *"O Let's Encrypt pode renovar www.wikipedia.org usando http-01?"*
 
 ### Preparar-se para a troca da chave da raiz
 
 O DNSSEC é a assinatura que prova que uma resposta não foi falsificada. Toda a confiança parte de uma chave,
 a da raiz da internet, que está sendo trocada: a nova já assina, e a antiga será revogada em **11/01/2027**.
 Um resolvedor que confere assinaturas e não conhece a nova recusa tudo, e nenhum site abre para quem o usa.
-Para saber se o seu a conhece:
+Para saber se um resolvedor a conhece:
 
 ```bash
-dns-mcp -call dns_resolver_check -args '{"server":"192.168.0.53"}'
+dns-mcp -call dns_resolver_check -args '{"server":"1.1.1.1"}'
 ```
 
 Nem todo resolvedor informa isso; nesse caso, o resultado sai como `INFO` e é preciso olhar a configuração
 dele. Dá também para [ensaiar a revogação num laboratório](docs/DNS-MOCK.md#raiz-com-a-chave-antiga-revogada),
 sem tocar na internet. Isso exige Linux ou Docker.
 
-> **Pela IA:** *"O resolvedor 192.168.0.53 confia na chave nova da raiz?"*
+> **Pela IA:** *"O resolvedor 1.1.1.1 confia na chave nova da raiz?"*
 
 ## Use com uma IA (dns-mcp)
 
@@ -249,7 +286,7 @@ flowchart LR
 **Claude Code**, com um comando:
 
 ```bash
-claude mcp add dns -- docker run --rm -i tmsoftbrasil/dns-mcp -stdio
+claude mcp add dns -- docker run --rm -i -e DNS_MCP_RESOLVER=1.1.1.1 tmsoftbrasil/dns-mcp -stdio
 ```
 
 **Claude Desktop, Cursor e outros** que usam um arquivo `mcpServers`:
@@ -259,7 +296,7 @@ claude mcp add dns -- docker run --rm -i tmsoftbrasil/dns-mcp -stdio
   "mcpServers": {
     "dns": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "tmsoftbrasil/dns-mcp", "-stdio"]
+      "args": ["run", "--rm", "-i", "-e", "DNS_MCP_RESOLVER=1.1.1.1", "tmsoftbrasil/dns-mcp", "-stdio"]
     }
   }
 }
@@ -267,9 +304,17 @@ claude mcp add dns -- docker run --rm -i tmsoftbrasil/dns-mcp -stdio
 
 Reinicie o assistente e pergunte. Com o programa instalado, troque o `docker ...` por `dns-mcp -stdio`.
 
+`DNS_MCP_RESOLVER` diz qual resolvedor usar. Dentro do Docker ela importa: o resolvedor interno dele pode trocar
+o erro real por "esse nome não existe" e atrapalhar o diagnóstico.
+
+Para um servidor que atenda vários computadores, ou uma equipe, veja
+[o próximo capítulo](#servidor-mcp-com-docker-traefik-e-chave).
+
 ### O que perguntar
 
-- *"O que há de errado com example.com?"*
+- *"O que há de errado com dnssec-failed.org?"*
+- *"Compare a resposta de registro.br em 1.1.1.1, 8.8.8.8 e 9.9.9.9."*
+- *"O e-mail de google.com está bem protegido contra falsificação?"*
 - *"Vou trocar o provedor de e-mail. Confira estes registros antes."* (e cole os registros)
 - *"Compare esta zona nova com a que está no ar e diga o que pode dar errado."*
 - *"Que nomes do meu domínio apontam para serviços que não existem mais?"*
@@ -281,7 +326,7 @@ Qualquer ferramenta pode ser chamada direto. A resposta é um JSON com o resumo,
 
 ```bash
 dns-mcp -tools                                            # lista as ferramentas
-dns-mcp -call dns_health -args '{"name":"example.com"}'   # exame completo de um domínio
+dns-mcp -call dns_health -args '{"name":"registro.br"}'   # exame completo de um domínio
 ```
 
 ### É seguro?
@@ -291,7 +336,212 @@ dns-mcp -call dns_health -args '{"name":"example.com"}'   # exame completo de um
 - Algumas ferramentas, como as que verificam registro de domínio e certificados, consultam serviços públicos,
   que ficam sabendo o nome pesquisado. Dá para desligá-las.
 
-Para servir uma equipe, com chave de acesso e histórico, veja o [manual do `dns-mcp`](docs/DNS-MCP.md).
+Tudo o que ele aceita está no [manual do `dns-mcp`](docs/DNS-MCP.md).
+
+## Servidor MCP com Docker, Traefik e chave
+
+Com um servidor, ninguém precisa instalar nada: cada assistente se liga pela internet, com HTTPS e uma chave.
+O [Traefik](https://traefik.io/traefik/) recebe as conexões, cuida do certificado e entrega os pedidos ao
+`dns-mcp`, que só responde a quem tem a chave.
+
+```mermaid
+flowchart LR
+    A["Claude Code"] -->|HTTPS + chave| T["Traefik<br/>certificado"]
+    B["opencode"] -->|HTTPS + chave| T
+    T --> M["dns-mcp<br/>confere a chave"]
+    M --> D["Servidores DNS"]
+```
+
+### 1. Crie a chave
+
+No servidor, numa pasta nova:
+
+```bash
+mkdir -p dns-mcp/secrets && cd dns-mcp && chmod 700 secrets
+docker run --rm tmsoftbrasil/dns-mcp -new-key | awk '/^key:/ {print $2}' > secrets/dns-mcp-key
+cat secrets/dns-mcp-key
+```
+
+A chave começa com `dnsmcp_`. Trate-a como uma senha: quem a tem usa o servidor.
+
+### 2. Suba o servidor
+
+**Só para experimentar no seu computador**, sem Traefik:
+
+```bash
+docker run -d --name dns-mcp -p 127.0.0.1:8053:8053 \
+  -v "$PWD/secrets/dns-mcp-key:/run/secrets/dns-mcp-key:ro" \
+  -e DNS_MCP_TOKEN_FILE=/run/secrets/dns-mcp-key -e DNS_MCP_RESOLVER=1.1.1.1 \
+  tmsoftbrasil/dns-mcp
+```
+
+O endereço é `http://127.0.0.1:8053/mcp`. Pule para o [passo 3](#3-confira).
+
+**Na internet, com Traefik.** Aponte um nome do seu domínio para o servidor, com as portas 80 e 443 abertas, e
+guarde esse nome no arquivo `.env`:
+
+```bash
+echo 'DNS_MCP_HOST=dns-mcp.seudominio.com.br' > .env
+```
+
+Se você **já tem um Traefik**, salve isto como `docker-compose.yml`. A rede aqui se chama `traefik`, a entrada
+`websecure` e o emissor de certificados `letsencrypt`; use os nomes do seu:
+
+```yaml
+services:
+  dns-mcp:
+    image: tmsoftbrasil/dns-mcp:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:mode=1777"]
+    environment:
+      DNS_MCP_TOKEN_FILE: /run/secrets/dns-mcp-key
+      DNS_MCP_ALLOWED_HOSTS: ${DNS_MCP_HOST}
+      DNS_MCP_RESOLVER: 1.1.1.1
+      DNS_MCP_DATABASE: /data/dns-mcp.db
+    secrets: [dns-mcp-key]
+    volumes: ["dns-mcp-data:/data"]
+    healthcheck:
+      test: ["CMD", "dns-mcp", "-health"]
+      interval: 30s
+      start_period: 20s
+      start_interval: 1s
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.routers.dns-mcp.rule=Host(`${DNS_MCP_HOST}`)
+      - traefik.http.routers.dns-mcp.entrypoints=websecure
+      - traefik.http.routers.dns-mcp.tls.certresolver=letsencrypt
+      - traefik.http.services.dns-mcp.loadbalancer.server.port=8053
+
+secrets:
+  dns-mcp-key:
+    file: ./secrets/dns-mcp-key
+
+volumes:
+  dns-mcp-data:
+
+networks:
+  traefik:
+    external: true
+```
+
+```bash
+docker compose up -d
+```
+
+Se você **não tem um Traefik**, use o [exemplo completo](docs/examples/dns-mcp-traefik.yml), que já o traz, com
+certificado do Let's Encrypt:
+
+```bash
+curl -fsSL -o docker-compose.yml \
+  https://raw.githubusercontent.com/patrickbrandao/dns-toolkit/main/docs/examples/dns-mcp-traefik.yml
+echo 'ACME_EMAIL=voce@seudominio.com.br' >> .env
+docker compose up -d
+```
+
+Não publique a porta 8053: só o Traefik deve chegar ao `dns-mcp`.
+
+### 3. Confira
+
+Troque o endereço pelo seu. Sem a chave, a resposta tem de ser `401`; com ela, `200`:
+
+```bash
+URL=https://dns-mcp.seudominio.com.br/mcp
+PEDIDO='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dns_query","arguments":{"name":"registro.br","server":"9.9.9.9"}}}'
+curl -s -o /dev/null -w '%{http_code}\n' "$URL" -H 'Content-Type: application/json' -d "$PEDIDO"
+curl -s -w '\n%{http_code}\n' "$URL" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H "Authorization: Bearer $(cat secrets/dns-mcp-key)" -d "$PEDIDO"
+```
+
+Um `404` do Traefik quer dizer que o nome não bate com o do `.env`, ou que o contêiner ainda não está saudável:
+veja `docker compose ps`.
+
+### 4. Use no Claude Code
+
+No **seu** computador, guarde a chave num arquivo que só você lê (cole a sua no lugar de `dnsmcp_...`):
+
+```bash
+(umask 077; echo 'dnsmcp_...' > ~/.dns-mcp-key)
+```
+
+Ligue o servidor, para todos os seus projetos, e confira:
+
+```bash
+claude mcp add --scope user --transport http dns https://dns-mcp.seudominio.com.br/mcp \
+  --header "Authorization: Bearer $(cat ~/.dns-mcp-key)"
+claude mcp list
+```
+
+Deve aparecer `✔ Connected`. Abra o `claude` e pergunte; `/mcp` mostra as ferramentas. Também dá para perguntar
+direto do terminal:
+
+```bash
+claude -p "O que há de errado com dnssec-failed.org?" --allowedTools "mcp__dns"
+```
+
+Para dividir com a equipe **sem dividir a chave**, ponha isto em `.mcp.json`, na pasta do projeto. Cada pessoa
+define a variável `DNS_MCP_KEY` com a sua chave e aprova o servidor na primeira vez:
+
+```json
+{
+  "mcpServers": {
+    "dns": {
+      "type": "http",
+      "url": "https://dns-mcp.seudominio.com.br/mcp",
+      "headers": { "Authorization": "Bearer ${DNS_MCP_KEY}" }
+    }
+  }
+}
+```
+
+### 5. Use no opencode
+
+Com a chave no mesmo arquivo `~/.dns-mcp-key`, ponha isto em `~/.config/opencode/opencode.json`, ou em
+`opencode.json` na pasta do projeto. Se o arquivo já existir, acrescente só a parte `mcp`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "dns": {
+        "type": "remote",
+        "url": "https://dns-mcp.seudominio.com.br/mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer {file:~/.dns-mcp-key}" }
+      }
+    }
+  }
+}
+```
+
+```bash
+opencode mcp list
+opencode run "Use as ferramentas do servidor dns: o que há de errado com dnssec-failed.org?"
+```
+
+Deve aparecer `✓ dns connected`. Se a lista vier vazia, repita o comando: o opencode ainda estava iniciando. Este
+formato é o do opencode 2; no 1, `dns` fica direto dentro de `mcp`, sem `servers`.
+
+### Exemplos de perguntas
+
+Servem para os dois. Você não precisa dizer qual ferramenta usar:
+
+| Pergunte | O que o assistente faz |
+|---|---|
+| *"O que há de errado com dnssec-failed.org?"* | Acha a causa: a assinatura não bate com a do domínio pai |
+| *"Compare registro.br em 1.1.1.1, 8.8.8.8 e 9.9.9.9"* | Mostra se todos dão a mesma resposta |
+| *"O resolvedor 9.9.9.9 confere assinaturas DNSSEC?"* | Testa o resolvedor com nomes certos e errados |
+| *"O Let's Encrypt pode emitir certificado para wikipedia.org?"* | Lê o CAA e responde sim ou não, com a prova |
+| *"Confira este registro: `_dmarc.seudominio.com.br. TXT "v=DMARC1; p=rejeitar"`"* | Dá a nota e o texto corrigido |
+
+Dar uma chave a cada pessoa, limitar ferramentas ou proibir endereços da rede interna:
+[chaves](docs/DNS-MCP.md#chaves) e [segurança](docs/DNS-MCP.md#segurança).
 
 ## Receita: mudar de provedor sem sair do ar
 
@@ -312,14 +562,19 @@ flowchart TD
 ```
 
 ```bash
-dns-zonecheck example.com db.example.com                                             # passo 2
-dns-compare -servers ns1.antigo.example,ns1.novo.example -norecurse example.com www.example.com   # passo 3
-dns-delegation example.com                                                           # passo 5
-dns-propagation -wait 1h www.example.com                                             # passo 5
+# passo 2: o arquivo que você exportou
+dns-zonecheck seudominio.com.br db.seudominio.com.br
+
+# passo 3: dois servidores reais do mesmo domínio; no seu caso, o antigo e o novo
+dns-compare -servers ns0.wikimedia.org,ns1.wikimedia.org -norecurse wikipedia.org www.wikipedia.org
+
+# passo 5: depois da troca
+dns-delegation registro.br
+dns-propagation -wait 1h registro.br
 ```
 
 > **Atenção:** se o domínio usa DNSSEC, a ordem é outra, e errar tira o domínio do ar. Peça o plano à IA
-> (*"planeje a mudança de example.com para outro provedor"*) ou fale antes com o provedor novo.
+> (*"planeje a mudança de seudominio.com.br para outro provedor"*) ou fale antes com o provedor novo.
 
 ## Todos os programas
 
@@ -381,48 +636,55 @@ como `tmsoftbrasil/dns-query`. Todas servem para `amd64` e `arm64` e executam se
 <details>
 <summary><b>Um exemplo de cada programa</b></summary>
 
+Os que geram carga, ou pedem uma alteração (6, 7, 8 e 14), testam um servidor de laboratório criado na hora.
+**Não os aponte para servidores de terceiros**, nem para os resolvedores públicos: use os seus.
+
 ```bash
 # 1. dns-compliance — testa conformidade com as RFCs (UDP, TCP, DoT, DoH, EDNS0, DNSSEC)
-docker run --rm tmsoftbrasil/dns-compliance 1.1.1.1 example.com
+docker run --rm tmsoftbrasil/dns-compliance 9.9.9.9 registro.br
 
 # 2. dns-compare — compara respostas entre servidores (o primeiro é a referência)
-docker run --rm tmsoftbrasil/dns-compare -servers 1.1.1.1,8.8.8.8 example.com
+docker run --rm tmsoftbrasil/dns-compare -servers 1.1.1.1,8.8.8.8,9.9.9.9 registro.br
 
 # 3. dns-delegation — verifica a delegação de uma zona desde os servidores raiz
-docker run --rm tmsoftbrasil/dns-delegation example.com
+docker run --rm tmsoftbrasil/dns-delegation registro.br
 
 # 4. dns-monitor — faz uma verificação única de saúde do servidor
-docker run --rm tmsoftbrasil/dns-monitor -once 1.1.1.1 example.com
+docker run --rm tmsoftbrasil/dns-monitor -once 9.9.9.9 registro.br
 
 # 5. dns-propagation — verifica propagação nos resolvedores públicos
-docker run --rm tmsoftbrasil/dns-propagation www.example.com
+docker run --rm tmsoftbrasil/dns-propagation www.wikipedia.org
 
-# 6. dns-amp-scan — detecta resolvedor aberto e amplificação na rede local
-docker run --rm tmsoftbrasil/dns-amp-scan 192.168.0.53
+# 6. dns-amp-scan — detecta resolvedor aberto e amplificação
+docker run --rm tmsoftbrasil/dns-toolkit sh -c \
+  'dns-mock -port 5533 >/dev/null & sleep 1; dns-amp-scan -port 5533 127.0.0.1'
 
-# 7. dns-bench — mede taxa, perda e latência sob carga fixa na rede local
-docker run --rm tmsoftbrasil/dns-bench -qps 200 -duration 10s 192.168.0.53 example.com
+# 7. dns-bench — mede taxa, perda e latência sob carga fixa
+docker run --rm tmsoftbrasil/dns-toolkit sh -c \
+  'dns-mock -port 5533 >/dev/null & sleep 1; dns-bench -qps 200 -duration 10s 127.0.0.1:5533 example.test'
 
-# 8. dns-resolver-burn — gera estresse de alto desempenho no resolvedor da rede local
-docker run --rm tmsoftbrasil/dns-resolver-burn -profile water-torture -qps 5000 -duration 15s 192.168.0.53 example.com
+# 8. dns-resolver-burn — gera estresse de alto desempenho num resolvedor
+docker run --rm tmsoftbrasil/dns-toolkit sh -c \
+  'dns-mock -port 5533 >/dev/null & sleep 1; dns-resolver-burn -profile water-torture -qps 1000 -duration 10s 127.0.0.1:5533 example.test'
 
 # 9. dns-query — consulta DNS detalhada (suporta UDP, tcp://, dot:// e https://)
-docker run --rm tmsoftbrasil/dns-query @1.1.1.1 example.com A AAAA MX
+docker run --rm tmsoftbrasil/dns-query @8.8.8.8 wikipedia.org A AAAA MX
 
 # 10. dns-trace — segue as delegações da raiz até os servidores autoritativos
-docker run --rm tmsoftbrasil/dns-trace www.example.com
+docker run --rm tmsoftbrasil/dns-trace www.wikipedia.org
 
 # 11. dns-validate — valida a cadeia DNSSEC da raiz até a resposta
-docker run --rm tmsoftbrasil/dns-validate -strict www.example.com
+docker run --rm tmsoftbrasil/dns-validate -strict registro.br
 
 # 12. dns-keys — confere chaves DNSKEY, DS, CDS e assinaturas da zona
-docker run --rm tmsoftbrasil/dns-keys example.com
+docker run --rm tmsoftbrasil/dns-keys registro.br
 
-# 13. dns-zonecheck — valida um arquivo de zona local montado no contêiner
-docker run --rm -v "$PWD:/data:ro" tmsoftbrasil/dns-zonecheck example.com /data/db.example.com
+# 13. dns-zonecheck — confere uma zona inteira, aqui a de um domínio real feito para ensino
+docker run --rm tmsoftbrasil/dns-zonecheck -axfr nsztm1.digi.ninja zonetransfer.me
 
 # 14. dns-update — testa se o servidor aceita atualizações dinâmicas (RFC 2136) sem alterar a zona
-docker run --rm tmsoftbrasil/dns-update 192.168.0.53 example.com
+docker run --rm tmsoftbrasil/dns-toolkit sh -c \
+  'dns-mock -port 5533 >/dev/null & sleep 1; dns-update 127.0.0.1:5533 example.test'
 
 # 15. dns-capture — analisa um arquivo pcap/pcapng/dnstap (ao vivo no Linux: --network host --cap-add NET_RAW -u 0 -i any -duration 1m)
 docker run --rm -v "$PWD:/data:ro" tmsoftbrasil/dns-capture /data/trafego.pcap
@@ -434,7 +696,7 @@ docker run --rm --network host tmsoftbrasil/dns-mdns
 docker run --rm -p 127.0.0.1:5533:5533/udp -p 127.0.0.1:5533:5533/tcp -p 127.0.0.1:8853:8853 -p 127.0.0.1:8443:8443 tmsoftbrasil/dns-mock
 
 # 18. dns-mcp — servidor MCP para agentes de IA; aqui por stdio, como um cliente o chama
-docker run --rm -i tmsoftbrasil/dns-mcp -stdio
+docker run --rm -i -e DNS_MCP_RESOLVER=1.1.1.1 tmsoftbrasil/dns-mcp -stdio
 ```
 
 </details>
