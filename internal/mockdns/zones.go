@@ -13,6 +13,7 @@ import (
 
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/dnssec"
+	"dnstoolkit/internal/zonefile"
 )
 
 // Zone is authoritative data in a compact text form, one record per line:
@@ -417,4 +418,21 @@ func exists(owners map[string][]dnsmsg.RR, name string) bool {
 		}
 	}
 	return false
+}
+
+// ZoneFrom reads a zone written as in a zone file, without $ directives nor records
+// on several lines.
+func ZoneFrom(name, text string) (Zone, error) {
+	z := Zone{Name: name}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		rr, err := zonefile.ParseRecord(line, name, 300)
+		if err != nil {
+			return z, fmt.Errorf("%q: %w", line, err)
+		}
+		z.Records += fmt.Sprintf("%s %d %s \\# %x\n", strings.TrimSuffix(rr.Name, "."), rr.TTL, dnsmsg.TypeName(rr.Type), rr.Data)
+	}
+	return z, nil
 }
