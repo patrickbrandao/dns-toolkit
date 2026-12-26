@@ -561,7 +561,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		if cname == "" && len(cfg.Plan.Entries) > 0 {
 			cname = cfg.Plan.Entries[0].Name
 		}
-		canary = startCanary(runCtx, cfg.Server, cname, cfg.CanaryInterval)
+		canary = startCanary(runCtx, cfg.Server, cname, !cfg.Plan.NoEDNS, cfg.CanaryInterval)
 	}
 
 	// Track peak client RAM during the run.
@@ -1283,14 +1283,14 @@ type canaryRunner struct {
 
 // The probe has a client of its own, which keeps to the address that was checked:
 // it does not follow redirects.
-func startCanary(ctx context.Context, srv answer.Server, name string, interval time.Duration) *canaryRunner {
+func startCanary(ctx context.Context, srv answer.Server, name string, edns bool, interval time.Duration) *canaryRunner {
 	cctx, cancel := context.WithCancel(ctx)
 	cr := &canaryRunner{
 		name:   name,
 		cancel: cancel,
 		rcodes: make(map[string]uint64),
 	}
-	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: srv.Recursive, EDNS: true}
+	spec := client.QuerySpec{Name: name, Type: dnsmsg.TypeA, RD: srv.Recursive, EDNS: edns}
 	c := srv.Client
 	stopDoH := func() {}
 	if srv.Transport == "doh" {

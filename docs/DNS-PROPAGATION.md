@@ -66,6 +66,9 @@ de uso.
 
 Um resolvedor é `host[:porta]`, `tcp://host`, `dot://host` ou `https://host/dns-query`.
 
+Resolvedores e servidores da zona que recusam EDNS (FORMERR ou NOTIMP sem OPT) são consultados de
+novo sem ele.
+
 ## De outros lugares do mundo: RIPE Atlas
 
 O [RIPE Atlas](https://atlas.ripe.net/) tem milhares de sondas em redes de todo o mundo. Com `-atlas`,

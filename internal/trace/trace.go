@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"time"
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
@@ -49,6 +50,7 @@ type Response struct {
 	Records   []string `json:"records,omitempty"`
 	Detail    string   `json:"detail,omitempty"`
 	LatencyMS float64  `json:"latency_ms,omitempty"`
+	NoEDNS    bool     `json:"no_edns,omitempty"` // it refused EDNS and was asked without it
 
 	glue map[string][]netip.Addr
 	key  string // what must be equal between the servers of a zone
@@ -183,9 +185,12 @@ func winner(votes map[string]int) string {
 
 func ask(cfg Config, zone string, servers []iterate.Server) []Response {
 	one := func(s iterate.Server) Response {
-		m, lat, err := cfg.Exchange(s.Addr, "udp", client.QuerySpec{Name: cfg.Name, Type: cfg.Type, EDNS: true, DO: cfg.DO})
+		spec := client.QuerySpec{Name: cfg.Name, Type: cfg.Type, EDNS: true, DO: cfg.DO}
+		m, lat, noEDNS, err := client.AskOrdinary(spec, func(q client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+			return cfg.Exchange(s.Addr, "udp", q)
+		})
 		r := classify(m, err, zone, cfg)
-		r.Server, r.Address, r.LatencyMS = s.Name, s.Addr.String(), report.Millis(lat)
+		r.Server, r.Address, r.LatencyMS, r.NoEDNS = s.Name, s.Addr.String(), report.Millis(lat), noEDNS
 		return r
 	}
 	if cfg.First {

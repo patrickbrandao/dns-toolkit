@@ -137,7 +137,10 @@ func Authoritative(w *iterate.Walker, q answer.Question) (Expected, error) {
 	answers := make([]*Set, len(servers))
 	problems := make([]string, len(servers))
 	pool.Run(len(servers), maxParallel, func(i int) {
-		m, _, err := w.Exchange(servers[i].Addr, "udp", client.QuerySpec{Name: q.Name, Type: typ, EDNS: true})
+		spec := client.QuerySpec{Name: q.Name, Type: typ, EDNS: true}
+		m, _, _, err := client.AskOrdinary(spec, func(spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+			return w.Exchange(servers[i].Addr, "udp", spec)
+		})
 		switch {
 		case err != nil:
 			problems[i] = client.DescribeErr(err)

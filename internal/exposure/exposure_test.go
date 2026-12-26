@@ -277,3 +277,34 @@ func TestRateAndInterruption(t *testing.T) {
 		t.Errorf("interrupted: %+v, %v", res, err)
 	}
 }
+
+// A server that refuses EDNS says nothing about the size of its answers with that, so
+// they are measured without EDNS.
+func TestScanWithoutEDNS(t *testing.T) {
+	server := func(large uint16) mockdns.Options {
+		return mockdns.Options{Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+			q := req.Questions[0]
+			if _, edns := req.OPT(); edns {
+				return &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | dnsmsg.RcodeFormErr}
+			}
+			if q.Type == large && dnsmsg.EqualName(q.Name, "example.test") {
+				return reply(dnsmsg.FlagAA, 16).Handler(req)
+			}
+			return reply(dnsmsg.RcodeRefused, 0).Handler(req)
+		}}
+	}
+	cfg := config(serve(t, server(dnsmsg.TypeTXT)))
+	cfg.Zones = []string{"example.test"}
+	f := scanOne(t, cfg)
+	if f.State != StateAmplifier || f.Largest != "example.test. TXT" || len(f.Check) != 1 || !strings.Contains(f.Check[0], "+notcp +ignore +noedns") {
+		t.Errorf("large without EDNS: %+v", f)
+	}
+	if len(f.Probes) != 9 { // A, and twice the root NS and three about the zone
+		t.Errorf("%d questions", len(f.Probes))
+	}
+	cfg = config(serve(t, server(0)))
+	cfg.Zones = []string{"example.test"}
+	if f := scanOne(t, cfg); f.State != StateProtected {
+		t.Errorf("small without EDNS: %+v", f)
+	}
+}

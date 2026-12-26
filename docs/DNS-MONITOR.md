@@ -36,6 +36,11 @@ verificação, não só as mudanças de estado.
 Nos dois tipos, uma resposta mais lenta que `max_latency` também é falha. Por UDP,
 uma resposta truncada é refeita por TCP.
 
+As consultas levam EDNS, que é opcional. Se o servidor o recusa (FORMERR ou NOTIMP sem OPT, RFC 6891
+§7), a consulta é repetida sem ele, vale a segunda resposta, com a latência dela, e o resultado diz
+`without EDNS` (`no_edns` no JSON). Quem **descarta** consultas com EDNS, em vez de recusar, conta
+como falha: o silêncio não prova o motivo, e repetir esconderia perda de pacotes.
+
 No modo contínuo, um alvo só é reportado depois de `failures` falhas seguidas
 (padrão 2). Sai um aviso na queda e outro na recuperação, sem repetição no meio.
 O estado fica em memória: ao reiniciar, um alvo que continua fora é reportado de

@@ -111,6 +111,9 @@ func printText(p *ui.Printer, w io.Writer, res *trace.Result) {
 			default:
 				status, text = report.StatusFail, r.Detail
 			}
+			if r.NoEDNS {
+				text += ", without EDNS"
+			}
 			fmt.Fprintf(w, "  %s  %s\n", p.Mark(status, fmt.Sprintf("%-30s %-24s", r.Server, r.Address)),
 				strings.TrimSpace(text+p.Dim(fmt.Sprintf("  %.1f ms", r.LatencyMS))))
 		}

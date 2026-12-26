@@ -13,6 +13,9 @@ Por servidor aparece o resultado: indicação para outra zona, resposta, NXDOMAI
 *lame* (não é autoritativo), RCODE de erro ou sem resposta, com a latência. Servidores que
 discordam ficam visíveis lado a lado.
 
+Um servidor que recusa EDNS (FORMERR ou NOTIMP sem OPT) é consultado de novo sem ele, e aparece com
+`without EDNS` (`no_edns` no JSON). Com `-dnssec` isso não ocorre, porque o DO precisa de EDNS.
+
 | Flag | Padrão | Descrição |
 |---|---|---|
 | `-first` | `false` | Para no primeiro servidor que responder em cada zona |

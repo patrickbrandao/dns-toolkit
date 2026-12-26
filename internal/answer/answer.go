@@ -43,8 +43,9 @@ type Answer struct {
 	LatencyMS float64  `json:"latency_ms,omitempty"`
 	// Scope is the prefix length for which the server says that the answer is
 	// good, when it was asked with a client subnet and took it into account.
-	Scope *int   `json:"subnet_scope,omitempty"`
-	Error string `json:"error,omitempty"`
+	Scope  *int   `json:"subnet_scope,omitempty"`
+	NoEDNS bool   `json:"no_edns,omitempty"` // the server refused EDNS and was asked without it
+	Error  string `json:"error,omitempty"`
 }
 
 // Values returns the data of the records of the given type, sorted. CNAME
@@ -129,38 +130,54 @@ func (s Server) String() string {
 }
 
 // Ask sends q. A UDP timeout is retried once, because a single lost datagram
-// says nothing about the server.
+// says nothing about the server, and a query that is refused because of EDNS is sent
+// again without it.
 func (s Server) Ask(q Question) Answer {
 	typ, ok := dnsmsg.TypeByName(q.Type)
 	if !ok {
 		return Answer{Error: "unknown record type " + q.Type}
 	}
-	m, lat, err := s.Send(client.QuerySpec{Name: q.Name, Type: typ, RD: s.Recursive, EDNS: true, Options: s.Options})
-	if err != nil {
+	spec := client.QuerySpec{Name: q.Name, Type: typ, RD: s.Recursive, EDNS: true, Options: s.Options}
+	m, lat, noEDNS, err := client.AskOrdinary(spec, s.exchange)
+	if err = usable(spec, m, err); err != nil {
 		return Answer{Error: err.Error()}
 	}
 	a := FromMessage(m)
-	a.LatencyMS = report.Millis(lat)
+	a.LatencyMS, a.NoEDNS = report.Millis(lat), noEDNS
 	if scope, ok := m.SubnetScope(); ok {
 		a.Scope = &scope
 	}
 	return a
 }
 
-// Send is Ask for a query of any form. The error is ready to be shown.
+// Send is Ask for a query of any form, sent as it is. The error is ready to be shown.
 func (s Server) Send(spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+	m, lat, err := s.exchange(spec)
+	if err = usable(spec, m, err); err != nil {
+		return nil, lat, err
+	}
+	return m, lat, nil
+}
+
+// exchange sends spec, and again if a UDP query gets no answer.
+func (s Server) exchange(spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
 	c := s.Client
 	m, lat, err := c.Exchange(s.Transport, spec)
 	if s.Transport == "udp" && client.IsTimeout(err) {
 		m, lat, err = c.Exchange(s.Transport, spec)
 	}
+	return m, lat, err
+}
+
+// usable returns nil if m answers spec, or an error that is ready to be shown.
+func usable(spec client.QuerySpec, m *dnsmsg.Message, err error) error {
 	if err != nil {
-		return nil, lat, errors.New(client.DescribeErr(err))
+		return errors.New(client.DescribeErr(err))
 	}
 	if issues := m.ResponseIssues(spec.Name, spec.Type); len(issues) > 0 {
-		return nil, lat, errors.New("invalid response: " + strings.Join(issues, "; "))
+		return errors.New("invalid response: " + strings.Join(issues, "; "))
 	}
-	return m, lat, nil
+	return nil
 }
 
 // FromMessage reduces a response.

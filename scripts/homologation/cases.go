@@ -62,6 +62,7 @@ func cases() []testCase {
 		testCase{tool: "dns-mock", name: "IPv6 (::1) com as outras ferramentas", only: "mac", why: "o IPv6 do Docker é testado no dns-delegation", run: mockIPv6},
 		testCase{tool: "dns-monitor", name: "-once nos quatro transportes", run: monitorOnce},
 		testCase{tool: "dns-monitor", name: "-once com falhas", run: monitorFailures},
+		testCase{tool: "dns-monitor", name: "servidor que recusa EDNS", run: monitorWithoutEDNS},
 		testCase{tool: "dns-monitor", name: "contínuo: queda, volta e todos os destinos", slow: true, run: monitorContinuous},
 		testCase{tool: "dns-monitor", name: "syslog local", only: "mac", why: "não há soquete de syslog no contêiner", run: monitorLocalSyslog},
 		testCase{tool: "dns-delegation", name: "zona correta e zona divergente no BIND, por IPv4 e IPv6", only: "docker", why: noContainer, run: delegationBIND},
@@ -499,6 +500,21 @@ func monitorOnce(c *C) {
 	c.exit(o, 0)
 	c.check(strings.Count(o.out, "OK") == 2, "authoritative: %s", o)
 	c.note("UDP, TCP, DoT e DoH; recursivo e autoritativo")
+}
+
+// monitorWithoutEDNS uses a server that answers FORMERR to EDNS, as servers without it
+// must. It is not down, and what it serves can be compared.
+func monitorWithoutEDNS(c *C) {
+	e, _, _, _ := c.mock("-fault", "reject-edns")
+	for _, args := range [][]string{{e.udp(), "www.example.test"}, {"-kind", "authoritative", e.udp(), "example.test"}} {
+		o := c.run("dns-monitor", append([]string{"-once"}, args...)...)
+		c.exit(o, 0)
+		c.check(strings.Contains(o.out, "OK") && strings.Contains(o.out, "without EDNS"), "%s", o)
+	}
+	o := c.run("dns-compare", "-json", "-types", "A", "-servers", e.udp()+","+e.tcp(), "www.example.test")
+	c.exit(o, 0)
+	c.check(strings.Contains(o.out, "192.0.2.20") && strings.Contains(o.out, `"no_edns"`), "%s", o)
+	c.note("consultado de novo sem EDNS; dns-monitor e dns-compare")
 }
 
 func monitorFailures(c *C) {

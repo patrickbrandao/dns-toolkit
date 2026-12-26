@@ -27,7 +27,9 @@ computador:
 3. Se resolve, ou pode resolver, `DNSKEY` da raiz, `ANY` e `TXT` de `-name`.
 4. Para cada `-zone`, `ANY`, `DNSKEY` e `TXT`.
 
-As consultas 2 a 4 aceitam 4096 bytes e pedem DNSSEC (EDNS, DO=1). O fator é o tamanho da
+As consultas 2 a 4 aceitam 4096 bytes e pedem DNSSEC (EDNS, DO=1). Se o servidor recusa EDNS (FORMERR
+ou NOTIMP sem OPT), cada uma é repetida sem ele, porque a recusa não diz o tamanho da resposta de
+verdade; a repetição também conta em `-rate`. O fator é o tamanho da
 resposta dividido pelo da pergunta, em bytes de dados UDP, sem os cabeçalhos de IP e UDP.
 
 ## Resultados

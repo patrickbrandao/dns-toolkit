@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 )
@@ -106,5 +107,42 @@ func TestAskEveryTransport(t *testing.T) {
 	closed, _ := ParseServer("tcp://"+host+":1", time.Second, false)
 	if a := closed.Ask(Question{"example.test", "A"}); a.Error == "" {
 		t.Error("no error from a closed port")
+	}
+}
+
+// Two servers that refuse EDNS must be compared by what they have, not by the refusal.
+func TestAskWithoutEDNS(t *testing.T) {
+	for name, echo := range map[string]bool{"only the header": false, "with the question": true} {
+		srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+			m := &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR, Questions: req.Questions}
+			if _, edns := req.OPT(); edns {
+				m.Flags |= dnsmsg.RcodeFormErr
+				if !echo {
+					m.Questions = nil
+				}
+				return m
+			}
+			m.Answers = []dnsmsg.RR{{Name: "a.test", Type: dnsmsg.TypeA, Class: 1, TTL: 1, Data: []byte{192, 0, 2, 1}}}
+			return m
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := ParseServer(srv.UDPAddr, 3*time.Second, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := s.Ask(Question{"a.test", "A"}); a.Rcode != "NOERROR" || !a.NoEDNS || len(a.Records) != 1 {
+			t.Errorf("%s: %+v", name, a)
+		}
+		// Send keeps the form of the query, as a replay needs, and options need EDNS.
+		if m, _, err := s.Send(client.QuerySpec{Name: "a.test", Type: dnsmsg.TypeA, EDNS: true}); echo && (err != nil || m.Rcode() != dnsmsg.RcodeFormErr) || !echo && err == nil {
+			t.Errorf("%s: Send = %v, %v", name, m, err)
+		}
+		s.Options = []dnsmsg.EDNSOption{{Code: 65001}}
+		if a := s.Ask(Question{"a.test", "A"}); a.NoEDNS || len(a.Records) != 0 {
+			t.Errorf("%s: with options: %+v", name, a)
+		}
+		srv.Stop()
 	}
 }

@@ -38,3 +38,20 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   aciona.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** a demora de um `-timeout` for grande demais num uso real.
+
+## DEC-003 — 2026-12-25 — Repetir sem EDNS só quando o servidor o recusa
+
+- **Situação:** vigente
+- **Tarefa:** 028-SERVIDOR-SEM-EDNS-DA-RESULTADO-FALSO-FORA-DO-COMPLIANCE
+- **Contexto:** `dns-monitor`, `dns-compare`, `dns-trace`, `dns-propagation` e `dns-amp-scan` tomavam
+  a recusa do EDNS, que é opcional, pela resposta do servidor.
+- **Opções consideradas:** repetir também no silêncio (dobraria a espera por servidores fora do ar,
+  esconderia perda de pacotes e o silêncio não prova o motivo); repetir em BADVERS (quem responde
+  assim conhece EDNS e tem um defeito, que deve aparecer); uma opção para tirar o EDNS (o resultado
+  padrão continuaria falso); repetir em FORMERR ou NOTIMP sem OPT, como manda a RFC 6891 §7.
+- **Decisão:** a última, com `client.AskOrdinary`. O resultado diz que foi sem EDNS (`no_edns`).
+  Consultas que dependem do EDNS (DO=1, opções, `-replay`) vão uma vez só. No `dns-compliance`, que
+  confirma o motivo do silêncio uma única vez por execução, nada muda.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** servidores reais que descartam EDNS precisarem ser vigiados; o caminho seria uma opção
+  explícita, não uma repetição automática.

@@ -33,6 +33,7 @@ type Probe struct {
 
 	name string
 	typ  uint16
+	size bool            // asked without EDNS for the size of the answer
 	err  error           // of the network, when nothing came
 	msg  *dnsmsg.Message // nil when it cannot be read
 }
@@ -116,6 +117,18 @@ func (p *Prober) Ask(ctx context.Context, name string, typ uint16, edns bool) Pr
 	return out
 }
 
+// AskLarge asks for the largest answer, with EDNS. If the server refuses EDNS, that
+// says nothing about the size of its real answers, so it is asked again without it.
+func (p *Prober) AskLarge(ctx context.Context, name string, typ uint16) []Probe {
+	x := p.Ask(ctx, name, typ, true)
+	if x.Error != "" || !client.RefusesEDNS(x.msg) {
+		return []Probe{x}
+	}
+	plain := p.Ask(ctx, name, typ, false)
+	plain.size = true
+	return []Probe{x, plain}
+}
+
 // Recursion is what an answer says about who the server resolves names for.
 type Recursion string
 
@@ -184,9 +197,11 @@ func Largest(probes []Probe) *Probe {
 // Dig is the command that repeats the probe by hand.
 func (p Probe) Dig(server string, port int) string {
 	options := "+noedns +noall +comments +answer"
+	// Without +ignore and +notcp, dig would measure the answer over TCP.
 	if p.EDNS {
-		// Without +ignore and +notcp, dig would measure the answer over TCP.
 		options = "+notcp +ignore +dnssec +bufsize=4096 +nocookie +noall +comments +stats"
+	} else if p.size {
+		options = "+notcp +ignore +noedns +noall +comments +stats"
 	}
 	at := ""
 	if port != 53 {

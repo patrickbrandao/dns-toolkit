@@ -262,6 +262,26 @@ func (c *Client) Exchange(transport string, spec QuerySpec) (*dnsmsg.Message, ti
 	return nil, 0, fmt.Errorf("unknown transport %q", transport)
 }
 
+// RefusesEDNS reports the answer that RFC 6891 §7 asks of a server without EDNS.
+func RefusesEDNS(m *dnsmsg.Message) bool {
+	_, opt := m.OPT()
+	return !opt && (m.Rcode() == dnsmsg.RcodeFormErr || m.Rcode() == dnsmsg.RcodeNotImp)
+}
+
+// AskOrdinary sends spec with ask and, if the server refuses EDNS, which is
+// optional, sends it again without it. noEDNS says that the response, and its
+// latency, are of that second query. Queries that need EDNS are sent once. So are
+// the ones without answer: asking again would hide losses and double the wait.
+func AskOrdinary(spec QuerySpec, ask func(QuerySpec) (*dnsmsg.Message, time.Duration, error)) (m *dnsmsg.Message, lat time.Duration, noEDNS bool, err error) {
+	m, lat, err = ask(spec)
+	if err != nil || !spec.EDNS || spec.DO || len(spec.Options) > 0 || !RefusesEDNS(m) {
+		return m, lat, false, err
+	}
+	spec.EDNS = false
+	m, lat, err = ask(spec)
+	return m, lat, true, err
+}
+
 // IsTimeout reports whether err is a network timeout.
 func IsTimeout(err error) bool {
 	var ne net.Error

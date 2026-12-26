@@ -129,3 +129,26 @@ func TestSmallDifferencesAreSeen(t *testing.T) {
 		}
 	}
 }
+
+// withoutEDNS is ex with servers that refuse EDNS.
+func withoutEDNS(ex iterate.Exchanger) iterate.Exchanger {
+	return func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		if spec.EDNS {
+			return &dnsmsg.Message{Flags: dnsmsg.FlagQR | dnsmsg.RcodeFormErr}, 0, nil
+		}
+		return ex(addr, transport, spec)
+	}
+}
+
+func TestServersWithoutEDNS(t *testing.T) {
+	cfg := lab("www.good.test", dnsmsg.TypeA)
+	cfg.Exchange = withoutEDNS(cfg.Exchange)
+	res := Run(cfg)
+	if res.Outcome != Answer || len(res.Problems) != 0 || !res.Steps[0].Responses[0].NoEDNS {
+		t.Errorf("%+v", res)
+	}
+	cfg.DO = true // needs EDNS
+	if res = Run(cfg); res.Outcome != Failed {
+		t.Errorf("with DO=1: %+v", res)
+	}
+}

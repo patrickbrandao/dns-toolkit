@@ -145,7 +145,7 @@ func collectLatency(r *report.Report, c *client.Client, cfg Config) (suspect boo
 	measure("UDP", func() (time.Duration, error) {
 		m, _, lat, err := c.ExchangeUDP(spec)
 		if err == nil {
-			suspect = refusesEDNS(m)
+			suspect = client.RefusesEDNS(m)
 		}
 		return lat, err
 	})
@@ -173,12 +173,6 @@ func collectLatency(r *report.Report, c *client.Client, cfg Config) (suspect boo
 	return suspect
 }
 
-// refusesEDNS reports the answer that RFC 6891 §7 asks of a server without EDNS.
-func refusesEDNS(m *dnsmsg.Message) bool {
-	_, opt := m.OPT()
-	return !opt && (m.Rcode() == dnsmsg.RcodeFormErr || m.Rcode() == dnsmsg.RcodeNotImp)
-}
-
 // lacksEDNS reports whether the server answers the question only without EDNS.
 // Answers that are wrong in another way are left for the checks to judge. The
 // query without EDNS goes first, because a silent server needs no other.
@@ -195,5 +189,5 @@ func lacksEDNS(c *client.Client, name string) bool {
 	if err != nil {
 		return client.IsTimeout(err)
 	}
-	return refusesEDNS(m)
+	return client.RefusesEDNS(m)
 }

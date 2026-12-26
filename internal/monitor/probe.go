@@ -26,6 +26,8 @@ type Result struct {
 	Rcode     string      `json:"rcode,omitempty"`
 	LatencyMS float64     `json:"latency_ms,omitempty"`
 	Serial    uint32      `json:"serial,omitempty"` // SOA serial of an authoritative domain
+	// NoEDNS says that the server refused EDNS and was asked without it.
+	NoEDNS bool `json:"no_edns,omitempty"`
 }
 
 // Probe queries one target of s and judges the answer.
@@ -34,7 +36,8 @@ func Probe(s sensor.Sensor, target string) Result {
 		Time: time.Now().UTC(), Sensor: s.Name, Kind: s.Kind, Server: s.Server,
 		Transport: s.Transport, Target: target, Record: dnsmsg.TypeName(s.RecordType()),
 	}
-	m, lat, err := exchange(s, target)
+	m, lat, noEDNS, err := exchange(s, target)
+	res.NoEDNS = noEDNS
 	if lat > 0 {
 		res.LatencyMS = report.Millis(lat)
 	}
@@ -49,7 +52,7 @@ func Probe(s sensor.Sensor, target string) Result {
 	return res
 }
 
-func exchange(s sensor.Sensor, target string) (*dnsmsg.Message, time.Duration, error) {
+func exchange(s sensor.Sensor, target string) (*dnsmsg.Message, time.Duration, bool, error) {
 	c := &client.Client{
 		Server: s.Server, Port: s.Port, TLSPort: s.Port,
 		DoHURL: s.DoHURL, TLSServerName: s.TLSServerName, DoHServerName: s.TLSServerName,
@@ -62,8 +65,10 @@ func exchange(s sensor.Sensor, target string) (*dnsmsg.Message, time.Duration, e
 		// The sensor watches this server, wherever the name in the URL points to.
 		c.DoHAddr = s.Server
 	}
-	return c.Exchange(s.Transport, client.QuerySpec{
-		Name: target, Type: s.RecordType(), RD: s.Kind == sensor.Recursive, EDNS: true})
+	spec := client.QuerySpec{Name: target, Type: s.RecordType(), RD: s.Kind == sensor.Recursive, EDNS: true}
+	return client.AskOrdinary(spec, func(q client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		return c.Exchange(s.Transport, q)
+	})
 }
 
 // evaluate returns why m is not an acceptable answer, or "" when it is.

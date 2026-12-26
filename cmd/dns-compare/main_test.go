@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 )
 
@@ -49,6 +50,36 @@ func TestCompareServers(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != 1 || doc.Different != 1 || doc.Results[0].Got.Error == "" {
 		t.Errorf("dead server: %d %v\n%s", code, err, out)
+	}
+}
+
+// Two servers that refuse EDNS are not equal because of that.
+func TestCompareWithoutEDNS(t *testing.T) {
+	refuses := func(ip string) string {
+		t.Helper()
+		a, err := mockdns.NewAuthority(mockdns.Zone{Name: "a.test", Records: "@ SOA ns.a.test h.a.test 1 2 1 9 1\n@ NS ns.a.test\nwww.a.test A " + ip})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+			if _, edns := req.OPT(); edns {
+				return &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | dnsmsg.RcodeFormErr, Questions: req.Questions}
+			}
+			return a.Handle(req)
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Stop)
+		return s.UDPAddr
+	}
+	old, same, changed := refuses("192.0.2.1"), refuses("192.0.2.1"), refuses("192.0.2.2")
+	if code, out, _ := exec("-types", "A", "-servers", old+","+same, "www.a.test"); code != 0 {
+		t.Errorf("equal servers: %d\n%s", code, out)
+	}
+	code, out, _ := exec("-json", "-types", "A", "-servers", old+","+changed, "www.a.test")
+	if code != 1 || !strings.Contains(out, "extra   www.a.test A 192.0.2.2") || !strings.Contains(out, `"no_edns": true`) {
+		t.Errorf("changed server: %d\n%s", code, out)
 	}
 }
 

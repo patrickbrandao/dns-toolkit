@@ -22,7 +22,7 @@ import (
 func runSecurity(r *report.Report, c *client.Client, cfg Config) {
 	name := cfg.Names[0]
 	if cfg.Profile.Has(chkAXFR.ID) {
-		checkAXFR(r, c, name)
+		checkAXFR(r, c, name, !cfg.noEDNS)
 	}
 	if cfg.Profile.Has(chkVersionBind.ID) {
 		checkVersionBind(r, c)
@@ -73,8 +73,15 @@ func checkExposure(r *report.Report, c *client.Client, cfg Config) {
 
 	size := report.None("RFC 5358") // it sets no limit for the size of answers
 	name = cfg.Names[0]
-	largest := exposure.Largest([]exposure.Probe{
-		p.Ask(ctx, name, dnsmsg.TypeTXT, true), p.Ask(ctx, name, dnsmsg.TypeDNSKEY, true)})
+	var probes []exposure.Probe
+	for _, typ := range []uint16{dnsmsg.TypeTXT, dnsmsg.TypeDNSKEY} {
+		if cfg.noEDNS {
+			probes = append(probes, p.Ask(ctx, name, typ, false))
+		} else {
+			probes = append(probes, p.AskLarge(ctx, name, typ)...)
+		}
+	}
+	largest := exposure.Largest(probes)
 	if largest == nil {
 		add(r, chkAmplification, name, report.StatusInfo, "not measured: no answer over UDP", size, 0)
 		return
@@ -104,8 +111,8 @@ func onPrivateNetwork(ctx context.Context, c *client.Client) bool {
 // name. A public resolver or authoritative server should not allow anonymous
 // AXFR (RFC 5936 defines the transfer; access control is deployment policy).
 // Only whole zones are transferred, so the zone that holds the name is asked for.
-func checkAXFR(r *report.Report, c *client.Client, name string) {
-	zone, about := transferZone(c, name), ""
+func checkAXFR(r *report.Report, c *client.Client, name string, edns bool) {
+	zone, about := transferZone(c, name, edns), ""
 	if !dnsmsg.EqualName(zone, name) {
 		about = " (zone " + zone + ")"
 	}
@@ -140,9 +147,9 @@ func checkAXFR(r *report.Report, c *client.Client, name string) {
 
 // transferZone returns the zone of the server that holds name, from the SOA
 // records it gives, or name when the server is not authoritative for it.
-func transferZone(c *client.Client, name string) string {
+func transferZone(c *client.Client, name string, edns bool) string {
 	for labels := dnsmsg.Labels(name); len(labels) > 0; labels = labels[1:] {
-		m, _, _, err := c.ExchangeUDP(client.QuerySpec{Name: strings.Join(labels, "."), Type: dnsmsg.TypeSOA, EDNS: true})
+		m, _, _, err := c.ExchangeUDP(client.QuerySpec{Name: strings.Join(labels, "."), Type: dnsmsg.TypeSOA, EDNS: edns})
 		if err != nil || !m.AA() {
 			break
 		}

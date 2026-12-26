@@ -249,6 +249,12 @@ func scanDNS(ctx context.Context, p *Prober, cfg Config) Finding {
 		f.Probes = append(f.Probes, x)
 		return x
 	}
+	// large returns the answer without EDNS when that is the only one there is.
+	large := func(name string, typ uint16) Probe {
+		xs := p.AskLarge(ctx, name, typ)
+		f.Probes = append(f.Probes, xs...)
+		return xs[len(xs)-1]
+	}
 	first := ask(cfg.Name, dnsmsg.TypeA, false)
 	rec, detail := first.Recursion()
 	proof := first
@@ -266,14 +272,14 @@ func scanDNS(ctx context.Context, p *Prober, cfg Config) Finding {
 		// Names of others: an answer without AA comes from recursion too. The
 		// root is signed, and its keys are in the cache of every resolver.
 		for _, q := range []dnsmsg.Question{{Name: ".", Type: dnsmsg.TypeDNSKEY}, {Name: cfg.Name, Type: dnsmsg.TypeANY}, {Name: cfg.Name, Type: dnsmsg.TypeTXT}} {
-			x := ask(q.Name, q.Type, true)
+			x := large(q.Name, q.Type)
 			if r, d := x.Recursion(); r == Open && rec != Open {
 				rec, detail, proof = r, d, x
 			}
 		}
 	}
 	if rec != Silent {
-		ask(".", dnsmsg.TypeNS, true) // some servers send the list of the root servers to anyone
+		large(".", dnsmsg.TypeNS) // some servers send the list of the root servers to anyone
 	}
 	var lost []Probe // about the zones, without answer: a large one may be lost on the way
 	for i, z := range zones {
@@ -281,7 +287,7 @@ func scanDNS(ctx context.Context, p *Prober, cfg Config) Finding {
 			continue
 		}
 		for _, typ := range []uint16{dnsmsg.TypeANY, dnsmsg.TypeDNSKEY, dnsmsg.TypeTXT} {
-			if x := ask(z, typ, true); !x.Answered() {
+			if x := large(z, typ); !x.Answered() {
 				lost = append(lost, x)
 			}
 		}

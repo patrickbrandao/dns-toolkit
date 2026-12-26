@@ -287,6 +287,9 @@ func resultLine(p *ui.Printer, r monitor.Result) string {
 	if !r.OK {
 		status, mark, detail = "FAIL", report.StatusFail, r.Reason
 	}
+	if r.NoEDNS {
+		detail += ", without EDNS"
+	}
 	return fmt.Sprintf("%s %s %s %s/%s %s %s %.2f ms  %s", r.Time.Format(time.RFC3339),
 		p.Paint(mark, fmt.Sprintf("%-4s", status)), r.Sensor, r.Server, r.Transport, r.Target, r.Record, r.LatencyMS, detail)
 }

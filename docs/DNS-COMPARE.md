@@ -48,6 +48,11 @@ _sip._tcp.example.com SRV
 - Com `-ttl`, TTLs diferentes. Entre resolvedores eles sempre variam por causa do cache.
 - Com `-flags`, os bits AA, RA e AD.
 
+Um servidor que recusa EDNS (FORMERR ou NOTIMP sem OPT) é consultado de novo sem ele (`no_edns` no
+JSON), e o que se compara é a segunda resposta. Isso não vale para `-subnets` e `-replay`, em que a
+consulta depende do EDNS. Uma referência gravada com `-save` até a versão 1.15.7, de um servidor
+assim, tem o FORMERR em vez dos dados: grave-a de novo.
+
 Nomes servidos por CDN ou com balanceamento podem responder valores diferentes a cada
 consulta; nesses casos uma diferença não é defeito.
 

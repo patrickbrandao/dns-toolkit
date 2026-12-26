@@ -120,7 +120,7 @@ Requer `-qps > 0`. Ajuda a avaliar como defesas dinâmicas (RRL, `ratelimit` do 
 | `-zipf` | `0` | Expoente Zipf sobre a lista de domínios (ex.: `1.1`) |
 | `-case-rand` | `false` | Mistura aleatória de maiúsculas/minúsculas (codificação 0x20) |
 | `-edns-size` | `1232` | Tamanho UDP anunciado em EDNS0 |
-| `-noedns` | `false` | Omite EDNS0 (menores pacotes) |
+| `-noedns` | `false` | Omite EDNS0 (menores pacotes), também na sonda de `-canary` |
 | `-dnssec`, `-cd`, `-norecurse` | `false` | Flags `DO=1`, `CD=1`, `RD=0` |
 | `-cookie` | `false` | Cookie EDNS0 aleatório de 8 bytes por consulta |
 | `-payload-pad` | `0` | Padding EDNS0 (RFC 7830) em bytes |

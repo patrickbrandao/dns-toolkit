@@ -218,3 +218,42 @@ func TestRunOnceKeepsOrder(t *testing.T) {
 		}
 	}
 }
+
+// A server without EDNS refuses it (RFC 6891 section 7), and is not down.
+func TestServerWithoutEDNS(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Faults: mockdns.Faults{RejectEDNS: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	probe := func(addr string, kind sensor.Kind, timeout time.Duration) Result {
+		host, portStr, _ := net.SplitHostPort(addr)
+		port, _ := strconv.Atoi(portStr)
+		return Probe(sensor.Sensor{Name: "x", Kind: kind, Server: host, Port: port, Transport: "udp", Record: "A", Timeout: sensor.Duration(timeout)}, "example.test")
+	}
+	for _, kind := range []sensor.Kind{sensor.Recursive, sensor.Authoritative} {
+		if r := probe(srv.UDPAddr, kind, 3*time.Second); !r.OK || !r.NoEDNS || r.LatencyMS <= 0 {
+			t.Errorf("%s: %+v", kind, r)
+		}
+	}
+	// Silence does not prove that EDNS is the reason: it fails, after one wait.
+	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	r := probe(silent.LocalAddr().String(), sensor.Recursive, 100*time.Millisecond)
+	if r.OK || r.NoEDNS || !strings.Contains(r.Reason, "timeout") {
+		t.Errorf("silent: %+v", r)
+	}
+	buf, queries := make([]byte, 512), 0
+	for ; ; queries++ {
+		_ = silent.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+		if _, _, err := silent.ReadFrom(buf); err != nil {
+			break
+		}
+	}
+	if queries != 1 {
+		t.Errorf("%d queries to a silent server", queries)
+	}
+}

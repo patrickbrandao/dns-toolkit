@@ -1100,3 +1100,20 @@ func TestFlagsOnlyForUDP(t *testing.T) {
 		}
 	}
 }
+
+// The probe asks as the load does.
+func TestCanaryWithoutEDNS(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Faults: mockdns.Faults{RejectEDNS: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	target, _ := answer.ParseServer(srv.UDPAddr, 2*time.Second, false)
+	for _, noEDNS := range []bool{false, true} {
+		want := map[bool]string{false: "FORMERR", true: "NOERROR"}[noEDNS]
+		res, err := Run(context.Background(), Config{Server: target, Plan: compiled(t, &Plan{NoEDNS: noEDNS}, "example.test"), QPS: 50, Count: 10, Workers: 1, CanaryInterval: 50 * time.Millisecond})
+		if err != nil || res.Canary == nil || res.Canary.Rcodes[want] == 0 || len(res.Canary.Rcodes) != 1 {
+			t.Errorf("-noedns=%v: canary %+v, %v", noEDNS, res.Canary, err)
+		}
+	}
+}

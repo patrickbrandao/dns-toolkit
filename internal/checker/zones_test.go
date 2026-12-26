@@ -21,12 +21,28 @@ import (
 // against runs the checks for name on a server of the zones.
 func against(t *testing.T, name string, transfer bool, zones ...mockdns.Zone) *report.Report {
 	t.Helper()
+	return againstOptions(t, name, transfer, mockdns.Options{}, zones...)
+}
+
+func againstOptions(t *testing.T, name string, transfer bool, opts mockdns.Options, zones ...mockdns.Zone) *report.Report {
+	t.Helper()
 	a, err := mockdns.NewAuthority(zones...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.Transfer = transfer
-	srv, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: a.Handle})
+	opts.UDP, opts.TCP = true, true
+	if handle := opts.Handler; handle == nil {
+		opts.Handler = a.Handle
+	} else { // nil leaves the query to the zones
+		opts.Handler = func(req *dnsmsg.Message) *dnsmsg.Message {
+			if m := handle(req); m != nil {
+				return m
+			}
+			return a.Handle(req)
+		}
+	}
+	srv, err := mockdns.Start(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +71,34 @@ func TestAXFROfTheZoneOfTheName(t *testing.T) {
 		}
 		wantResult(t, against(t, name, true, open), "security.axfr", report.StatusFail, about)
 		wantResult(t, against(t, name, false, open), "security.axfr", report.StatusPass, about)
+	}
+}
+
+// The zone of the name is found also without EDNS. Otherwise the refusal to transfer
+// what is not a zone would pass for a closed server.
+func TestAXFRWithoutEDNS(t *testing.T) {
+	open := mockdns.Zone{Name: "open.test", Records: soa + "www.open.test A 192.0.2.80"}
+	for name, answer := range map[string]func(req *dnsmsg.Message) *dnsmsg.Message{
+		"refuses": func(req *dnsmsg.Message) *dnsmsg.Message {
+			return &dnsmsg.Message{ID: req.ID, Flags: dnsmsg.FlagQR | dnsmsg.RcodeFormErr}
+		},
+		"drops": func(req *dnsmsg.Message) *dnsmsg.Message { // it cannot be packed, so nothing is sent
+			return &dnsmsg.Message{ID: req.ID, Questions: []dnsmsg.Question{{Name: strings.Repeat("a", 64)}}}
+		},
+	} {
+		r := againstOptions(t, "www.open.test", true, mockdns.Options{Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+			if _, edns := req.OPT(); edns {
+				return answer(req)
+			}
+			return nil
+		}}, open)
+		if res := r.Find("security.axfr"); res == nil || res.Status != report.StatusFail || !strings.Contains(res.Detail, "(zone open.test)") {
+			t.Errorf("%s: %+v", name, res)
+		}
+		// What is measured is an answer, not the refusal of EDNS, which has 12 bytes.
+		if res := r.Find("security.amplification-response"); res == nil || strings.Contains(res.Detail, ": 12 bytes") || strings.Contains(res.Detail, "not measured") {
+			t.Errorf("%s: %+v", name, res)
+		}
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/client"
+	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/mockdns"
 )
@@ -167,5 +169,24 @@ func TestLifetime(t *testing.T) {
 	res = []Resolver{resolver(t, "a.test AAAA 2001:db8::1")}
 	if r := Check(q, Expected{Values: []string{"2001:0DB8:0::1"}}, res); !r.Complete {
 		t.Errorf("another way to write the address: %+v", r.Statuses[0])
+	}
+}
+
+// withoutEDNS is ex with servers that refuse EDNS.
+func withoutEDNS(ex iterate.Exchanger) iterate.Exchanger {
+	return func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		if spec.EDNS {
+			return &dnsmsg.Message{Flags: dnsmsg.FlagQR | dnsmsg.RcodeFormErr}, 0, nil
+		}
+		return ex(addr, transport, spec)
+	}
+}
+
+func TestAuthoritativeWithoutEDNS(t *testing.T) {
+	w := labWalker()
+	w.Exchange = withoutEDNS(w.Exchange)
+	exp, err := Authoritative(w, answer.Question{Name: "www.good.test", Type: "A"})
+	if err != nil || len(exp.Sets) != 1 || exp.Sets[0].String() != "A 192.0.2.80" || len(exp.Unanswered) != 0 {
+		t.Errorf("%+v, %v", exp, err)
 	}
 }
