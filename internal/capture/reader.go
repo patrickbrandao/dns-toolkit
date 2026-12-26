@@ -31,6 +31,10 @@ type Counters struct {
 	Fragments int `json:"fragments"` // not put together
 	Cut       int `json:"cut"`       // DNS captured only in part, not read
 	Lost      int `json:"tcp_gaps"`  // TCP streams with missing parts
+
+	// Dropped is how many packets, DNS or not, the kernel discarded in a live capture
+	// because they were not read in time.
+	Dropped int `json:"kernel_drops,omitempty"`
 }
 
 // maxPacket bounds what a record of a file may ask to allocate.

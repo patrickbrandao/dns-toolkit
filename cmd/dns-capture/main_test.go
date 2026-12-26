@@ -10,6 +10,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"dnstoolkit/internal/capture"
+	"dnstoolkit/internal/cli"
 )
 
 func exec(args ...string) (int, string, string) {
@@ -98,5 +101,26 @@ func TestFile(t *testing.T) {
 	}
 	if code, _, errOut := exec("-name", "example.org", path); code != 1 || !strings.Contains(errOut, "no DNS message") {
 		t.Errorf("nothing found = %d %s", code, errOut)
+	}
+}
+
+// What the kernel discarded is not the fault of a server, so the summary must say it.
+func TestKernelDrops(t *testing.T) {
+	for _, dropped := range []int{0, 3} {
+		for _, args := range [][]string{nil, {"-json"}} {
+			var out bytes.Buffer
+			a := cli.New(prog, "", "", &out, &out)
+			if code, stop := a.Parse(args); stop {
+				t.Fatalf("%v: %d", args, code)
+			}
+			show(a, &options{top: 10}, capture.Counters{Packets: 10, Dropped: dropped})
+			want := "3 packets, DNS or not, dropped by the kernel"
+			if args != nil {
+				want = `"kernel_drops": 3`
+			}
+			if strings.Contains(out.String(), want) != (dropped > 0) || dropped == 0 && (strings.Contains(out.String(), "by the kernel") || strings.Contains(out.String(), "kernel_drops")) {
+				t.Errorf("%v with %d:\n%s", args, dropped, out.String())
+			}
+		}
 	}
 }

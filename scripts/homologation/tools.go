@@ -51,6 +51,7 @@ func toolCases() []testCase {
 		{tool: "dns-zonecheck", name: "forma canônica igual à do named-compilezone", run: zoneCompile},
 		{tool: "dns-capture", name: "dnstap igual ao do dnstap-read", run: captureDnstap},
 		{tool: "dns-capture", name: "captura ao vivo de consultas do dig", only: "docker", why: "só funciona no Linux", run: captureLive},
+		{tool: "dns-capture", name: "pacotes descartados pelo kernel", only: "docker", why: "só funciona no Linux", run: captureDrops},
 		{tool: "dns-mdns", name: "respondedor direto e erro sem respostas", run: mdnsDirect},
 		{tool: "dns-compare", name: "-subnets com servidor que usa, que responde a todos igual e que ignora", internet: true, slow: true, run: compareSubnets},
 		{tool: "dns-delegation", name: "dnsviz de verdade anexado", only: "docker", why: inContainer, internet: true, slow: true, limit: 5 * time.Minute, run: externalDNSViz},
@@ -674,6 +675,38 @@ func captureLive(c *C) {
 	c.check(v.Queries == 8 && v.Responses == 8 && v.Malformed == 0, "%s", clip(out))
 	c.check(len(v.Tables["transports"]) == 2 && v.Tables["transports"][0].Count == 4, "transports %+v", v.Tables["transports"])
 	c.note("4 consultas por UDP e 4 por TCP, todas vistas uma vez")
+}
+
+// captureDrops freezes the capture while there is traffic. What does not fit in the
+// buffer of the socket is lost, and must not pass for silence of the server.
+func captureDrops(c *C) {
+	name := network + "-drops"
+	_, err := docker(c.ctx, "run", "-d", "--label", label, "--name", name, "-u", "0", "--cap-add", "NET_RAW", "--network", "container:"+network+"-b",
+		image("dns-capture"), "-i", "lo", "-duration", "10s", "-json")
+	if !c.check(err == nil, "%v", err) {
+		return
+	}
+	c.cleanup(func() { _, _ = sh(c.ctx, "", "docker", "rm", "-f", name) })
+	time.Sleep(2 * time.Second)
+	_, err = docker(c.ctx, "pause", name)
+	c.check(err == nil, "%v", err)
+	out, err := docker(c.ctx, "run", "--rm", "--label", label, "--network", "container:"+network+"-b",
+		image("dns-bench"), "-qps", "2000", "-duration", "2s", "127.0.0.1", "www.homolog.test")
+	c.check(err == nil, "%v %s", err, clip(out))
+	_, err = docker(c.ctx, "unpause", name)
+	c.check(err == nil, "%v", err)
+	_, err = docker(c.ctx, "wait", name)
+	c.check(err == nil, "%v", err)
+	out, err = docker(c.ctx, "logs", name)
+	var v struct {
+		Queries int
+		Capture struct {
+			Dropped int `json:"kernel_drops"`
+		}
+	}
+	c.check(err == nil && json.Unmarshal([]byte(out), &v) == nil, "%v %s", err, clip(out))
+	c.check(v.Queries > 0 && v.Capture.Dropped > 0, "%d queries, %d dropped", v.Queries, v.Capture.Dropped)
+	c.note("captura parada durante uma carga: descartes contados")
 }
 
 func mdnsDirect(c *C) {

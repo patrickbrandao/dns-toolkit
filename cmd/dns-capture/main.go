@@ -216,6 +216,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	}
 	if !o.list {
 		show(a, &o, counters)
+	} else if counters.Dropped > 0 {
+		fmt.Fprintf(stderr, "warning: %d %s\n", counters.Dropped, droppedText)
 	}
 	if seen == 0 {
 		fmt.Fprintf(stderr, "error: no DNS message in %d packets\n", counters.Packets)
@@ -239,6 +241,8 @@ func paint(p *ui.Printer, l capture.Line) string {
 	}
 	return l.String()
 }
+
+const droppedText = "packets, DNS or not, dropped by the kernel because they were not read in time: answers counted as missing may have been there"
 
 func show(a *cli.App, o *options, c capture.Counters) {
 	w := a.Out
@@ -276,7 +280,8 @@ func show(a *cli.App, o *options, c capture.Counters) {
 		count int
 		text  string
 	}{{v.Unanswered, "queries without an answer"}, {v.Malformed, "malformed messages"}, {v.Unmatched, "responses whose query was not seen"},
-		{c.Fragments, "IP fragments, not read"}, {c.Lost, "TCP streams with missing parts"}, {c.Cut, "packets captured only in part"}} {
+		{c.Fragments, "IP fragments, not read"}, {c.Lost, "TCP streams with missing parts"}, {c.Cut, "packets captured only in part"},
+		{c.Dropped, droppedText}} {
 		if n.count > 0 {
 			fmt.Fprintln(w, p.Mark(report.StatusWarn, fmt.Sprintf("%d %s", n.count, n.text)))
 		}

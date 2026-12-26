@@ -43,6 +43,11 @@ use `-anonymize` antes de compartilhar o resultado.
 
 - TCP é remontado, também fora de ordem; conexões paradas há 2 minutos dão lugar a novas quando há 65 mil abertas. DoT e DoH são cifrados: só aparecem com dnstap.
 - Fragmentos IP e mensagens gravadas pela metade são contados, não lidos.
+- Com `-i`, se os pacotes chegam mais rápido do que são lidos, o kernel descarta o excesso. O resumo
+  avisa quantos foram (`capture.kernel_drops` no JSON; em stderr com `-list`), contando os que não são
+  DNS. Nesse caso, consultas sem resposta podem ser falha da captura, e não do servidor. Para reduzir,
+  aumente `net.core.rmem_max`, dê também `CAP_NET_ADMIN` ao programa ou leia do `tcpdump` com um filtro
+  de porta.
 - As mensagens seguintes de um AXFR ou IXFR por TCP contam como respostas, mas não como respostas sem consulta, enquanto não houver silêncio maior que `-timeout`. Uma resposta sem pergunta, como um FORMERR, é ligada à última consulta com o mesmo ID.
 - Cada tabela guarda até 200 mil chaves; o que passar disso aparece somado.
 - A lista de TLDs é a da IANA na data da versão.
