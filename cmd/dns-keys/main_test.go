@@ -24,7 +24,7 @@ func exec(args ...string) (int, string, string) {
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{{}, {"a.test", "b.test"}, {"bad..name"}, {"-digests", "9", "x.test"}, {"-file", "/nonexistent"},
 		{"-file", "x", "x.test"}, {"-dir", "/nonexistent", "x.test"}, {"-offline", "x.test"}, {"-period", "x", "x.test"},
-		{"-anchor", "/nonexistent", "x.test"}, {"-port", "0", "x.test"}, {"-root", "127.0.0.1", "-server", "127.0.0.1", "x.test"},
+		{"-anchor", "/nonexistent", "x.test"}, {"-port", "0", "x.test"}, {"-max-time", "0s", "x.test"}, {"-root", "127.0.0.1", "-server", "127.0.0.1", "x.test"},
 		{"-nsec3hash", "aabb", "x.test"}, {"-nsec3hash", "zz 1", "x.test"}, {"-nsec3hash", "- 99999", "x.test"}, {"-nsec3hash", "- 1"}, {"-nope"}} {
 		if code, out, errOut := exec(args...); code != 2 || errOut == "" || out != "" {
 			t.Errorf("run(%q) = %d, stdout %q, stderr %q", args, code, out, errOut)
@@ -70,6 +70,9 @@ func TestRoot(t *testing.T) {
 	lab := []string{"-root", "127.0.0.1", "-port", port}
 	if code, out, errOut := exec(append(lab, "-strict", "-anchor", anchor, ".")...); code != 0 || !strings.Contains(out, "signs the key set") {
 		t.Errorf("with its anchor = %d\n%s%s", code, out, errOut)
+	}
+	if code, out, _ := exec(append(lab, "-max-time", "1ns", ".")...); code != 1 || !strings.Contains(out, "INCONCLUSIVE") || !strings.Contains(out, "time limit") {
+		t.Errorf("-max-time = %d\n%s", code, out)
 	}
 	if code, out, _ := exec(append(lab, "-strict", ".")...); code != 1 || !strings.Contains(out, "update it") {
 		t.Errorf("with IANA's anchor = %d\n%s", code, out)

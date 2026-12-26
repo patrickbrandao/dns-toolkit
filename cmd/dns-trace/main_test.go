@@ -19,7 +19,7 @@ func exec(args ...string) (int, string, string) {
 
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{{}, {"a.test", "A", "b"}, {"bad..name"}, {"a.test", "NOPE"}, {"a.test", "AXFR"},
-		{"-root", "ns.example", "a.test"}, {"-port", "0", "a.test"}, {"-timeout", "0s", "a.test"}, {"-nope"}} {
+		{"-root", "ns.example", "a.test"}, {"-port", "0", "a.test"}, {"-timeout", "0s", "a.test"}, {"-max-time", "0s", "a.test"}, {"-nope"}} {
 		if code, out, errOut := exec(args...); code != 2 || errOut == "" || out != "" {
 			t.Errorf("run(%q) = %d, stdout %q, stderr %q", args, code, out, errOut)
 		}
@@ -46,6 +46,9 @@ func TestTrace(t *testing.T) {
 	lab := []string{"-root", "127.0.0.1", "-port", port, "-timeout", "2s"}
 	if code, out, errOut := exec(append(lab, "top.example")...); code != 0 || !strings.Contains(out, "top.example. 300 IN A 192.0.2.9") {
 		t.Errorf("answer = %d\n%s%s", code, out, errOut)
+	}
+	if code, out, _ := exec(append(lab, "-max-time", "1ns", "top.example")...); code != 1 || !strings.Contains(out, "- not known: the time limit") || strings.Contains(out, "✗") {
+		t.Errorf("-max-time = %d\n%s", code, out)
 	}
 	if code, out, _ := exec(append(lab, "none.example")...); code != 0 || !strings.Contains(out, "does not exist") {
 		t.Errorf("NXDOMAIN = %d\n%s", code, out)

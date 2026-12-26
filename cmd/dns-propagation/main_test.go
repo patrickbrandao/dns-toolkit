@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestUsageErrors(t *testing.T) {
 		{}, {"a.test", "A", "MX"}, {"a.test", "NOPE"}, {"a.test", "A,MX"}, {"a..test"},
 		{"-resolvers", "x", "-resolvers-file", "y", "a.test"}, {"-resolvers-file", "/nonexistent", "a.test"},
 		{"-resolvers", ",", "a.test"}, {"-wait", "1m", "-interval", "1s", "a.test"},
-		{"-root", "ns.example", "a.test"}, {"-timeout", "0s", "a.test"}, {"-port", "0", "a.test"},
+		{"-root", "ns.example", "a.test"}, {"-timeout", "0s", "a.test"}, {"-max-time", "0s", "a.test"}, {"-port", "0", "a.test"},
 		{"-expect", "192.0.2.300", "a.test"}, {"-expect", "192.0.2.1", "a.test", "AAAA"}, {"a.test", "ANY"}, {"a.test", "TYPE255"}, {"a.test", "AXFR"}, {"a.test", "OPT"},
 	} {
 		if code, out, errOut := exec(context.Background(), args...); code != 2 || out != "" || errOut == "" {
@@ -64,6 +65,31 @@ func TestUsageErrors(t *testing.T) {
 	}
 	if code, out, _ := exec(context.Background(), "-list"); code != 0 || !strings.Contains(out, "8.8.8.8") {
 		t.Errorf("-list: %d %q", code, out)
+	}
+}
+
+// The servers of a zone may never answer, and there may be many.
+func TestSilentServers(t *testing.T) {
+	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	_, port, _ := net.SplitHostPort(silent.LocalAddr().String())
+	args := []string{"-root", "127.0.0.1", "-port", port, "-timeout", "20s", "-resolvers", "127.0.0.1:9", "www.example.test"}
+	code, out, errOut := exec(context.Background(), append([]string{"-max-time", "1ns"}, args...)...)
+	if code != 1 || out != "" || !strings.Contains(errOut, "cannot tell the current answer: the time limit") {
+		t.Errorf("-max-time: exit %d, %q, %q", code, out, errOut)
+	}
+	// An interruption does not wait for the question on its way, with -wait or without.
+	for _, more := range [][]string{nil, {"-wait", "1h"}} {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		start := time.Now()
+		code, out, errOut := exec(ctx, append(more, args...)...)
+		cancel()
+		if took := time.Since(start); code != 1 || out != "" || errOut != "interrupted\n" || took > 5*time.Second {
+			t.Errorf("%q: exit %d after %s, %q, %q", more, code, took, out, errOut)
+		}
 	}
 }
 

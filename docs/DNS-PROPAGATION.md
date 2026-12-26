@@ -49,9 +49,10 @@ de uso.
 | `-resolvers` | lista embutida | Resolvedores separados por vírgula |
 | `-resolvers-file` | — | Arquivo com um `servidor [nome]` por linha |
 | `-list` | — | Mostra a lista embutida |
-| `-wait` | `0` | Repete até completar, no máximo por este tempo |
+| `-wait` | `0` | Repete até completar, no máximo por este tempo; a última verificação pode terminar depois |
 | `-interval` | `30s` | Intervalo com `-wait`; mínimo de 5 s. A última verificação é no fim do prazo |
 | `-timeout` | `3s` | Limite por consulta; por UDP há uma segunda tentativa |
+| `-max-time` | `10m` | Limite, em cada verificação, para achar a resposta atual nos servidores da zona |
 | `-insecure` | `false` | Não valida certificados de DoT e DoH |
 | `-root`, `-port` | Internet | Outra raiz e porta dos servidores da zona (laboratório) |
 | `-atlas` | — | Pergunta a esta quantidade de sondas do RIPE Atlas, no máximo 50, em vez dos resolvedores |
@@ -68,6 +69,11 @@ Um resolvedor é `host[:porta]`, `tcp://host`, `dot://host` ou `https://host/dns
 
 Resolvedores e servidores da zona que recusam EDNS (FORMERR ou NOTIMP sem OPT) são consultados de
 novo sem ele.
+
+É a zona quem escolhe quantos servidores existem, e com muitos deles mudos a busca da resposta atual
+levaria horas. Depois de `-max-time` nada mais é perguntado a eles, e a verificação termina sem julgar
+nenhum resolvedor, porque a resposta atual não é conhecida: use `-expect` para informá-la. Ctrl-C e
+SIGTERM encerram o programa na hora, também durante a busca, com `interrupted` e saída 1.
 
 ## De outros lugares do mundo: RIPE Atlas
 

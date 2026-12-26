@@ -61,10 +61,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		period  = a.String("period", "90d", "how far ahead the files of -dir must cover")
 		offline = a.Bool("offline", false, "with -dir, look only at the files")
 		digests = a.String("digests", "2,4", "digest types of the DS records to print: 1, 2 or 4")
+		maxTime = a.Duration("max-time", 10*time.Minute, "time limit for all the questions of the run")
 		n3      = a.String("nsec3hash", "", `print the NSEC3 hashes of names, with "salt iterations"; "-" is no salt`)
 	)
 	if code, stop := a.Parse(args); stop {
 		return code
+	}
+	if *maxTime <= 0 {
+		return a.Fail("-max-time must be positive")
 	}
 	if *n3 != "" {
 		return hashes(a, *n3)
@@ -94,7 +98,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	zone = dnsmsg.LowerName(zone)
-	cfg := keys.Config{Zone: zone}
+	cfg := keys.Config{Zone: zone, Limit: iterate.NewLimit(*maxTime)}
 	a.Visit(func(f *flag.Flag) {
 		if f.Name == "digests" {
 			cfg.Digests = types
@@ -149,7 +153,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if err != nil {
 				return a.Fail("%v", err)
 			}
-			cfg.Ask = keys.Authoritative(&iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, conn.Timeout), IPv6: iterate.UseIPv6(*roots)})
+			cfg.Ask = keys.Authoritative(&iterate.Walker{Roots: rootServers, Exchange: cfg.Limit.Exchanger(iterate.NetExchanger(*port, conn.Timeout)), IPv6: iterate.UseIPv6(*roots)})
 		}
 	}
 	r, out := keys.Run(cfg)

@@ -27,7 +27,7 @@ ns2 A 192.0.2.2
 
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{{}, {"x.test"}, {"bad..name", "file"}, {"x.test", "/nonexistent"}, {"-expires", "x", "x.test", "-"},
-		{"-axfr", "127.0.0.1"}, {"-axfr", "127.0.0.1", "-tsig", "x", "x.test"}, {"-record", "a A 1.2.3.4", "x"}, {"-live", "-root", "x", "x.test", "-"}, {"-nope"}} {
+		{"-axfr", "127.0.0.1"}, {"-axfr", "127.0.0.1", "-tsig", "x", "x.test"}, {"-record", "a A 1.2.3.4", "x"}, {"-live", "-root", "x", "x.test", "-"}, {"-live", "-max-time", "0s", "x.test", "-"}, {"-nope"}} {
 		if code, out, errOut := exec(args...); code != 2 || errOut == "" || out != "" {
 			t.Errorf("run(%q) = %d, stdout %q, stderr %q", args, code, out, errOut)
 		}
@@ -46,6 +46,10 @@ func TestFile(t *testing.T) {
 	file := write("good", zone)
 	if code, out, errOut := exec("-strict", "x.test", file); code != 0 || !strings.Contains(out, "ZONE OK") {
 		t.Errorf("good = %d\n%s%s", code, out, errOut)
+	}
+	// Port 9 is never reached: the time ends before.
+	if code, out, _ := exec("-live", "-root", "127.0.0.1", "-port", "9", "-max-time", "1ns", "x.test", file); code != 0 || strings.Count(out, "the time limit of the whole run is over") != 3 {
+		t.Errorf("-max-time = %d\n%s", code, out)
 	}
 	code, out, errOut := exec("-print", "x.test", file)
 	if code != 0 || !strings.HasPrefix(out, "x.test. 3600 IN SOA ns1.x.test. hostmaster.x.test. 7 ") || strings.Count(out, "\n") != 5 || !strings.Contains(errOut, "ZONE OK") {

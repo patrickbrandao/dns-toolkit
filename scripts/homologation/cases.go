@@ -74,6 +74,7 @@ func cases() []testCase {
 		testCase{tool: "dns-compare", name: "consultas do dnstap do BIND reenviadas", run: compareReplay},
 		testCase{tool: "dns-propagation", name: "estado de cada resolvedor", run: propagationStates},
 		testCase{tool: "dns-propagation", name: "-wait até a mudança chegar", run: propagationWait},
+		testCase{tool: "dns-propagation", name: "-max-time e Ctrl-C com servidores mudos", run: propagationLimits},
 		testCase{tool: "dns-propagation", name: "resposta atual a partir da raiz", only: "docker", why: noContainer, run: propagationRoot},
 		testCase{tool: "dns-propagation", name: "resolvedores públicos", internet: true, slow: true, run: propagationPublic},
 		testCase{tool: "dns-propagation", name: "medição pública do RIPE Atlas e recusa sem -yes", internet: true, run: propagationAtlas},
@@ -924,6 +925,28 @@ func propagationWait(c *C) {
 	c.exit(o, 0)
 	c.check(o.took > 4*time.Second && o.took < 30*time.Second, "finished after %s", o.took)
 	c.note("completou %.0f s depois de iniciar; a mudança foi aos 3 s", o.took.Seconds())
+}
+
+// propagationLimits looks for the servers of a zone from a root that never answers.
+func propagationLimits(c *C) {
+	root, port := net4+"200", "53" // nobody has this address of the test network
+	if !c.t.docker {
+		conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if !c.check(err == nil, "%v", err) {
+			return
+		}
+		defer conn.Close()
+		root, port = "127.0.0.1", strconv.Itoa(conn.LocalAddr().(*net.UDPAddr).Port)
+	}
+	args := []string{"-root", root, "-port", port, "-timeout", "20s", "-resolvers", c.t.r.udp(), "www.homolog.test"}
+	o := c.run("dns-propagation", append([]string{"-max-time", "1ns"}, args...)...)
+	c.check(o.code == 1 && o.out == "" && strings.Contains(o.err, "time limit of the whole run"), "-max-time: %s", o)
+	c.exit(c.run("dns-propagation", append([]string{"-max-time", "0s"}, args...)...), 2)
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		o = c.runWith(opts{after: time.Second, sig: sig}, "dns-propagation", args...)
+		c.check(o.code == 1 && o.out == "" && strings.Contains(o.err, "interrupted") && o.took < 10*time.Second, "%s after %s: %s", sig, o.took, o)
+	}
+	c.note("nenhum resolvedor julgado sem a resposta atual; SIGINT e SIGTERM param a busca")
 }
 
 func propagationRoot(c *C) {

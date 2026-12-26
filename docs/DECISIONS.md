@@ -104,3 +104,25 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   se a assinatura existe, sem criptografia nova: no arquivo, `dnssec.signatures` já verifica todas.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** o falso aviso da chave 257 de reserva aparecer em zonas reais.
+
+## DEC-007 — 2026-12-25 — `-max-time` também em `dns-trace`, `dns-keys`, `dns-propagation` e `dns-zonecheck -live`
+
+- **Situação:** vigente; complementa a DEC-001, que continua valendo para o `dns-validate`
+- **Tarefa:** 033-ZONA-HOSTIL-PRENDE-TRACE-KEYS-E-PROPAGATION-POR-HORAS
+- **Contexto:** a DEC-001 mandava rever o caso destes programas se fosse calculado que também ficam
+  presos. Foi: com servidores mudos, de 2 a 8 horas nos três primeiros. No `dns-propagation`, nem o Ctrl-C
+  encerrava a busca.
+- **Opções consideradas:** um padrão diferente por programa (mais difícil de lembrar, sem ganho claro);
+  no `dns-propagation`, um prazo único para a execução (uma verificação presa gastaria todo o `-wait`); no
+  `dns-zonecheck`, tornar inconclusivo o `-live` cortado (a saída passaria de 0 para 1, embora a zona do
+  arquivo tenha sido conferida); incluir o `dns-delegation` (o documento já aceita a demora, e com o prazo
+  vencido a busca em vários pais diria que a zona não é delegada).
+- **Decisão:** a mesma flag e o mesmo padrão, `10m`, nos quatro. No `dns-propagation` o prazo é por
+  verificação; no `dns-zonecheck` conta desde a primeira pergunta do `-live`. O que faltou sai SKIP,
+  `not-asked` ou inconclusivo, nunca falha, aviso, `bogus` ou "não delegada". Sem nenhuma resposta, a saída
+  é 1; o `-live` cortado não muda a saída, nem com `-strict`. No `dns-propagation`, o primeiro SIGINT ou
+  SIGTERM encerra na hora. O `dns-delegation` fica sem o prazo, e o texto dele passa a dizer que pode levar
+  horas.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** um `-live` legítimo com muitas filhas passar de 10 minutos, ou alguém depender do
+  `dns-delegation` em automação com zonas de terceiros.

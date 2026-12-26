@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -32,7 +33,30 @@ const minInterval = 5 * time.Second
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	context.AfterFunc(ctx, stop) // a second signal ends the program at once
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+var errInterrupted = errors.New("interrupted")
+
+// await is f, but it returns when ctx ends, even with a question on its way.
+func await[T any](ctx context.Context, f func() (T, error)) (T, error) {
+	type result struct {
+		value T
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		v, err := f()
+		done <- result{v, err}
+	}()
+	select {
+	case r := <-done:
+		return r.value, r.err
+	case <-ctx.Done():
+		var none T
+		return none, errInterrupted
+	}
 }
 
 type listFlag []string
@@ -55,6 +79,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		wait      = fs.Duration("wait", 0, "keep checking until complete, for at most this long")
 		interval  = fs.Duration("interval", 30*time.Second, "time between checks with -wait")
 		timeout   = fs.Duration("timeout", 3*time.Second, "timeout per DNS query")
+		maxTime   = fs.Duration("max-time", 10*time.Minute, "time limit to find the current answer at the zone's own servers, in each check")
 		insecure  = fs.Bool("insecure", false, "skip TLS certificate verification")
 		roots     = fs.String("root", "", "comma-separated root server addresses (default: the Internet root)")
 		port      = fs.Int("port", 53, "port of the zone's own servers, for labs")
@@ -133,6 +158,8 @@ Flags:
 		return fail("-resolvers and -resolvers-file cannot be combined")
 	case *timeout <= 0:
 		return fail("the timeout must be positive")
+	case *maxTime <= 0:
+		return fail("-max-time must be positive")
 	case *wait < 0 || *wait > 0 && *interval < minInterval:
 		return fail("-interval must be at least %s", minInterval)
 	case *port < 1 || *port > 65535:
@@ -193,9 +220,14 @@ Flags:
 		exp := propagation.Expected{Values: expect}
 		if len(expect) == 0 {
 			// A new walk each time: the delegation itself may be changing.
-			w := &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, *timeout), IPv6: iterate.UseIPv6(*roots)}
+			limit := iterate.NewLimit(*maxTime)
+			w := &iterate.Walker{Roots: rootServers, Exchange: limit.Exchanger(iterate.NetExchanger(*port, *timeout)), IPv6: iterate.UseIPv6(*roots)}
 			var err error
-			if exp, err = propagation.Authoritative(w, q); err != nil {
+			exp, err = propagation.Authoritative(w, q)
+			if limit.Over() {
+				err = iterate.ErrDeadline // some server may not have been asked
+			}
+			if err != nil {
 				return exp, fmt.Errorf("cannot tell the current answer: %w (use -expect to give it)", err)
 			}
 		}
@@ -227,12 +259,16 @@ Flags:
 		if a.key, err = atlas.LoadKey(*keyFile); err != nil {
 			return fail("%v", err)
 		}
-		return a.run(ctx, o, expected, stderr)
+		return a.run(ctx, o, func() (propagation.Expected, error) { return await(ctx, expected) }, stderr)
 	}
 
 	deadline := time.Now().Add(*wait)
 	for {
-		round, err := check()
+		round, err := await(ctx, check)
+		if errors.Is(err, errInterrupted) {
+			fmt.Fprintln(stderr, "interrupted")
+			return 1
+		}
 		pause := min(*interval, time.Until(deadline)) // the last check is at the deadline
 		if err == nil && round.Complete || pause <= 0 {
 			if err != nil {

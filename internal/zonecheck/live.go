@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
@@ -16,8 +17,14 @@ import (
 
 // Live compares the zone with what the DNS has.
 type Live struct {
-	Walker *iterate.Walker
+	Walker  *iterate.Walker
+	MaxTime time.Duration // for all the questions; 0 for no limit
+
+	limit *iterate.Limit
 }
+
+// tooLate names the results about what was not asked for lack of time.
+const tooLate = "time limit"
 
 // Limits of what is asked, so that a large zone does not become a flood.
 const (
@@ -27,25 +34,58 @@ const (
 )
 
 func (c *run) live() {
-	w := c.cfg.Live.Walker
+	l := *c.cfg.Live
+	if l.limit == nil && l.MaxTime > 0 {
+		l.limit = iterate.NewLimit(l.MaxTime) // the local checks do not count
+	}
+	c.limit = l.limit
+	walker := *l.Walker
+	w := &walker
+	w.Exchange = c.limit.Exchanger(w.Exchange)
 	cut := &iterate.Cut{Zone: "."}
 	var err error
 	if c.zone != "." {
 		cut, err = w.Find(c.zone)
 	}
-	if err != nil {
+	if err != nil && !c.late(err) {
 		c.add(chkParent, "", report.StatusFail, "%v", err)
+		return
+	}
+	if err != nil {
+		for _, ck := range []check{chkParent, chkSerial, chkSame} {
+			c.add(ck, tooLate, report.StatusSkip, "%v", iterate.ErrDeadline)
+		}
+		c.liveChildren(w)
+		c.liveTargets(w)
 		return
 	}
 	c.liveParent(w, cut)
 	servers, err := w.Servers(cut, 0)
-	if err != nil {
+	switch {
+	case c.late(err):
+		c.add(chkSerial, tooLate, report.StatusSkip, "%v", iterate.ErrDeadline)
+		c.add(chkSame, tooLate, report.StatusSkip, "%v", iterate.ErrDeadline)
+	case err != nil:
 		c.add(chkSerial, "", report.StatusFail, "%v", err)
-	} else {
+	default:
 		c.liveServers(w, servers)
 	}
 	c.liveChildren(w)
 	c.liveTargets(w)
+}
+
+// late reports whether err may only be for lack of time, and so says nothing of the
+// zone. The errors of a Walker are text; what fails when the time is over is not judged.
+func (c *run) late(err error) bool {
+	var none *iterate.NotDelegatedError // an answer
+	return err != nil && !errors.As(err, &none) && c.limit.Over()
+}
+
+// unasked tells how many were left out for lack of time.
+func (c *run) unasked(ck check, n int, what string) {
+	if n > 0 {
+		c.add(ck, tooLate, report.StatusSkip, "%d %s not asked: %v", n, what, iterate.ErrDeadline)
+	}
 }
 
 func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
@@ -71,12 +111,15 @@ func (c *run) liveParent(w *iterate.Walker, cut *iterate.Cut) {
 	keys := c.at[c.zone][dnsmsg.TypeDNSKEY]
 	match, entry, known := vouched(c.zone, ds, keys)
 	ck := chkParent
-	if err == nil && !known {
+	if c.late(err) {
+		c.add(chkParent, "DS", report.StatusSkip, "%v", iterate.ErrDeadline)
+	} else if err == nil && !known {
 		c.add(chkParent, "DS", report.StatusSkip, "a digest of the DS is not supported here")
 	} else {
 		compared = append(compared, fmt.Sprintf("%d DS", len(ds)))
 	}
 	switch {
+	case c.late(err):
 	case err != nil:
 		bad.add("no DS answer: %v", err)
 	case !known:
@@ -154,8 +197,13 @@ func lookupSet(w *iterate.Walker, servers []iterate.Server, name string, typ uin
 func (c *run) liveServers(w *iterate.Walker, servers []iterate.Server) {
 	var bad issues
 	var current []iterate.Server
+	unasked := 0
 	for _, s := range servers {
 		data, err := lookup(w, []iterate.Server{s}, c.zone, dnsmsg.TypeSOA)
+		if c.late(err) {
+			unasked++
+			continue
+		}
 		if err != nil || len(data) != 1 {
 			bad.add("%s: no SOA: %v", s, err)
 			continue
@@ -170,7 +218,14 @@ func (c *run) liveServers(w *iterate.Walker, servers []iterate.Server) {
 			current = append(current, s)
 		}
 	}
-	c.settle(chkSerial, report.StatusWarn, bad, fmt.Sprintf("%d servers", len(servers)))
+	if n := len(servers) - unasked; n > 0 || unasked == 0 {
+		c.settle(chkSerial, report.StatusWarn, bad, fmt.Sprintf("%d servers", n))
+	}
+	c.unasked(chkSerial, unasked, "server(s)")
+	if len(current) == 0 && unasked > 0 {
+		c.add(chkSame, tooLate, report.StatusSkip, "%v", iterate.ErrDeadline)
+		return
+	}
 	if len(current) == 0 {
 		c.add(chkSame, "", report.StatusSkip, "no server has this version of the zone")
 		return
@@ -185,11 +240,13 @@ func (c *run) liveServers(w *iterate.Walker, servers []iterate.Server) {
 	if total > maxLiveSets {
 		todo = todo[:maxLiveSets]
 	}
-	faults := make([]string, len(todo))
+	faults, late := make([]string, len(todo)), make([]bool, len(todo))
 	pool.Run(len(todo), liveConcurrency, func(i int) {
 		s := todo[i]
 		data, err := lookup(w, current[i%len(current):i%len(current)+1], s.Name, s.Type)
 		switch {
+		case c.late(err):
+			late[i] = true
 		case err != nil:
 			faults[i] = fmt.Sprintf("%s: %v", s, err)
 		case contents(s.Type, data) != contents(s.Type, s.Data):
@@ -197,16 +254,24 @@ func (c *run) liveServers(w *iterate.Walker, servers []iterate.Server) {
 		}
 	})
 	var diff issues
-	for _, f := range faults {
+	unasked = 0
+	for i, f := range faults {
 		if f != "" {
 			diff.add("%s", f)
 		}
+		if late[i] {
+			unasked++
+		}
 	}
-	detail := fmt.Sprintf("%d sets", len(todo))
-	if total > len(todo) {
+	asked := len(todo) - unasked
+	detail := fmt.Sprintf("%d sets", asked)
+	if total > asked {
 		detail += fmt.Sprintf(" of %d", total)
 	}
-	c.settle(chkSame, report.StatusFail, diff, detail)
+	if asked > 0 || unasked == 0 {
+		c.settle(chkSame, report.StatusFail, diff, detail)
+	}
+	c.unasked(chkSame, unasked, "set(s)")
 }
 
 func contents(typ uint16, data [][]byte) string {
@@ -225,25 +290,45 @@ func contents(typ uint16, data [][]byte) string {
 func (c *run) liveChildren(w *iterate.Walker) {
 	var bad issues
 	ck := chkChildren.citing(report.None("RFC 1034 §4.2.1")) // until a DS is wrong
-	asked, total, unknown := 0, 0, 0
+	asked, total, unknown, unasked := 0, 0, 0, 0
 	for _, n := range c.names {
 		if !c.cuts[n] || c.hidden(n) {
 			continue
 		}
-		if total++; asked == maxLiveNames {
+		if total++; asked+unasked == maxLiveNames {
+			continue
+		}
+		if c.limit.Over() {
+			unasked++
 			continue
 		}
 		asked++
 		cut := &iterate.Cut{Zone: n}
 		for _, d := range c.get(n, dnsmsg.TypeNS) {
-			cut.NS = append(cut.NS, targetOf(dnsmsg.TypeNS, d))
+			if len(cut.NS) < iterate.MaxNS { // the zone may come from others, in a transfer
+				cut.NS = append(cut.NS, targetOf(dnsmsg.TypeNS, d))
+			}
+		}
+		// What was not finished in time does not count as asked.
+		late := func(err error) bool {
+			if !c.late(err) {
+				return false
+			}
+			asked--
+			unasked++
+			return true
 		}
 		servers, err := w.Servers(cut, 4)
+		if late(err) {
+			continue
+		}
 		if err != nil {
 			bad.add("%s: %v", n, err)
 			continue
 		}
-		if _, err := lookup(w, servers, n, dnsmsg.TypeSOA); err != nil {
+		if _, err := lookup(w, servers, n, dnsmsg.TypeSOA); late(err) {
+			continue
+		} else if err != nil {
 			bad.add("%s: %v", n, err)
 			continue
 		}
@@ -254,6 +339,7 @@ func (c *run) liveChildren(w *iterate.Walker) {
 		keys, err := lookupSet(w, servers, n, dnsmsg.TypeDNSKEY)
 		match, entry, known := vouched(n, ds, keys)
 		switch {
+		case late(err):
 		case err != nil:
 			bad.add("%s: no DNSKEY: %v", n, err)
 		case !known:
@@ -270,7 +356,10 @@ func (c *run) liveChildren(w *iterate.Walker) {
 		if bad.count == 0 {
 			ck = chkChildren
 		}
-		c.settle(ck, report.StatusFail, bad, fmt.Sprintf("%d of %d", asked, total))
+		if asked > 0 {
+			c.settle(ck, report.StatusFail, bad, fmt.Sprintf("%d of %d", asked, total))
+		}
+		c.unasked(chkChildren, unasked, "delegation(s)")
 		if unknown > 0 {
 			c.add(chkChildren, "DS", report.StatusSkip, "%d with a DS whose digest is not supported here", unknown)
 		}
@@ -280,7 +369,7 @@ func (c *run) liveChildren(w *iterate.Walker) {
 func (c *run) liveTargets(w *iterate.Walker) {
 	var bad issues
 	seen := map[string]bool{}
-	asked := 0
+	asked, unasked := 0, 0
 	for _, n := range c.names {
 		if c.hidden(n) {
 			continue
@@ -288,12 +377,16 @@ func (c *run) liveTargets(w *iterate.Walker) {
 		for _, typ := range []uint16{dnsmsg.TypeNS, dnsmsg.TypeMX, dnsmsg.TypeSRV, dnsmsg.TypeCNAME} {
 			for _, d := range c.get(n, typ) {
 				t := targetOf(typ, d)
-				if t == "." || dnsmsg.SubdomainOf(t, c.zone) || seen[t] || asked == maxLiveNames {
+				if t == "." || dnsmsg.SubdomainOf(t, c.zone) || seen[t] || asked+unasked == maxLiveNames {
 					continue
 				}
 				seen[t] = true
-				asked++
 				h, err := w.Addresses(t)
+				if c.late(err) {
+					unasked++
+					continue
+				}
+				asked++
 				var none *iterate.NotDelegatedError
 				switch {
 				case err != nil && !errors.As(err, &none):
@@ -309,4 +402,5 @@ func (c *run) liveTargets(w *iterate.Walker) {
 	if asked > 0 {
 		c.settle(chkOutsiders, report.StatusWarn, bad, fmt.Sprintf("%d names", asked))
 	}
+	c.unasked(chkOutsiders, unasked, "name(s)")
 }

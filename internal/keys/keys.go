@@ -119,7 +119,9 @@ func Resolver(srv answer.Server) Asker {
 
 func reply(server, name string, typ uint16, m *dnsmsg.Message, err error) Reply {
 	r := Reply{Server: server, Msg: m}
-	if err != nil {
+	if errors.Is(err, iterate.ErrDeadline) {
+		r.Err = err // fetch tells it from the faults of the server
+	} else if err != nil {
 		r.Err = errors.New(client.DescribeErr(err))
 	} else if issues := m.ResponseIssues(name, typ); len(issues) > 0 {
 		r.Err = errors.New("invalid response: " + strings.Join(issues, "; "))
@@ -140,6 +142,7 @@ type Config struct {
 	// 2 in what to give to the registry.
 	Digests []uint8
 	Now     time.Time
+	Limit   *iterate.Limit // of the whole run, for Ask too; nil for none
 }
 
 // Info describes a published key.
@@ -172,9 +175,17 @@ func (c *run) add(ck check, name string, st report.Status, format string, a ...a
 	c.r.Add(report.Result{ID: ck.ID, Group: ck.Group, Check: ck.Title, Name: name, Status: st, Detail: fmt.Sprintf(format, a...), RFC: ck.Ref.RFC, Level: ck.Ref.Level})
 }
 
+// ask is Ask until the time is over: a hostile zone chooses how long it takes.
+func (c *run) ask(zone, name string, typ uint16) ([]Reply, error) {
+	if c.cfg.Limit.Over() {
+		return nil, iterate.ErrDeadline
+	}
+	return c.cfg.Ask(zone, name, typ)
+}
+
 // fetch asks all servers and returns the most common set, comparing them.
 func (c *run) fetch(zone string, typ uint16, same check) (set *dnssec.RRset, answered bool, err error) {
-	replies, err := c.cfg.Ask(zone, c.zone, typ)
+	replies, err := c.ask(zone, c.zone, typ)
 	if err != nil {
 		return nil, false, err
 	}
@@ -185,7 +196,13 @@ func (c *run) fetch(zone string, typ uint16, same check) (set *dnssec.RRset, ans
 	}
 	groups := map[string]*group{}
 	var failed []string
+	unasked := 0
 	for _, r := range replies {
+		if errors.Is(r.Err, iterate.ErrDeadline) {
+			err = r.Err
+			unasked++
+			continue
+		}
 		if r.Err != nil {
 			err = r.Err
 			failed = append(failed, r.Server+": "+r.Err.Error())
@@ -241,6 +258,8 @@ func (c *run) fetch(zone string, typ uint16, same check) (set *dnssec.RRset, ans
 		c.add(same, what, report.StatusFail, "%d server(s) say %s, but %s", len(best.servers), tags(best.set), strings.Join(others, "; "))
 	case len(failed) > 0:
 		c.add(same, what, report.StatusWarn, "%s", strings.Join(failed, "; "))
+	case unasked > 0:
+		c.add(same, what, report.StatusSkip, "%d of %d servers not asked: %v", unasked, len(replies), iterate.ErrDeadline)
 	case len(replies) == 1:
 		c.add(same, what, report.StatusSkip, "only one server was asked")
 	default:
@@ -392,7 +411,7 @@ func (c *run) parent() (string, error) {
 	// The closest ancestor with an SOA at its top is the parent.
 	for n := len(labels) - 1; n > 0; n-- {
 		name := strings.Join(labels[len(labels)-n:], ".")
-		replies, err := c.cfg.Ask(name, name, dnsmsg.TypeSOA)
+		replies, err := c.ask(name, name, dnsmsg.TypeSOA)
 		var none *iterate.NotDelegatedError
 		if errors.As(err, &none) {
 			continue

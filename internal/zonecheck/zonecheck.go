@@ -11,6 +11,7 @@ import (
 
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/dnssec"
+	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/report"
 	"dnstoolkit/internal/version"
 	"dnstoolkit/internal/zonefile"
@@ -100,6 +101,7 @@ type run struct {
 	at    map[string]map[uint16]*dnssec.RRset
 	cuts  map[string]bool // delegations
 	soa   *dnsmsg.SOA
+	limit *iterate.Limit // of the questions of live
 }
 
 // issues collects what is wrong for one check.

@@ -48,7 +48,13 @@ confere só se essa assinatura existe, não a sua validade; para isso há o [`dn
 Zonas com uma chave só, ou sem nenhuma com SEP, são aceitas.
 
 Flags próprias: `-axfr`, `-tsig`, `-tsig-file`, `-live`, `-root`, `-port`, `-print`, `-record`,
-`-expires`, `-no-include` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
+`-expires`, `-no-include`, `-max-time` e `-strict`. As de conexão são as do [`dns-query`](DNS-QUERY.md).
+
+Com `-live`, `-max-time` (padrão `10m`) limita todas as perguntas aos servidores, contadas a partir da
+primeira: a transferência e as conferências locais não gastam o prazo. O que faltou sai `SKIP`, com o
+nome `time limit` e a quantidade, nunca como falha da zona, e não muda o código de saída, nem com
+`-strict`. O que já tinha sido achado continua valendo. Cada consulta de `-live` espera 3 s;
+`-timeout` vale para a transferência.
 
 Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
 

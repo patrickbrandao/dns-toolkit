@@ -152,3 +152,51 @@ func TestServersWithoutEDNS(t *testing.T) {
 		t.Errorf("with DO=1: %+v", res)
 	}
 }
+
+// Wherever the time ends, nothing else is asked, and what is missing is not a fault.
+func TestLimit(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		for _, name := range []string{"www.good.test", "www.outside.test"} {
+			for late := 0; ; late++ {
+				cfg := lab(name, dnsmsg.TypeA)
+				cfg.First, cfg.Parallel, cfg.Limit = first, 1, iterate.NewLimit(time.Hour)
+				ex, asked := cfg.Exchange, 0
+				cfg.Exchange = func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+					if asked++; asked == late {
+						defer cfg.Limit.End()
+					}
+					return ex(addr, transport, spec)
+				}
+				if late == 0 {
+					cfg.Limit.End()
+				}
+				res := Run(cfg)
+				if asked < late { // it ended before
+					if res.Outcome != Answer || res.TimedOut || len(res.Problems) != 0 || late < 3 {
+						t.Errorf("%s in time: %+v", name, res)
+					}
+					break
+				}
+				if asked != late {
+					t.Errorf("%s, late=%d: %d questions", name, late, asked)
+				}
+				for _, s := range res.Steps {
+					for _, r := range s.Responses {
+						if r.Outcome == Failed || r.Outcome == Lame {
+							t.Errorf("%s, late=%d: %+v", name, late, r)
+						}
+					}
+				}
+				// The last answer may come just in time.
+				if res.Outcome != Answer && (res.Outcome != Failed || !res.TimedOut) {
+					t.Errorf("%s, late=%d: %+v", name, late, res)
+				}
+				for _, p := range res.Problems {
+					if !strings.Contains(p, iterate.ErrDeadline.Error()) && !strings.HasPrefix(p, "no server of zone") {
+						t.Errorf("%s, late=%d: %s", name, late, p)
+					}
+				}
+			}
+		}
+	}
+}

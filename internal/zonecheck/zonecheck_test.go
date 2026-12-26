@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -573,4 +574,89 @@ func runChecked(t *testing.T, cfg Config) *report.Report {
 	r := Run(cfg)
 	reporttest.Results(t, r.Results)
 	return r
+}
+
+// Wherever the time ends, what was not asked is SKIP, and what was already found stays.
+func TestLiveLimit(t *testing.T) {
+	ds := func(zone, seed string) string {
+		k := dnssec.NewSigner(seed, time.Now(), time.Now()).Key
+		sum, _ := dnsmsg.DSDigest(zone, k.Raw, 2)
+		return fmt.Sprintf("%s. DS %d %d 2 %X\n", zone, k.Tag, k.Algorithm, sum)
+	}
+	// The zone test of the lab, with its key and the signature of it.
+	const top = "$TTL 300\n@ SOA ns hostmaster 1 7200 3600 1209600 3600\n@ NS ns\nns A 127.0.0.2\n"
+	signer := dnssec.NewSigner("test", time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	key := dnsmsg.RR{Name: "test", Type: dnsmsg.TypeDNSKEY, Class: dnsmsg.ClassIN, TTL: 300, Data: signer.Key.Raw}
+	sig := signKeys(t, []dnsmsg.RR{key}, "test", signer)
+	delegation := func(name string) string {
+		return fmt.Sprintf("%[1]s NS ns1.%[1]s\n%[1]s NS ns2.%[1]s\nns1.%[1]s A 127.0.1.1\nns2.%[1]s A 127.0.2.1\n", name)
+	}
+	healthy := top + delegation("good") + ds("good.test", "child") + delegation("mismatch") + "outside NS ns1.plain\n" + delegation("plain")
+	for name, text := range map[string]string{
+		"healthy": healthy,
+		"faulty":  healthy + "@ TXT new\n@ MX 0 a.root.\n@ MX 1 none.root.\n" + delegation("badds") + ds("badds.test", "rogue") + "alone NS ns1.alone\nns1.alone A 127.0.9.9\n",
+	} {
+		records, errs := zonefile.Parse(strings.NewReader(text), "zone", "test", false)
+		records = append(records, wrap([]dnsmsg.RR{key, sig})...)
+		full := ""
+		for late := -1; ; late++ {
+			limit, ex := iterate.NewLimit(time.Hour), mockdns.LabExchange()
+			var mu sync.Mutex
+			asked := 0
+			exchange := func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				if limit.Over() { // it was on its way
+					return nil, 0, iterate.ErrDeadline
+				}
+				if asked++; asked == late {
+					defer limit.End()
+				}
+				return ex(addr, transport, spec)
+			}
+			if late == 0 {
+				limit.End()
+			}
+			r := runChecked(t, Config{Zone: "test", Records: records, Errors: errs, Live: &Live{limit: limit, Walker: &iterate.Walker{Exchange: exchange,
+				Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}}}}})
+			live, skipped := "", 0
+			for _, x := range r.Results {
+				if x.Group != groupLive {
+					continue
+				}
+				switch x.Status {
+				case report.StatusFail, report.StatusWarn:
+					if live += x.ID + " "; late >= 0 && !strings.Contains(full, x.ID) {
+						t.Errorf("%s, late=%d: %s %s", name, late, x.ID, x.Detail)
+					}
+					if strings.Contains(x.Detail, iterate.ErrDeadline.Error()) {
+						t.Errorf("%s, late=%d: a fault for lack of time: %s", name, late, x.Detail)
+					}
+				case report.StatusPass:
+					if strings.HasPrefix(x.Detail, "0 ") {
+						t.Errorf("%s, late=%d: PASS without asking: %s %s", name, late, x.ID, x.Detail)
+					}
+				case report.StatusSkip:
+					if strings.Contains(x.Detail, iterate.ErrDeadline.Error()) {
+						skipped++
+					}
+				}
+			}
+			if late < 0 {
+				if full = live; (name == "healthy") != (full == "") || skipped > 0 {
+					t.Fatalf("%s in time: %q, %d skipped", name, full, skipped)
+				}
+				continue
+			}
+			if asked < late { // it ended before
+				if live != full || skipped > 0 || late < 12 {
+					t.Errorf("%s in time: %q, %d questions", name, live, asked)
+				}
+				break
+			}
+			if late < 10 && skipped == 0 {
+				t.Errorf("%s, late=%d: nothing says that the time ended", name, late)
+			}
+		}
+	}
 }

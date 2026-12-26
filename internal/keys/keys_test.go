@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -287,4 +288,44 @@ func runChecked(t *testing.T, cfg Config) (*report.Report, Outcome) {
 	r, out := Run(cfg)
 	reporttest.Results(t, r.Results)
 	return r, out
+}
+
+// Wherever the time ends, nothing else is asked, and what is missing is not a fault.
+func TestLimit(t *testing.T) {
+	for late := 0; ; late++ {
+		limit, ex := iterate.NewLimit(time.Hour), mockdns.LabExchange()
+		var mu sync.Mutex
+		asked, keys := 0, 0
+		exchange := func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if limit.Over() { // it was on its way
+				return nil, 0, iterate.ErrDeadline
+			}
+			if spec.Type == dnsmsg.TypeDNSKEY {
+				keys++
+			}
+			if asked++; asked == late {
+				defer limit.End()
+			}
+			return ex(addr, transport, spec)
+		}
+		if late == 0 {
+			limit.End()
+		}
+		r, _ := runChecked(t, Config{Zone: "good.test", Limit: limit, Ask: Authoritative(&iterate.Walker{Exchange: limit.Exchanger(exchange),
+			Roots: []iterate.Server{{Name: "root", Addr: netip.MustParseAddr(mockdns.LabRoot)}}})})
+		if r.Summary.Fail+r.Summary.Warn != 0 {
+			t.Errorf("late=%d: %s", late, summary(r))
+		}
+		if (keys == 0) != (r.Inconclusive != "") || (keys == 0) != (r.Find("keys.present").Status == report.StatusSkip) {
+			t.Errorf("late=%d, %d answers with keys: %q, %s", late, keys, r.Inconclusive, summary(r))
+		}
+		if asked < late { // it ended before
+			if late < 8 || r.Find("cds.state").Status != report.StatusInfo {
+				t.Errorf("in time: %d questions, %s", asked, summary(r))
+			}
+			return
+		}
+	}
 }

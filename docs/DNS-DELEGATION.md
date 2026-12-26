@@ -90,8 +90,9 @@ Comandos usados: `zonemaster-cli --json --no-raw --level=NOTICE -- <zona>` e
   como não testados. Ter um endereço IPv6 não basta: um servidor raiz precisa responder.
 - Listas com mais de 64 servidores, do pai ou da própria zona, não são seguidas, só 32 endereços
   por servidor são usados, e a busca do endereço de um servidor para depois de 100 buscas
-  encadeadas ou cerca de 1 minuto. Com muitos servidores mudos, a verificação ainda pode levar
-  dezenas de minutos.
+  encadeadas ou cerca de 1 minuto. Não há um limite para a execução inteira: numa zona feita para
+  isso, com muitos servidores mudos, a verificação pode levar horas. Ctrl-C a encerra na hora; em
+  scripts, limite o tempo por fora, por exemplo com `timeout 10m`.
 - `ns.recursion` olha só o bit RA; não tenta resolver nomes de terceiros.
 - Quando o servidor do pai também serve a zona, a delegação não pode ser vista
   separadamente, e as comparações entre pai e zona são puladas.

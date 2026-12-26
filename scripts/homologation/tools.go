@@ -34,6 +34,7 @@ func toolCases() []testCase {
 		{tool: "dns-query", name: "reverso igual ao do arpaname, e opções EDNS", run: queryOptions},
 		{tool: "dns-query", name: "-subnet igual ao +subnet do dig", internet: true, slow: true, run: querySubnet},
 		{tool: "dns-trace", name: "caminho desde a raiz do laboratório", only: "docker", why: noContainer, run: traceLab},
+		{tool: "dns-trace", name: "-max-time encerra a execução sem concluir", run: traceDeadline},
 		{tool: "dns-trace", name: "resposta final igual à do dig +trace", internet: true, slow: true, run: traceReal},
 		{tool: "dns-update", name: "-test com e sem a chave", run: updateTest},
 		{tool: "dns-update", name: "mesmo efeito que o nsupdate", run: updateNsupdate},
@@ -45,9 +46,11 @@ func toolCases() []testCase {
 		{tool: "dns-validate", name: "veredito igual ao do delv em zonas reais", internet: true, slow: true, limit: 4 * time.Minute, run: validateReal},
 		{tool: "dns-keys", name: "DS iguais aos do dnssec-dsfromkey", run: keysDS},
 		{tool: "dns-keys", name: "hashes iguais aos do nsec3hash", run: keysNSEC3},
+		{tool: "dns-keys", name: "-max-time encerra a execução sem concluir", run: keysDeadline},
 		{tool: "dns-keys", name: "âncora e chaves da raiz", internet: true, slow: true, run: keysRoot},
 		{tool: "dns-zonecheck", name: "aceita e recusa como named-checkzone", run: zoneCheckzone},
 		{tool: "dns-zonecheck", name: "aceita e recusa como dnssec-verify", run: zoneVerify},
+		{tool: "dns-zonecheck", name: "-max-time encerra o -live sem acusar a zona", run: zoneDeadline},
 		{tool: "dns-zonecheck", name: "forma canônica igual à do named-compilezone", run: zoneCompile},
 		{tool: "dns-capture", name: "dnstap igual ao do dnstap-read", run: captureDnstap},
 		{tool: "dns-capture", name: "captura ao vivo de consultas do dig", only: "docker", why: "só funciona no Linux", run: captureLive},
@@ -201,6 +204,13 @@ func traceLab(c *C) {
 	}
 	c.exit(c.run("dns-trace", "-root", net4+"10", "missing.homolog.test"), 0)
 	c.note("mesmos passos do dig +trace, e NXDOMAIN")
+}
+
+func traceDeadline(c *C) {
+	res := c.run("dns-trace", "-max-time", "1ns", "-root", "127.0.0.1", "-port", "9", "www.homolog.test")
+	c.check(res.code == 1 && strings.Contains(res.out, "not known: the time limit") && !strings.Contains(res.out, "no authoritative answer"), "%s", res)
+	c.exit(c.run("dns-trace", "-max-time", "0s", "www.homolog.test"), 2)
+	c.note("nada é perguntado depois do prazo, e nada sai como falha")
 }
 
 func traceReal(c *C) {
@@ -476,6 +486,19 @@ func onlySilent(r report) bool {
 	return r.Inconclusive != "" || r.status("keys.consistent", "") == "WARN"
 }
 
+func keysDeadline(c *C) {
+	for _, from := range [][]string{{"-root", "127.0.0.1", "-port", "9"}, {"-server", c.t.r.udp()}} {
+		res := c.run("dns-keys", append(from, "-json", "-max-time", "1ns", "homolog.test")...)
+		var r report
+		c.exit(res, 1)
+		if c.decode(res, &r) {
+			c.check(len(r.Results) == 1 && r.status("keys.present", "") == "SKIP" && strings.Contains(res.out, "time limit of the whole run"), "%s", res)
+		}
+	}
+	c.exit(c.run("dns-keys", "-max-time", "0s", "homolog.test"), 2)
+	c.note("da raiz e com -server: inconclusivo, sem falhas")
+}
+
 func keysRoot(c *C) {
 	// The root servers lose some queries, of dig too.
 	const attempts = 3
@@ -597,6 +620,21 @@ func zoneVerify(c *C) {
 		}
 	}
 	c.note("%d zonas com NSEC e NSEC3, %d aceitas pelos dois", len(zones), good)
+}
+
+func zoneDeadline(c *C) {
+	o := opts{dir: c.tempDir()}
+	ours, _ := c.share(o, "live.zone", goodZone+"sub NS ns.sub\nns.sub A 192.0.2.9\n@ MX 10 mail.example.\n")
+	res := c.runWith(o, "dns-zonecheck", "-json", "-live", "-max-time", "1ns", "-root", "127.0.0.1", "-port", "9", "z.test", ours)
+	var r report
+	c.exit(res, 0)
+	if c.decode(res, &r) {
+		for _, id := range []string{"live.parent", "live.serial", "live.records", "live.children", "live.targets"} {
+			c.check(r.status(id, "") == "SKIP", "%s is %s", id, r.status(id, ""))
+		}
+	}
+	c.exit(c.runWith(o, "dns-zonecheck", "-live", "-max-time", "0s", "z.test", ours), 2)
+	c.note("tudo o que faltou perguntar sai SKIP")
 }
 
 func zoneCompile(c *C) {

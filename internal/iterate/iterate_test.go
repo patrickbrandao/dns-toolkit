@@ -278,3 +278,24 @@ func TestUntil(t *testing.T) {
 		t.Errorf("%d queries after the deadline", asked)
 	}
 }
+
+func TestLimit(t *testing.T) {
+	asked := 0
+	ex := func(netip.Addr, string, client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+		asked++
+		return nil, 0, nil
+	}
+	ask := func(l *Limit) error {
+		_, _, err := l.Exchanger(ex)(netip.Addr{}, "udp", client.QuerySpec{})
+		return err
+	}
+	var none *Limit
+	l := NewLimit(time.Hour)
+	if none.Over() || l.Over() || ask(none) != nil || ask(l) != nil || asked != 2 {
+		t.Errorf("in time: %d questions", asked)
+	}
+	l.End()
+	if !l.Over() || !errors.Is(ask(l), ErrDeadline) || !errors.Is(ask(NewLimit(-time.Second)), ErrDeadline) || asked != 2 {
+		t.Errorf("too late: %d questions", asked)
+	}
+}

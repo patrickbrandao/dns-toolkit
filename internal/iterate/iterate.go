@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"dnstoolkit/internal/client"
@@ -59,9 +60,28 @@ var ErrDeadline = errors.New("the time limit of the whole run is over")
 
 // Until is ex until deadline, and then asks nothing. The limits of each query and of
 // each name do not bound a run, because a hostile zone chooses how many there are.
-func Until(deadline time.Time, ex Exchanger) Exchanger {
+func Until(deadline time.Time, ex Exchanger) Exchanger { return (&Limit{end: deadline}).Exchanger(ex) }
+
+// Limit is the time that a whole run may take. A nil one never ends.
+type Limit struct {
+	end  time.Time
+	over atomic.Bool
+}
+
+// NewLimit starts counting now.
+func NewLimit(d time.Duration) *Limit { return &Limit{end: time.Now().Add(d)} }
+
+// End makes the time be over at once.
+func (l *Limit) End() { l.over.Store(true) }
+
+// Over reports whether the time is over. The errors of a Walker are only text, so
+// this tells what was not known for lack of time from what is wrong.
+func (l *Limit) Over() bool { return l != nil && (l.over.Load() || !time.Now().Before(l.end)) }
+
+// Exchanger is ex until the time is over, and then asks nothing.
+func (l *Limit) Exchanger(ex Exchanger) Exchanger {
 	return func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
-		if !time.Now().Before(deadline) {
+		if l.Over() {
 			return nil, 0, ErrDeadline
 		}
 		return ex(addr, transport, spec)

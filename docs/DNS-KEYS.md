@@ -28,7 +28,7 @@ Chaves privadas nunca são lidas; de `-dir` só interessam os `K*.key`.
 
 Flags próprias: `-server` (um resolvedor em vez dos autoritativos), `-anchor`, `-file` (pode
 repetir), `-digests` (padrão `2,4`), `-dir`, `-period` (padrão `90d`), `-offline`,
-`-nsec3hash`, `-root`, `-port` e `-strict`. As de conexão são as do
+`-nsec3hash`, `-root`, `-port`, `-max-time` e `-strict`. As de conexão são as do
 [`dns-query`](DNS-QUERY.md).
 
 Saída em texto, JSON ou JSON Lines, com ou sem cores: [Formatos de saída](SAIDA.md).
@@ -37,6 +37,10 @@ Chaves sem suporte, como as de Ed448 ou de RSA com expoente de mais de 31 bits, 
 assinaturas não são conferidas: o resultado é `SKIP`, não falha. O mesmo vale para um DS com
 digest que não seja SHA-1, SHA-256 ou SHA-384. Um DS com SHA-1 não vale quando há outro com SHA-256
 (RFC 4509 §3) ou, pelo mesmo motivo, SHA-384. `-digests` escolhe também o DS mostrado para as chaves de uma zona.
+
+`-timeout` vale por consulta; `-max-time` (padrão `10m`) vale para todas as consultas da execução, porque é
+a zona quem escolhe quantas são necessárias. Depois do prazo nada mais é perguntado. Sem as chaves, o
+resultado é inconclusivo; com elas, o que faltava do DS, do CDS e do CDNSKEY sai `SKIP`, nunca como falha.
 
 Códigos de saída: `0` = conferido, mesmo com achados; `1` = nada pôde ser conferido, ou há
 falha ou aviso com `-strict`; `2` = erro de uso.

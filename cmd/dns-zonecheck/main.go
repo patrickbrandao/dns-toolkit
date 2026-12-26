@@ -53,10 +53,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		noInclude = a.Bool("no-include", false, "refuse $INCLUDE")
 		live      = a.Bool("live", false, "compare with the servers of the zone, its parent and its delegations")
 		roots     = a.String("root", "", "with -live, comma-separated root server addresses (default: the Internet root)")
+		maxTime   = a.Duration("max-time", 10*time.Minute, "with -live, time limit for all its questions; what is left is skipped")
 		port      = a.Int("port", 53, "with -live, port of every nameserver, for labs")
 	)
 	if code, stop := a.Parse(args); stop {
 		return code
+	}
+	if *maxTime <= 0 {
+		return a.Fail("-max-time must be positive")
 	}
 	if *record != "" {
 		return checkRecord(a, *record)
@@ -91,7 +95,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return a.Fail("%v", err)
 		}
-		cfg.Live = &zonecheck.Live{Walker: &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, 3*time.Second), IPv6: iterate.UseIPv6(*roots)}}
+		cfg.Live = &zonecheck.Live{MaxTime: *maxTime, Walker: &iterate.Walker{Roots: rootServers, Exchange: iterate.NetExchanger(*port, 3*time.Second), IPv6: iterate.UseIPv6(*roots)}}
 	}
 
 	switch file := a.Arg(1); {

@@ -43,6 +43,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		port    = a.Int("port", 53, "port of every nameserver, for labs")
 		noIPv6  = a.Bool("4", false, "do not query nameservers over IPv6")
 		timeout = a.Duration("timeout", 3*time.Second, "timeout per DNS query")
+		maxTime = a.Duration("max-time", 10*time.Minute, "time limit for the whole run")
 		first   = a.Bool("first", false, "stop at the first server that answers in each zone")
 		dnssec  = a.Bool("dnssec", false, "ask for DNSSEC records too")
 		strict  = a.Bool("strict", false, "exit 1 when any server had a problem")
@@ -64,8 +65,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return a.Fail("invalid record type %q", a.Arg(1))
 		}
 	}
-	if *port < 1 || *port > 65535 || *timeout <= 0 {
-		return a.Fail("the port or the timeout is invalid")
+	if *port < 1 || *port > 65535 || *timeout <= 0 || *maxTime <= 0 {
+		return a.Fail("the port or a time limit is invalid")
 	}
 	rootServers, err := iterate.ParseRoots(*roots)
 	if err != nil {
@@ -73,7 +74,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	res := trace.Run(trace.Config{
 		Name: name, Type: typ, Roots: rootServers, First: *first, DO: *dnssec,
-		Exchange: iterate.NetExchanger(*port, *timeout), IPv6: !*noIPv6 && iterate.UseIPv6(*roots),
+		Exchange: iterate.NetExchanger(*port, *timeout), IPv6: !*noIPv6 && iterate.UseIPv6(*roots), Limit: iterate.NewLimit(*maxTime),
 	})
 	if a.JSON() {
 		ok := a.WriteJSON(struct {
@@ -106,6 +107,8 @@ func printText(p *ui.Printer, w io.Writer, res *trace.Result) {
 				text = "no records of this type"
 			case trace.NoName:
 				text = "the name does not exist"
+			case trace.NotAsked:
+				status, text = report.StatusSkip, r.Detail
 			case trace.Lame:
 				status, text = report.StatusWarn, r.Detail
 			default:
@@ -133,6 +136,10 @@ func printText(p *ui.Printer, w io.Writer, res *trace.Result) {
 	case trace.NoName:
 		fmt.Fprintln(w, p.Mark(report.StatusPass, fmt.Sprintf("zone %s says the name does not exist", dnsmsg.Dotted(res.Zone))))
 	default:
+		if res.TimedOut {
+			fmt.Fprintln(w, p.Mark(report.StatusSkip, "not known: the time limit of the whole run is over (see -max-time)"))
+			return
+		}
 		fmt.Fprintln(w, p.Mark(report.StatusFail, "no authoritative answer"))
 	}
 }

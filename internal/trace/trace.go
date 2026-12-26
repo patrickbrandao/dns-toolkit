@@ -24,8 +24,9 @@ const (
 	Answer   = "answer"
 	NoData   = "nodata"
 	NoName   = "nxdomain"
-	Lame     = "lame"   // does not serve the zone it should
-	Failed   = "failed" // no valid response
+	Lame     = "lame"      // does not serve the zone it should
+	Failed   = "failed"    // no valid response
+	NotAsked = "not-asked" // the time for the whole run was over
 )
 
 // Config describes a trace.
@@ -38,6 +39,7 @@ type Config struct {
 	First    bool // ask only the first server that gives a usable response
 	DO       bool
 	Parallel int
+	Limit    *iterate.Limit // of the whole run; nil for none
 }
 
 // Response is what one server said.
@@ -71,28 +73,42 @@ type Result struct {
 	Zone     string   `json:"zone"`    // where it ended
 	Records  []string `json:"records,omitempty"`
 	Problems []string `json:"problems,omitempty"`
+	TimedOut bool     `json:"timed_out,omitempty"` // some server was not asked, for lack of time
 }
 
 const maxSteps = 32
 
 // Run traces cfg.Name.
 func Run(cfg Config) *Result {
-	res := &Result{Name: dnsmsg.LowerName(cfg.Name), Type: dnsmsg.TypeName(cfg.Type), Outcome: Failed}
+	res := &Result{Name: dnsmsg.LowerName(cfg.Name), Type: dnsmsg.TypeName(cfg.Type), Outcome: Failed, Zone: ".", Steps: []Step{}}
+	cfg.Exchange = cfg.Limit.Exchanger(cfg.Exchange)
 	walker := &iterate.Walker{Roots: cfg.Roots, Exchange: cfg.Exchange, IPv6: cfg.IPv6}
 	problem := func(format string, a ...any) { res.Problems = append(res.Problems, fmt.Sprintf(format, a...)) }
 	zone, servers := ".", cfg.Roots
 	var missing []Response
 	for len(res.Steps) < maxSteps {
+		if cfg.Limit.Over() {
+			problem("%s: not asked: %v", zone, iterate.ErrDeadline)
+			res.TimedOut = true
+			return res
+		}
 		step := Step{Zone: zone, Responses: append(ask(cfg, zone, servers), missing...)}
 		res.Steps, res.Zone = append(res.Steps, step), zone
 		votes := map[string]int{}
+		unasked := 0
 		for _, r := range step.Responses {
 			switch r.Outcome {
+			case NotAsked:
+				unasked++
 			case Failed, Lame:
 				problem("%s: %s: %s", zone, name(r), r.Detail)
 			default:
 				votes[r.key]++
 			}
+		}
+		if unasked > 0 {
+			problem("%s: %d server(s) not asked: %v", zone, unasked, iterate.ErrDeadline)
+			res.TimedOut = true
 		}
 		if len(votes) == 0 {
 			problem("no server of zone %s gave a usable response", zone)
@@ -141,6 +157,10 @@ func Run(cfg Config) *Result {
 			}
 			host, err := walker.Addresses(h)
 			if usable(host.Addrs) {
+				continue
+			}
+			if cfg.Limit.Over() {
+				missing = append(missing, Response{Server: h, Outcome: NotAsked, Detail: iterate.ErrDeadline.Error()})
 				continue
 			}
 			switch {
@@ -214,6 +234,9 @@ func ask(cfg Config, zone string, servers []iterate.Server) []Response {
 }
 
 func classify(m *dnsmsg.Message, err error, zone string, cfg Config) Response {
+	if errors.Is(err, iterate.ErrDeadline) {
+		return Response{Outcome: NotAsked, Detail: err.Error()}
+	}
 	if err != nil {
 		return Response{Outcome: Failed, Detail: client.DescribeErr(err)}
 	}
