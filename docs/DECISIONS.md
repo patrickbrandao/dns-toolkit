@@ -22,3 +22,19 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
 - **Rever se:** validações legítimas passarem de 10 minutos, ou se for calculado que `dns-keys`,
   `dns-trace`, `dns-propagation` ou `dns-zonecheck -live`, que usam a mesma busca desde a raiz,
   também podem ficar presos por muito tempo.
+
+## DEC-002 — 2026-12-25 — `-stop-on-latency` também para por silêncio, e só por silêncio
+
+- **Situação:** vigente
+- **Tarefa:** 027-STOP-ON-LATENCY-SEM-CANARIO-NAO-VE-SERVIDOR-MUDO
+- **Contexto:** uma consulta perdida não tem latência; sem `-canary`, a trava do `dns-resolver-burn`
+  não via um servidor que parou de responder.
+- **Opções consideradas:** contar cada perda como latência infinita no p99 (uma perda de 1% pararia
+  o teste, e para isso existe `-stop-on-loss`); parar com 20 perdas depois da última resposta, sem
+  olhar quando foram enviadas (uma perda parcial no fim de uma rajada pararia o teste, porque ela só
+  é percebida um `-timeout` depois); contar só o que foi enviado depois da última resposta.
+- **Decisão:** parar quando 20 ou mais consultas enviadas depois da última resposta válida se perdem
+  e o silêncio passa do limite. A parada demora cerca de um `-timeout` a mais, e perda parcial não a
+  aciona.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** a demora de um `-timeout` for grande demais num uso real.

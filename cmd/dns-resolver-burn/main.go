@@ -125,7 +125,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		maxLoss        = a.Float64("max-loss", 100, "exit 1 when loss percentage exceeds this threshold")
 		stopOnLoss     = a.Float64("stop-on-loss", 0, "auto-stop when loss percentage exceeds this threshold (0 = off)")
 		stopOnServfail = a.Float64("stop-on-servfail", 0, "auto-stop when SERVFAIL+REFUSED percentage exceeds this threshold (0 = off)")
-		stopOnLatency  = a.Duration("stop-on-latency", 0, "auto-stop when p99 or canary latency exceeds this duration, or two canary probes in a row fail (0 = off)")
+		stopOnLatency  = a.Duration("stop-on-latency", 0, "auto-stop when p99 or canary latency exceeds this duration, the server stops answering, or two canary probes in a row fail (0 = off)")
 
 		// Safety
 		yes = a.Bool("yes", false, "confirm that you may stress-test a server outside private networks")

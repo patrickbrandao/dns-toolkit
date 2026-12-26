@@ -598,6 +598,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 			defer ticker.Stop()
 			win := &window{since: start}
 			past := recent{{at: start}}
+			quiet := silence{at: start, wait: cfg.lossDelay()}
 			for tick := 1; ; tick++ {
 				select {
 				case <-runCtx.Done():
@@ -615,7 +616,9 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 					// without a fault, the former hardly changes.
 					done := snap.Answered + snap.Timeouts + snap.NetErrors + snap.Invalid
 					bad := snap.Rcodes["SERVFAIL"] + snap.Rcodes["REFUSED"]
-					last := past.add(totals{at: now, done: done, answered: snap.Answered, bad: bad})
+					sums := totals{at: now, done: done, answered: snap.Answered, bad: bad}
+					last := past.add(sums)
+					lost, silent := quiet.add(sums)
 					if cfg.StopOnLoss > 0 && !cfg.NoRecv && snap.Sent >= 20 && done >= 20 {
 						if snap.loss > cfg.StopOnLoss {
 							triggerStop(fmt.Sprintf("loss %.2f%% exceeded -stop-on-loss %.2f%%", snap.LossPercent, cfg.StopOnLoss))
@@ -641,6 +644,12 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 						limitMS := float64(cfg.StopOnLatency) / float64(time.Millisecond)
 						if !cfg.NoRecv && snap.Latency.P99 > limitMS && snap.Answered >= 10 {
 							triggerStop(fmt.Sprintf("p99 latency %.2f ms exceeded -stop-on-latency %s", snap.Latency.P99, cfg.StopOnLatency))
+							return
+						}
+						// Lost queries have no latency, so a server that stops
+						// answering would not look slow.
+						if !cfg.NoRecv && lost >= breakerSample && silent > cfg.StopOnLatency {
+							triggerStop(fmt.Sprintf("the last %d queries had no valid answer, with -stop-on-latency %s", lost, cfg.StopOnLatency))
 							return
 						}
 						if canary != nil && snap.CanaryLatMS > limitMS {
@@ -1385,6 +1394,40 @@ func (r *recent) add(t totals) totals {
 	*r = list
 	first := list[0]
 	return totals{at: first.at, done: t.done - first.done, answered: t.answered - first.answered, bad: t.bad - first.bad}
+}
+
+// silence follows how long, and for how many queries, there has been no answer.
+type silence struct {
+	at             time.Time // the last look that found new answers
+	settled        time.Time // from then on, what is lost was sent after at
+	answered, done uint64
+	wait           time.Duration
+}
+
+// add returns how many queries sent since the last answer were lost, and how long
+// ago that answer was. A query counts as lost only after a while, so those lost right
+// after an answer may have been sent before it: they are a partial loss, as at the end
+// of a burst.
+func (s *silence) add(t totals) (lost uint64, quiet time.Duration) {
+	if t.answered > s.answered {
+		s.at, s.settled, s.answered = t.at, t.at.Add(s.wait), t.answered
+	}
+	if !t.at.After(s.settled) {
+		s.done = t.done
+	}
+	return t.done - s.done, t.at.Sub(s.at)
+}
+
+// lossDelay is how long a query without an answer may take to count as lost.
+func (c *Config) lossDelay() time.Duration {
+	d := c.Server.Client.Timeout
+	if d <= 0 {
+		d = 2 * time.Second
+	}
+	if !c.PersistentUDP() {
+		d *= 2 // to connect, and to exchange
+	}
+	return d + breakerPeriod
 }
 
 // percent is 0 when whole is too small to judge.

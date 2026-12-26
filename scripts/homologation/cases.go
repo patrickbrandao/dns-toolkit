@@ -81,6 +81,7 @@ func cases() []testCase {
 		testCase{tool: "dns-bench", name: "BIND nos quatro transportes", alone: true, run: benchBIND},
 		testCase{tool: "dns-bench", name: "limites, -yes e Ctrl-C", run: benchLimits},
 		testCase{tool: "dns-resolver-burn", name: "contagem, water-torture e fire-and-forget com canário", alone: true, run: burnCountAndProfiles},
+		testCase{tool: "dns-resolver-burn", name: "-stop-on-latency para num servidor mudo", run: burnSilence},
 		testCase{tool: "dns-resolver-burn", name: "BIND nos quatro transportes, -yes e Ctrl-C", run: burnBINDAndSafety},
 		testCase{tool: "dns-amp-scan", name: "resolvedor e autoritativos BIND, tamanhos conferidos com o dig", run: ampScanBIND},
 		testCase{tool: "dns-amp-scan", name: "resolvedor aberto simulado, limites e -yes", run: ampScanLimits},

@@ -129,7 +129,7 @@ Requer `-qps > 0`. Ajuda a avaliar como defesas dinâmicas (RRL, `ratelimit` do 
 | `-interval` | `0` | Telemetria periódica (`stderr` em texto, `line=interval` em `-jsonl`) |
 | `-canary`, `-canary-name` | `0`, 1º nome | Sonda canário independente para medir saúde real sob carga extrema |
 | `-max-loss` | `100` | Sai com 1 se a perda (%), sem arredondar, passar deste valor |
-| `-stop-on-loss`, `-stop-on-servfail`, `-stop-on-latency` | `0` | Disjuntores de parada automática, avaliados a cada 250 ms ou menos. A perda e o SERVFAIL são medidos no teste inteiro e nos últimos 10 s: basta um passar do limite. Com `-no-recv`, só `-stop-on-latency`, e ele exige `-canary`. Com `-canary`, `-stop-on-latency` também para após duas sondas seguidas sem resposta. Por UDP, ele não pode passar de `-timeout` |
+| `-stop-on-loss`, `-stop-on-servfail`, `-stop-on-latency` | `0` | Disjuntores de parada automática, avaliados a cada 250 ms ou menos. A perda e o SERVFAIL são medidos no teste inteiro e nos últimos 10 s: basta um passar do limite. `-stop-on-latency` olha o p99 das respostas que chegaram e também para quando 20 ou mais consultas enviadas depois da última resposta se perdem e o silêncio passa do limite, o que só se percebe cerca de um `-timeout` depois; perda parcial é com `-stop-on-loss`. Com `-no-recv`, só `-stop-on-latency`, e ele exige `-canary`. Com `-canary`, `-stop-on-latency` também para após duas sondas seguidas sem resposta. Por UDP, ele não pode passar de `-timeout` |
 | `-timeout`, `-insecure`, `-tls-server-name`, `-ca`, `-pin`, `-source`, `-4`, `-6` | — | Opções de conexão comuns |
 | `-tsig`, `-tsig-file` | — | Assinatura TSIG |
 | `-yes` | `false` | Confirma estresse fora de redes privadas |

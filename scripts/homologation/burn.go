@@ -50,6 +50,21 @@ func burnCountAndProfiles(c *C) {
 	}
 }
 
+// burnSilence stops the load on a server that no longer answers: here, a port where
+// nothing listens.
+func burnSilence(c *C) {
+	o := c.run("dns-resolver-burn", "-json", "-qps", "200", "-duration", "20s", "-timeout", "500ms", "-stop-on-latency", "200ms", c.t.a.host+":9", "example.test")
+	var r struct {
+		burnResult
+		StopReason string `json:"stop_reason"`
+	}
+	c.exit(o, 1)
+	if c.decode(o, &r) {
+		c.check(strings.Contains(r.StopReason, "had no valid answer") && r.Answered == 0 && r.Sent < 2000, "%s", o)
+		c.note("parou depois de %d consultas sem resposta, em vez de 4000", r.Sent)
+	}
+}
+
 func burnBINDAndSafety(c *C) {
 	r := c.t.r
 	for _, s := range []string{r.udp(), r.tcp(), r.tls(), r.url()} {

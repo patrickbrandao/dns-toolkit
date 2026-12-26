@@ -707,6 +707,82 @@ func TestBreakersWithoutAnswers(t *testing.T) {
 	}
 }
 
+// Lost queries have no latency, so the p99 alone does not see a silent server.
+func TestLatencyBreakerSeesSilence(t *testing.T) {
+	// answers says whether the nth query is answered.
+	server := func(answers func(n int) bool) string {
+		pc, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { pc.Close() })
+		go func() {
+			buf := make([]byte, 2048)
+			for i := 0; ; i++ {
+				n, from, err := pc.ReadFromUDPAddrPort(buf)
+				if err != nil {
+					return
+				}
+				if answers(i) {
+					buf[2] |= 0x80 // QR
+					_, _ = pc.WriteToUDPAddrPort(buf[:n], from)
+				}
+			}
+		}()
+		return pc.LocalAddr().String()
+	}
+	for name, tc := range map[string]struct {
+		server string
+		change func(*Config)
+		stops  bool
+	}{
+		"later than -timeout": {slowServer(t, 3*time.Second), nil, true},
+		"closed port":         {"127.0.0.1:1", nil, true},
+		"closed TCP port":     {"tcp://127.0.0.1:1", nil, true},
+		"stops answering":     {server(func(n int) bool { return n < 200 }), nil, true},
+		"one in five lost":    {server(func(n int) bool { return n%5 != 0 }), func(c *Config) { c.Duration = 2 * time.Second }, false},
+		// The queries lost in the burst count as such after its last answer.
+		"loss in a burst": {server(func(n int) bool { return n%5 != 0 }), func(c *Config) { c.Count, c.QPS, c.Duration = 900, 1000, 0 }, false},
+	} {
+		target, err := answer.ParseServer(tc.server, 400*time.Millisecond, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 200, Duration: 10 * time.Second, Workers: 1, StopOnLatency: 100 * time.Millisecond}
+		if tc.change != nil {
+			tc.change(&cfg)
+		}
+		res, err := Run(context.Background(), cfg)
+		if err != nil || strings.Contains(res.StopReason, "had no valid answer") != tc.stops || !tc.stops && res.StopReason != "" {
+			t.Errorf("%s: stopped by %q after %.1f s, %v", name, res.StopReason, res.Seconds, err)
+		}
+	}
+}
+
+func TestSilence(t *testing.T) {
+	start := time.Now()
+	s := silence{at: start, wait: 2 * time.Second}
+	for i, c := range []struct {
+		at             float64
+		answered, done uint64
+		lost           uint64
+		quiet          float64
+	}{
+		{0.5, 0, 0, 0, 0.5},
+		{1, 0, 30, 30, 1}, // nothing was ever answered
+		{2, 100, 130, 0, 0},
+		{3, 100, 170, 0, 1}, // sent before the last answer
+		{4, 100, 180, 0, 2},
+		{4.5, 100, 200, 20, 2.5},
+		{5, 101, 230, 0, 0},
+	} {
+		lost, quiet := s.add(totals{at: start.Add(time.Duration(c.at * float64(time.Second))), answered: c.answered, done: c.done})
+		if lost != c.lost || quiet != time.Duration(c.quiet*float64(time.Second)) {
+			t.Errorf("look %d: %d lost in %s", i, lost, quiet)
+		}
+	}
+}
+
 // One lost probe is not enough to stop the run.
 func TestOneLostCanary(t *testing.T) {
 	var probes atomic.Int64
