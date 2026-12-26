@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/version"
 )
 
@@ -66,6 +67,7 @@ func cases() []testCase {
 		testCase{tool: "dns-monitor", name: "contínuo: queda, volta e todos os destinos", slow: true, run: monitorContinuous},
 		testCase{tool: "dns-monitor", name: "syslog local", only: "mac", why: "não há soquete de syslog no contêiner", run: monitorLocalSyslog},
 		testCase{tool: "dns-delegation", name: "zona correta e zona divergente no BIND, por IPv4 e IPv6", only: "docker", why: noContainer, run: delegationBIND},
+		testCase{tool: "dns-delegation", name: "TCP que só devolve erro é aviso", only: "mac", why: "a zona fica em 127.0.0.1", run: delegationTCP},
 		testCase{tool: "dns-delegation", name: "16 zonas do laboratório", only: "docker", why: noLab, run: delegationLab},
 		testCase{tool: "dns-delegation", name: "zona real com DNSSEC quebrado e zona inexistente", internet: true, slow: true, limit: 4 * time.Minute, run: delegationBroken},
 		testCase{tool: "dns-compare", name: "valores iguais aos do dig em 14 tipos", run: compareDig},
@@ -650,6 +652,38 @@ func delegationBIND(c *C) {
 	o = c.run("dns-delegation", "-json", "-root", root, "absent.test")
 	c.exit(o, 1)
 	c.note("DS e assinaturas do dnssec-signzone aceitos; 4 endereços, 2 deles IPv6")
+}
+
+// delegationTCP checks a zone in a server that refuses everything over TCP. The same
+// server has the parent zone.
+func delegationTCP(c *C) {
+	zones, err := mockdns.NewAuthority(
+		mockdns.Zone{Name: "test", Records: "@ SOA ns1.test h.test 1 7200 3600 1209600 60\n@ NS ns1.test\nns1.test A 127.0.0.1\nz.test NS ns1.z.test\nns1.z.test A 127.0.0.1"},
+		mockdns.Zone{Name: "z.test", Records: "@ SOA ns1.z.test h.z.test 1 7200 3600 1209600 60\n@ NS ns1.z.test\nns1.z.test A 127.0.0.1"})
+	if !c.check(err == nil, "%v", err) {
+		return
+	}
+	s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: zones.Handle, Faults: mockdns.Faults{RefuseTCP: true}})
+	if !c.check(err == nil, "%v", err) {
+		return
+	}
+	defer s.Stop()
+	_, port, _ := net.SplitHostPort(s.UDPAddr)
+	for _, x := range []struct {
+		code   int
+		status string
+		args   []string
+	}{{0, "WARN", nil}, {1, "WARN", []string{"-strict"}}, {1, "FAIL", []string{"-profile", "icann-rst"}}} {
+		o := c.run("dns-delegation", append(x.args, "-json", "-root", "127.0.0.1", "-port", port, "z.test")...)
+		var r report
+		c.exit(o, x.code)
+		if c.decode(o, &r) {
+			c.want(r, "PASS", "", "ns.udp", "ns.authoritative")
+			c.want(r, x.status, "", "ns.tcp")
+			c.check(strings.Contains(o.out, "over TCP: server answered REFUSED"), "%s", o)
+		}
+	}
+	c.note("saída 0 com aviso, 1 com -strict e com icann-rst")
 }
 
 // delegationLab checks the finding each lab zone was built to show.

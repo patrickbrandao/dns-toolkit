@@ -145,3 +145,19 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   SKIP continua SKIP.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** quem usa vários `-dane` sem `-strict` esperar saída 1 com um só inalcançável.
+
+## DEC-009 — 2026-12-25 — `ns.tcp` do `dns-delegation` é aviso quando o TCP só devolve erro
+
+- **Situação:** vigente
+- **Tarefa:** 036-DNS-DELEGATION-APROVA-TCP-QUE-SO-DEVOLVE-ERRO
+- **Contexto:** `ns.tcp`, obrigatório, passava com qualquer resposta bem formada, até REFUSED ou SERVFAIL,
+  e o erro não aparecia. A DEC-005 decidiu o caso igual só para o `dns-compliance`.
+- **Opções consideradas:** FAIL e saída 1, como o RCODE de erro por UDP em `ns.authoritative` (mudaria a
+  saída padrão, e um erro passageiro reprovaria a delegação); WARN com veredito inconclusivo, como na
+  DEC-005 (aqui um inconclusivo sai com 1 e esconderia o resultado da zona por causa de um servidor); WARN.
+- **Decisão:** WARN em `ns.tcp`, com o motivo, só quando o servidor tem autoridade por UDP e, por TCP, dá
+  RCODE de erro, AA=0 ou resposta sem o SOA. O veredito e o código de saída padrão não mudam; `-strict` e o
+  perfil `icann-rst` reprovam. Quem recusa nos dois transportes continua com FAIL em `ns.authoritative`, e
+  uma resposta malformada por TCP continua FAIL em `ns.tcp`.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** quem usa o programa em CI precisar que o caso reprove sem `-strict`.

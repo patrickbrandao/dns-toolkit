@@ -41,6 +41,7 @@ type probe struct {
 	udpErr, tcpErr error
 	udpLat, tcpLat time.Duration
 	lame           string // why it is not authoritative, "" when it is
+	tcpLame        string // the same over TCP, only when it is over UDP
 	silent         bool   // no answer over any transport
 	ra             bool
 	soa            dnsmsg.SOA
@@ -352,26 +353,36 @@ func (c *run) probe(p *probe) {
 		return
 	}
 	p.ra = m.RA()
-	p.lame = "no SOA record for the zone in the answer"
-	switch {
-	case m.ExtRcode() != dnsmsg.RcodeNoError:
-		p.lame = "server answered " + m.ExtendedRcodeName()
-	case !m.AA():
-		p.lame = "answer is not authoritative (AA=0)"
-	default:
-		for _, rr := range m.Answers {
-			if rr.Type == dnsmsg.TypeSOA && dnsmsg.EqualName(rr.Name, c.zone) {
-				if soa, err := m.ParseSOA(rr); err == nil {
-					p.soa, p.lame = soa, ""
-				}
-			}
-		}
-	}
+	p.soa, p.lame = c.authority(m)
 	if p.lame == "" {
+		if tcp != nil {
+			_, p.tcpLame = c.authority(tcp)
+		}
 		if m, _, err := ask(transport, dnsmsg.TypeNS); err == nil {
 			p.ns = iterate.Hosts(m, m.Answers, c.zone)
 		}
 	}
+}
+
+// authority returns the SOA of the zone in m, or why m does not show that the server
+// is authoritative.
+func (c *run) authority(m *dnsmsg.Message) (soa dnsmsg.SOA, lame string) {
+	lame = "no SOA record for the zone in the answer"
+	switch {
+	case m.ExtRcode() != dnsmsg.RcodeNoError:
+		lame = "server answered " + m.ExtendedRcodeName()
+	case !m.AA():
+		lame = "answer is not authoritative (AA=0)"
+	default:
+		for _, rr := range m.Answers {
+			if rr.Type == dnsmsg.TypeSOA && dnsmsg.EqualName(rr.Name, c.zone) {
+				if s, err := m.ParseSOA(rr); err == nil {
+					soa, lame = s, ""
+				}
+			}
+		}
+	}
+	return soa, lame
 }
 
 func (c *run) reportProbes() {
@@ -386,7 +397,13 @@ func (c *run) reportProbes() {
 			add(c.r, ck, name, report.StatusPass, "", lat)
 		}
 		answered(chkUDP, p.udpErr, p.udpLat)
-		answered(chkTCP, p.tcpErr, p.tcpLat)
+		if p.tcpLame != "" {
+			ck := chkTCP
+			ck.Ref = report.None("RFC 1035 §4.1.1") // the transport works, the answer does not
+			add(c.r, ck, name, report.StatusWarn, "over TCP: "+p.tcpLame+"; over UDP the server is authoritative", p.tcpLat)
+		} else {
+			answered(chkTCP, p.tcpErr, p.tcpLat)
+		}
 		if p.silent {
 			add(c.r, chkAuthoritative, name, report.StatusSkip, "the server did not answer", 0)
 			continue

@@ -334,3 +334,61 @@ func TestTooManyNameserversInTheZone(t *testing.T) {
 		}
 	}
 }
+
+// A server that serves the zone over UDP and only answers with errors over TCP is not
+// one that works over TCP, whatever the profile calls it.
+func TestTCPWithoutAuthority(t *testing.T) {
+	const pass, fail, warn = report.StatusPass, report.StatusFail, report.StatusWarn
+	rcode := func(code uint16) func(*dnsmsg.Message) {
+		return func(m *dnsmsg.Message) { m.Flags, m.Answers, m.Authorities = m.Flags&^0x40f|code, nil, nil }
+	}
+	const aa = 0x400
+	for name, tc := range map[string]struct {
+		transports string
+		change     func(*dnsmsg.Message)
+		tcp, auth  report.Status
+		detail     string
+	}{
+		"REFUSED":         {"tcp", rcode(dnsmsg.RcodeRefused), warn, pass, "over TCP: server answered REFUSED; over UDP"},
+		"SERVFAIL":        {"tcp", rcode(dnsmsg.RcodeServFail), warn, pass, "answered SERVFAIL"},
+		"AA=0":            {"tcp", func(m *dnsmsg.Message) { m.Flags &^= aa }, warn, pass, "AA=0"},
+		"no SOA":          {"tcp", func(m *dnsmsg.Message) { m.Answers = nil }, warn, pass, "no SOA"},
+		"malformed":       {"tcp", func(m *dnsmsg.Message) { m.Questions = nil }, fail, pass, "invalid response"},
+		"REFUSED in both": {"udp tcp", rcode(dnsmsg.RcodeRefused), pass, fail, ""},
+		"REFUSED in UDP":  {"udp", rcode(dnsmsg.RcodeRefused), pass, fail, ""},
+	} {
+		for _, prof := range []string{"", "zonemaster", "icann-rst"} {
+			cfg := labConfig("good.test")
+			want := tc.tcp
+			if prof != "" {
+				p, err := profile.Find(prof)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.Profile = p
+				if want != pass {
+					want = map[string]report.Status{"zonemaster": warn, "icann-rst": fail}[prof]
+				}
+			}
+			ex := cfg.Exchange
+			cfg.Exchange = func(addr netip.Addr, transport string, spec client.QuerySpec) (*dnsmsg.Message, time.Duration, error) {
+				m, lat, err := ex(addr, transport, spec)
+				if err == nil && addr.String() == "127.0.2.1" && strings.Contains(tc.transports, transport) && spec.Type == dnsmsg.TypeSOA && !spec.EDNS {
+					tc.change(m)
+				}
+				return m, lat, err
+			}
+			r := runChecked(t, cfg)
+			got, auth := find(r, "ns.tcp", "ns2"), find(r, "ns.authoritative", "ns2")
+			if got.Status != want || auth.Status != tc.auth || !strings.Contains(got.Detail, tc.detail) || r.Inconclusive != "" {
+				t.Errorf("%s, profile %q: %s %q, authoritative %s, %q", name, prof, got.Status, got.Detail, auth.Status, r.Inconclusive)
+			}
+			if other := find(r, "ns.tcp", "ns1"); other.Status != pass {
+				t.Errorf("%s: the other server is %s", name, other.Status)
+			}
+			if tc.tcp == warn && prof == "" && (r.ExitCode(false) != 0 || r.ExitCode(true) != 1) {
+				t.Errorf("%s: exit codes %d and %d", name, r.ExitCode(false), r.ExitCode(true))
+			}
+		}
+	}
+}

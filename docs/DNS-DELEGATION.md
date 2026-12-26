@@ -43,7 +43,7 @@ e não há IPv6 aqui); `2` = erro de uso.
 | `ns.address` | O nome de cada servidor tem endereço | RFC 1034 §4.2.1 | sim |
 | `ns.cname` | O nome do servidor é um CNAME (só aparece quando é) | RFC 2181 §10.3 | não |
 | `ns.ipv6` | Servidores com IPv6 | RFC 3596 | não |
-| `ns.udp`, `ns.tcp` | Cada endereço responde por UDP e por TCP | RFC 1035 §4.2.1, RFC 7766 §5 | sim |
+| `ns.udp`, `ns.tcp` | Cada endereço responde por UDP e por TCP; é aviso quando o servidor tem autoridade por UDP e, por TCP, só dá erro ou resposta sem autoridade | RFC 1035 §4.2.1, RFC 7766 §5 | sim |
 | `ns.authoritative` | Cada servidor responde com autoridade (não é *lame*) | RFC 1912 §2.8 | sim |
 | `ns.recursion` | O servidor não anuncia recursão | RFC 5358 | não |
 | `consistency.parent-child` | Pai e zona listam os mesmos servidores | RFC 1034 §4.2.2 | não |

@@ -200,7 +200,7 @@ the result goes against the cited section.
 | `ns.cname` | NONE | RFC 2181 §10.3 | "must not" in lower case, without RFC 2119 |
 | `ns.ipv6` | NONE | RFC 3596 | only informs |
 | `ns.udp` | MUST | RFC 1035 §4.2.1, RFC 7766 §5 | implementations MUST support both UDP and TCP |
-| `ns.tcp` | MUST | RFC 7766 §5 | authoritative servers MUST support TCP |
+| `ns.tcp` | MUST, NONE | RFC 7766 §5 | authoritative servers MUST support TCP; NONE when TCP answers, but without authority for a zone that the server has over UDP (RFC 1035 §4.1.1) |
 | `ns.authoritative` | NONE | RFC 1912 §2.8 | before RFC 2119 |
 | `ns.recursion` | SHOULD | RFC 5358 §4 | SHOULD NOT offer recursion to external networks |
 | `consistency.parent-child` | NONE | RFC 1034 §4.2.2 | before RFC 2119 |
