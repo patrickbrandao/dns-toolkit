@@ -32,6 +32,7 @@ type Faults struct {
 	AlwaysOPT     bool          // send an OPT record to clients without EDNS
 	ClearDO       bool          // do not copy the DO bit to the answer
 	OpenResolver  bool          // answer about names outside the zone, instead of REFUSED
+	RefuseTCP     bool          // answer REFUSED over every transport but UDP
 }
 
 // FaultNames describes the values that ParseFaults accepts, in display order.
@@ -52,6 +53,7 @@ var FaultNames = [][2]string{
 	{"always-opt", "send an OPT record also to clients without EDNS"},
 	{"clear-do", "do not copy the DO bit of the query"},
 	{"open-resolver", "resolve any name for anyone, with large answers"},
+	{"refuse-tcp", "answer REFUSED over every transport but UDP"},
 }
 
 // ParseFaults reads a comma-separated list such as "drop=20,delay=50ms".
@@ -110,6 +112,8 @@ func ParseFaults(s string) (Faults, error) {
 			f.ClearDO = true
 		case "open-resolver":
 			f.OpenResolver = true
+		case "refuse-tcp":
+			f.RefuseTCP = true
 		default:
 			return Faults{}, fmt.Errorf("unknown fault %q", name)
 		}

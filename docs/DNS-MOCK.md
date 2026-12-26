@@ -47,6 +47,7 @@ menos onde indicado, e podem ser combinadas.
 | `always-opt` | Manda OPT também a quem não usa EDNS |
 | `clear-do` | Não copia o bit DO da consulta para a resposta |
 | `open-resolver` | Resolve qualquer nome para qualquer um, com dados inventados e respostas grandes |
+| `refuse-tcp` | Responde REFUSED em todos os transportes, menos UDP |
 
 **Não exponha o `dns-mock` à internet.** Mesmo sem falhas simuladas, ele responde a qualquer
 um com mensagens até 38 vezes maiores que a pergunta (`signed.example.test`, DNSKEY). Com

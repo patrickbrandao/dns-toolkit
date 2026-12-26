@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -209,6 +210,59 @@ func TestAnswersToOtherQuestions(t *testing.T) {
 	})
 	wantResult(t, r, "transport.dot", report.StatusWarn, "other.test")
 	wantResult(t, r, "transport.tcp-reuse", report.StatusWarn, "other.test")
+	wantResult(t, r, "transport.tcp", report.StatusFail, "other.test")
+	if r.ExitCode(false) != 1 {
+		t.Errorf("exit code %d", r.ExitCode(false))
+	}
+}
+
+// After TC=1, only an answer to the question is "the full response".
+func TestTCPAfterTruncation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		change   func(m *dnsmsg.Message)
+		tcp      report.Status // transport.tcp
+		after    report.Status // protocol.truncation-tcp
+		detail   string
+		verdict  report.Verdict
+		exitCode int
+	}{
+		{"NODATA", func(m *dnsmsg.Message) {}, report.StatusPass, report.StatusPass, "full response", report.VerdictCompliant, 0},
+		{"SERVFAIL", func(m *dnsmsg.Message) { m.Flags |= dnsmsg.RcodeServFail }, report.StatusWarn, report.StatusWarn, "SERVFAIL", report.VerdictInconclusive, 0},
+		{"QR=0", func(m *dnsmsg.Message) { m.Flags &^= dnsmsg.FlagQR }, report.StatusFail, report.StatusFail, "QR bit", report.VerdictNonCompliant, 1},
+		{"other question", func(m *dnsmsg.Message) { m.Questions[0].Name = "other.test" }, report.StatusFail, report.StatusFail, "other.test", report.VerdictNonCompliant, 1},
+	} {
+		handler := func(change func(*dnsmsg.Message)) func(*dnsmsg.Message) *dnsmsg.Message {
+			return func(q *dnsmsg.Message) *dnsmsg.Message {
+				m := reply(q, dnsmsg.RcodeNoError)
+				m.Questions = slices.Clone(m.Questions)
+				change(m)
+				return m
+			}
+		}
+		// The mock does not tell the transports apart, so each has a server, on one port.
+		udp, err := mockdns.Start(mockdns.Options{UDP: true, Handler: handler(func(*dnsmsg.Message) {}), Faults: mockdns.Faults{Truncate: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, port := splitHostPort(t, udp.UDPAddr)
+		tcp, err := mockdns.Start(mockdns.Options{TCP: true, TCPPort: port, Handler: handler(tc.change)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/", Timeout: 2 * time.Second, Names: []string{"a.test"}, Types: []uint16{1}, Samples: 1})
+		udp.Stop()
+		tcp.Stop()
+		if res := r.Find("transport.tcp"); res == nil || res.Status != tc.tcp {
+			t.Errorf("%s: %+v", tc.name, res)
+		}
+		if res := r.Find("protocol.truncation-tcp"); res == nil || res.Status != tc.after || !strings.Contains(res.Detail, tc.detail) {
+			t.Errorf("%s: %+v", tc.name, res)
+		}
+		if r.Verdict() != tc.verdict || r.ExitCode(false) != tc.exitCode {
+			t.Errorf("%s: %s, exit code %d", tc.name, r.Verdict(), r.ExitCode(false))
+		}
+	}
 }
 
 // The target of an alias may have only IPv6, or no address at all.
@@ -289,4 +343,18 @@ func TestDoHMethods(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The refusal of EDNS is seen over UDP. A server that only has TCP refuses it too, and
+// with only the header, which is not an invalid response.
+func TestTCPWithoutEDNS(t *testing.T) {
+	srv, err := mockdns.Start(mockdns.Options{TCP: true, Faults: mockdns.Faults{RejectEDNS: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	host, port := splitHostPort(t, srv.TCPAddr)
+	r := runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/", Timeout: 200 * time.Millisecond, Names: []string{"example.test"}, Types: []uint16{1}, Samples: 1})
+	wantResult(t, r, "transport.udp", report.StatusFail, "")
+	wantResult(t, r, "transport.tcp", report.StatusPass, "asked without EDNS")
 }

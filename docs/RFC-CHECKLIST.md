@@ -10,7 +10,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | Check | RFC | Req |
 |---|---|---|
 | UDP query answered; ordinary queries leave EDNS out when the server only answers without it | RFC 1035 §4.2.1, RFC 7766 §5, RFC 6891 §7 | yes |
-| TCP query answered | RFC 1035 §4.2.2, RFC 7766 §5 | yes |
+| TCP query answered, with a valid response to the question; WARN, and an inconclusive verdict, when it is only an error that UDP does not give | RFC 1035 §4.2.2, RFC 7766 §5, RFC 1035 §4.1.1 | yes |
 | Response header QR/opcode/question echo/RCODE | RFC 1035 §4.1.1 | yes |
 | Server answers for the test name (NOERROR/NXDOMAIN, and not only a referral to other servers); otherwise the verdict is inconclusive | RFC 1035 §4.1.1 | no |
 | TCP connection reuse (2 queries, 1 connection) | RFC 7766 §6.2.1 | no |
@@ -27,7 +27,7 @@ default exit code; optional findings are reported but do not fail a run unless
 | Check | RFC | Req |
 |---|---|---|
 | TC=1 when answer exceeds 512-byte buffer | RFC 1035 §4.2.1, RFC 2181 §9 | no (FAIL if violated) |
-| Full answer after TC over TCP | RFC 1035 §4.2.1, RFC 7766 §5 | no |
+| Full answer after TC over TCP, and not an error or an answer to something else | RFC 1035 §4.2.1, RFC 7766 §5, RFC 1035 §4.1.1 | no |
 | ANY minimal answer; INFO when refused | RFC 8482 §3, §4 | no |
 | 0x20 QNAME case echo | draft-vixie-dnsext-dns0x20 (informational) | no |
 
@@ -150,7 +150,7 @@ the result goes against the cited section.
 | `transport.udp` | MUST | RFC 1035 §4.2.1, RFC 7766 §5 | implementations MUST support both UDP and TCP |
 | `transport.header` | NONE | RFC 1035 §4.1.1 | before RFC 2119 |
 | `transport.rcode` | NONE | RFC 1035 §4.1.1, RFC 2308 §2.2 | describes the codes |
-| `transport.tcp` | MUST | RFC 1035 §4.2.2, RFC 7766 §5 | implementations MUST support both UDP and TCP |
+| `transport.tcp` | MUST, NONE | RFC 1035 §4.2.2, RFC 7766 §5 | implementations MUST support both UDP and TCP; NONE when TCP answers, but with an invalid message or only an error (RFC 1035 §4.1.1) |
 | `transport.tcp-reuse` | SHOULD | RFC 7766 §6.2.1 | clients and servers SHOULD support connection reuse |
 | `transport.dot` | MUST, NONE | RFC 7858 §3.1 | a server that supports it MUST listen on port 853; NONE when it is not offered, which is allowed |
 | `transport.dot-alpn` | NONE | RFC 7858 (IANA ALPN registry) | the name comes from the registry |
@@ -161,7 +161,7 @@ the result goes against the cited section.
 | `transport.doh-get-response` | NONE | RFC 1035 §4.1.1 | before RFC 2119 |
 | `transport.recursion` | NONE | RFC 1035 §4.1.1 | only informs |
 | `protocol.truncation` | NONE | RFC 1035 §4.2.1, RFC 2181 §9 | both use the words in lower case, without RFC 2119 |
-| `protocol.truncation-tcp` | MUST | RFC 1035 §4.2.1, RFC 7766 §5 | authoritative servers MUST support TCP, so as not to limit the size of responses |
+| `protocol.truncation-tcp` | MUST, NONE | RFC 1035 §4.2.1, RFC 7766 §5 | authoritative servers MUST support TCP, so as not to limit the size of responses; NONE when TCP answers, but with an invalid message or only an error (RFC 1035 §4.1.1) |
 | `protocol.any` | MAY, NONE | RFC 8482 §4.1 | the server MAY answer with a subset; NONE for answers without records |
 | `protocol.case-echo` | NONE | draft-vixie-dnsext-dns0x20 | only informs |
 | `edns.support` | MUST, NONE | RFC 6891 §6.1.1 | responders MUST include an OPT record when the query has one; NONE when there was no answer to judge, or a FORMERR without OPT, which §7 asks of servers without EDNS |

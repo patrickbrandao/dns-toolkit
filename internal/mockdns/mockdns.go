@@ -435,6 +435,14 @@ func (s *Server) process(raw []byte, udp bool) []byte {
 		return sign(packed)
 	}
 	resp := s.answer(req)
+	if s.faults.RefuseTCP && !udp {
+		refused := &dnsmsg.Message{ID: resp.ID, Flags: dnsmsg.FlagQR | req.Flags&(dnsmsg.FlagRD|0x7800) | dnsmsg.RcodeRefused, Questions: req.Questions}
+		if opt, ok := resp.OPT(); ok {
+			opt.TTL &= 0x00FFFFFF // the RCODE of resp continues here
+			refused.Additionals = []dnsmsg.RR{opt}
+		}
+		resp = refused
+	}
 	packed, err := resp.Pack()
 	if err != nil {
 		return nil

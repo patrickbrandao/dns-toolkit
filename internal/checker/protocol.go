@@ -3,6 +3,7 @@ package checker
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
@@ -46,10 +47,22 @@ func checkTruncation(r *report.Report, c *client.Client, name string) {
 					report.Must("RFC 1035 §4.2.1, RFC 7766 §5"), tlat)
 				return
 			}
+			if issues := tm.ResponseIssues(name, t); len(issues) > 0 {
+				add(r, chkTruncationTCP, name, report.StatusFail,
+					fmt.Sprintf("TC=1 for %s but the response over TCP is invalid: %s", dnsmsg.TypeName(t), strings.Join(issues, "; ")),
+					report.None("RFC 1035 §4.1.1"), tlat)
+				return
+			}
 			if tm.TC() {
 				add(r, chkTruncationTCP, name, report.StatusFail,
 					fmt.Sprintf("TC=1 for %s persists over TCP", dnsmsg.TypeName(t)),
 					report.Must("RFC 1035 §4.2.1, RFC 7766 §5"), tlat)
+				return
+			}
+			if conclusive(m) && !conclusive(tm) {
+				add(r, chkTruncationTCP, name, report.StatusWarn,
+					fmt.Sprintf("TC=1 for %s but TCP answered %s: the full response was not obtained", dnsmsg.TypeName(t), tm.ExtendedRcodeName()),
+					report.None("RFC 1035 §4.1.1"), tlat)
 				return
 			}
 			add(r, chkTruncation, name, report.StatusPass,

@@ -72,3 +72,18 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** outra mudança no formato exigir uma versão 3; nesse caso, decidir até quando a 1 é
   lida.
+
+## DEC-005 — 2026-12-25 — Erro só por TCP deixa o `dns-compliance` inconclusivo, sem reprovar
+
+- **Situação:** vigente
+- **Tarefa:** 029-DNS-COMPLIANCE-APROVA-O-TCP-SEM-CONFERIR-A-RESPOSTA
+- **Contexto:** `transport.tcp`, obrigatório, passava com qualquer resposta, até SERVFAIL ou REFUSED
+  quando o UDP respondia NOERROR.
+- **Opções consideradas:** FAIL e saída 1 (um SERVFAIL passageiro reprovaria o servidor, e o RCODE de
+  erro não reprova o transporte no UDP); WARN com veredito inconclusivo e saída 0.
+- **Decisão:** WARN e inconclusivo, só quando o UDP dá NOERROR ou NXDOMAIN e o TCP dá outro RCODE. Uma
+  resposta malformada, ou de outra pergunta, é FAIL, como `transport.header` no UDP. `-strict` e o
+  perfil `icann-rst` reprovam os dois casos. O servidor que recusa o nome nos dois transportes
+  continua como antes.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** quem usa o programa em CI precisar que o caso reprove sem `-strict`.

@@ -93,7 +93,11 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 	}
 
 	// --- TCP (mandatory, RFC 7766) ----------------------------------------
-	tm, traw, tlat, terr := c.ExchangeTCP(spec)
+	var traw []byte
+	tm, tlat, tcpNoEDNS, terr := client.AskOrdinary(spec, func(q client.QuerySpec) (m *dnsmsg.Message, lat time.Duration, err error) {
+		m, traw, lat, err = c.ExchangeTCP(q)
+		return m, lat, err
+	})
 	tcpOK := terr == nil
 	if terr != nil {
 		add(r, chkTCP, name, report.StatusFail,
@@ -103,8 +107,21 @@ func runTransports(r *report.Report, c *client.Client, cfg Config) {
 		if ans := answerSummary(tm, 3); ans != "" {
 			detail += "; " + ans
 		}
-		add(r, chkTCP, name, report.StatusPass,
-			detail, report.Must("RFC 1035 §4.2.2, RFC 7766 §5"), tlat)
+		if tcpNoEDNS {
+			detail += "; asked without EDNS, which the server does not accept over TCP"
+		}
+		status, ref := report.StatusPass, report.Must("RFC 1035 §4.2.2, RFC 7766 §5")
+		if issues := tm.ResponseIssues(name, dnsmsg.TypeA); len(issues) > 0 {
+			status, ref = report.StatusFail, report.None("RFC 1035 §4.1.1")
+			detail += "; invalid response: " + strings.Join(issues, "; ")
+		} else if udpOK && conclusive(m) && !conclusive(tm) {
+			status, ref = report.StatusWarn, report.None("RFC 1035 §4.1.1")
+			detail += "; over UDP the server answers " + m.ExtendedRcodeName()
+			if r.Inconclusive == "" {
+				r.Inconclusive = fmt.Sprintf("server answered %s for %s over TCP, but %s over UDP", tm.ExtendedRcodeName(), name, m.ExtendedRcodeName())
+			}
+		}
+		add(r, chkTCP, name, status, detail, ref, tlat)
 	}
 
 	// --- TCP connection reuse (recommended, RFC 7766 §6.2.1) --------------
@@ -158,6 +175,13 @@ func checkRcode(r *report.Report, m *dnsmsg.Message, name string) {
 			"RCODE="+rcode+": the server does not answer for this name, so most checks were not exercised",
 			report.None("RFC 1035 §4.1.1"), 0)
 	}
+}
+
+// conclusive reports whether the RCODE is about the name, and not an error of the
+// server.
+func conclusive(m *dnsmsg.Message) bool {
+	rc := m.ExtRcode()
+	return rc == dnsmsg.RcodeNoError || rc == dnsmsg.RcodeNXDomain
 }
 
 func checkTCPReuse(r *report.Report, c *client.Client, name string, edns bool) {

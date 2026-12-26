@@ -387,7 +387,19 @@ func complianceFaults(c *C) {
 	if c.decode(o, &broken) {
 		c.check(broken.Score != nil && *broken.Score < 50, "score %v with a mandatory failure", broken.Score)
 	}
-	c.note("3 defeitos achados; falha obrigatória limita a nota")
+	// TCP that only answers with an error is not TCP that works.
+	e, _, _, _ = c.mock("-fault", "refuse-tcp")
+	args = complianceArgs(e, "-insecure", e.host, "example.test")
+	o = c.run("dns-compliance", args...)
+	var refused report
+	c.exit(o, 0)
+	if c.decode(o, &refused) {
+		c.want(refused, "PASS", "", "transport.udp")
+		c.want(refused, "WARN", "", "transport.tcp")
+		c.check(refused.Verdict == "inconclusive", "verdict for TCP with REFUSED: %q", refused.Verdict)
+	}
+	c.exit(c.run("dns-compliance", append([]string{"-strict"}, args...)...), 1)
+	c.note("3 defeitos achados; falha obrigatória limita a nota; TCP que só recusa: inconclusivo")
 }
 
 // mockFaults checks with dig that the faults are what they say.
@@ -395,6 +407,7 @@ func mockFaults(c *C) {
 	for fault, tc := range map[string]struct{ args, want, not string }{
 		"servfail":       {"", "status: SERVFAIL", ""},
 		"refused":        {"+tcp", "status: REFUSED", ""},
+		"refuse-tcp":     {"+tcp", "status: REFUSED", "192.0.2.20"},
 		"truncate":       {"+ignore", " tc ", "192.0.2.20"},
 		"badvers":        {"+noednsnegotiation", "status: BADVERS", ""},
 		"unknown-flag":   {"+ednsflags=0x40", "status: FORMERR", ""},
@@ -418,7 +431,7 @@ func mockFaults(c *C) {
 		c.check(strings.Contains(out, tc.want) && (tc.not == "" || !strings.Contains(out, tc.not)), "%s: %s", fault, clip(out))
 	}
 	c.exit(c.run("dns-mock", "-fault", "nope"), 2)
-	c.note("13 falhas vistas pelo dig")
+	c.note("15 falhas vistas pelo dig")
 }
 
 func mockDig(c *C) {
