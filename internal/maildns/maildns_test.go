@@ -13,6 +13,7 @@ import (
 	"dnstoolkit/internal/lookup"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 )
 
 const key1024 = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC5N3lnvvrYgPCRSoqn+awTpE+iGYcKBPpo8HHbcFfCIIV10Hwo4PhCoGZSaKVHOjDm4yefKXhQjM7iKzEPuBatE7O47hAx1CJpNuIdLxhILSbEmbMxJrJAG0HZVn8z6EAoOHZNaPHmK2h4UUrjOG8zA5BHfzJf7tGwI+K619fFUwIDAQAB"
@@ -176,12 +177,10 @@ func TestCheck(t *testing.T) {
 	status := func(cfg Config) (map[string]string, *report.Report, Found) {
 		cfg.Resolver = resolver(t)
 		rep, found := Check(context.Background(), cfg)
+		reporttest.Results(t, rep.Results)
 		m := map[string]string{}
 		for _, r := range rep.Results {
 			m[r.ID] = string(r.Status)
-			if !r.Level.Valid() || r.RFC == "" {
-				t.Errorf("%s has no reference", r.ID)
-			}
 		}
 		return m, rep, found
 	}

@@ -192,7 +192,7 @@ func (c *run) mx() {
 		c.add("mail.mx-address", groupMX, addrTitle, pass, false, ref, "all have")
 	}
 	if len(alias) > 0 {
-		c.add("mail.mx-cname", groupMX, "No MX is an alias", fail, false, report.Must("RFC 2181 §10.3"), "CNAME: %s", strings.Join(alias, ", "))
+		c.add("mail.mx-cname", groupMX, "No MX is an alias", fail, false, report.None("RFC 2181 §10.3"), "CNAME: %s", strings.Join(alias, ", "))
 	}
 }
 
@@ -221,7 +221,7 @@ func (c *run) spf() {
 	c.out.SPF = records[0]
 	terms, err := ParseSPF(records[0])
 	if err != nil {
-		c.add("spf.record", groupSPF, title, fail, true, report.Must("RFC 7208 §4.6"), "syntax: %v", err)
+		c.add("spf.record", groupSPF, title, fail, true, report.None("RFC 7208 §4.6"), "syntax: %v", err)
 		return
 	}
 	c.add("spf.record", groupSPF, title, pass, false, report.Must("RFC 7208 §3.2"), "%s", records[0])
@@ -431,7 +431,7 @@ func (c *run) dmarc() {
 	p := Discover(c.r, c.Domain)
 	_, _, many, _ := dmarcAt(c.r, c.Domain)
 	if many {
-		c.add("dmarc.record", groupDMARC, title, fail, true, report.Must("RFC 9989 §4.10"), "several DMARC records at _dmarc.%s: receivers ignore all", c.Domain)
+		c.add("dmarc.record", groupDMARC, title, fail, true, report.None("RFC 9989 §4.10"), "several DMARC records at _dmarc.%s: receivers ignore all", c.Domain)
 		return
 	}
 	if p.Record == "" {

@@ -168,7 +168,8 @@ func verdict(o *outcome) (problem bool, summary string) {
 		if len(top) > 0 {
 			s += " — " + strings.Join(top, "; ")
 		}
-		return code != 0 || fail > 0, clip(s, 500)
+		// The programs were asked to be strict, and their code counts warnings too.
+		return fail > 0 || d["inconclusive"] != nil && d["inconclusive"] != "", clip(s, 500)
 	}
 	s := "done, no problem reported"
 	if code != 0 {

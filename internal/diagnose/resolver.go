@@ -82,7 +82,7 @@ type asker func(string, uint16, func(*client.QuerySpec)) (*dnsmsg.Message, time.
 
 func (b *builder) nxdomain(q asker, p Probes) {
 	const title = "Tells the truth about names that do not exist"
-	ref := report.Must("RFC 2308 §2.1")
+	ref := report.None("RFC 2308 §2.1")
 	m, _, err := q(random()+"."+p.Missing, dnsmsg.TypeA, nil)
 	if err != nil {
 		b.add("resolver.nxdomain", title, "", skip, false, ref, "%v", err)
@@ -121,9 +121,9 @@ func (b *builder) validation(q asker, p Probes) {
 	}
 	if err == nil && bad.ExtRcode() == dnsmsg.RcodeServFail {
 		if text := EDE(bad); text != "" {
-			b.add("resolver.ede", "Explains its errors", "", pass, false, report.May("RFC 8914 §3"), "%s", text)
+			b.add("resolver.ede", "Explains its errors", "", pass, false, report.None("RFC 8914 §2"), "%s", text)
 		} else {
-			b.add("resolver.ede", "Explains its errors", "", info, false, report.May("RFC 8914 §3"), "a SERVFAIL comes without an extended error")
+			b.add("resolver.ede", "Explains its errors", "", info, false, report.None("RFC 8914 §2"), "a SERVFAIL comes without an extended error")
 		}
 	}
 }
@@ -220,7 +220,7 @@ func (b *builder) identity(q asker, p Probes) {
 		b.add("resolver.egress", "Address from which it asks", "", info, false, report.None("RFC 1034 §5.3.1"), "%s: authoritative servers see this address, not that of the client", strings.Join(from, ", "))
 	}
 	if subnet != "" {
-		b.add("resolver.subnet", "Sends the network of the client", "", info, false, report.Should("RFC 7871 §11.1"), "it tells %s to the authoritative servers: better for CDNs, worse for privacy", subnet)
+		b.add("resolver.subnet", "Sends the network of the client", "", info, false, report.None("RFC 7871 §11.1"), "it tells %s to the authoritative servers: better for CDNs, worse for privacy", subnet)
 	}
 }
 
@@ -239,7 +239,7 @@ func (b *builder) extras(q asker, p Probes) {
 			if rr.Type != dnsmsg.TypeTXT {
 				continue
 			}
-			ref := report.Should("RFC 9156 §2")
+			ref := report.None("RFC 9156 §2")
 			// There are other texts at the same name.
 			if t := strings.ToUpper(lookup.Join(rr.Data)); strings.HasPrefix(t, "HOORAY") {
 				b.add("resolver.minimisation", "Sends no more of a name than needed", "", pass, false, ref, "QNAME minimisation is on")

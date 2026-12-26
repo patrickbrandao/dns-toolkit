@@ -34,7 +34,7 @@ func TestSQLite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list, err := s.List(context.Background(), store.Filter{Anyone: true}); err != nil || len(list) != 82 {
+	if list, err := s.List(context.Background(), store.Filter{Anyone: true}); err != nil || len(list) != 83 {
 		t.Errorf("after opening again: %d entries, %v", len(list), err)
 	}
 	if _, err := s.(*sqlite).db.Exec("PRAGMA user_version = 99"); err != nil {

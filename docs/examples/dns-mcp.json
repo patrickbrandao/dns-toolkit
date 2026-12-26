@@ -1,0 +1,27 @@
+{
+  "http": {
+    "listen": "127.0.0.1:8053",
+    "path": "/mcp",
+    "respond": "auto",
+    "old_sse": false,
+    "allowed_hosts": ["dns-mcp.example.com"]
+  },
+  "keys": [
+    { "name": "noc", "key_env": "DNS_MCP_KEY_NOC", "admin": true },
+    { "name": "agente", "key_env": "DNS_MCP_KEY_AGENT", "tools": ["query", "zone", "mail", "reference", "jobs"] }
+  ],
+  "database": "dns-mcp.db",
+  "valkey": "valkey://127.0.0.1:6379/0",
+  "history": { "days": 30, "max": 10000, "max_bytes": 1073741824 },
+  "limits": {
+    "requests_per_minute": 240,
+    "calls": 16,
+    "jobs": 8,
+    "wait": "45s",
+    "result_bytes": 60000
+  },
+  "dns": { "resolver": "", "timeout": "3s", "ipv4_only": false },
+  "tools": { "enable": [], "disable": ["load"] },
+  "targets": { "deny": ["169.254.169.254"] },
+  "allow_public_load": false
+}

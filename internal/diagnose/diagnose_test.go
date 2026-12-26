@@ -16,6 +16,7 @@ import (
 	"dnstoolkit/internal/lookup"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/report/reporttest"
 	"dnstoolkit/internal/zonefile"
 )
 
@@ -34,11 +35,9 @@ func authority(t *testing.T, name, text string) *mockdns.Authority {
 
 func states(t *testing.T, r *report.Report) map[string]string {
 	t.Helper()
+	reporttest.Results(t, r.Results)
 	m := map[string]string{}
 	for _, x := range r.Results {
-		if x.RFC == "" || !x.Level.Valid() {
-			t.Errorf("%s has no reference", x.ID)
-		}
 		if m[x.ID] != "FAIL" {
 			m[x.ID] = string(x.Status)
 		}

@@ -7,10 +7,13 @@ Instructions for agentic contributors (Claude Code, Codex, Cursor, etc.).
 `dns-toolkit` is a set of independent Go programs that share the libraries in
 `internal/`. `dns-compliance` tests a server for RFC compliance across UDP, TCP,
 DoT and DoH and prints a colored report with latency and findings; `dns-monitor`
-watches servers and reports failures; `dns-mock` runs a local fixture server. Goals, architecture rules and planned programs are
+watches servers and reports failures; `dns-mock` runs a local fixture server; `dns-mcp`
+gives everything to AI agents as an MCP server. Goals, architecture rules and planned programs are
 in `docs/ROADMAP.md`.
 Everything is implemented with the Go standard library — **do not add external
-Go modules**. The DNS wire codec lives in `internal/dnsmsg`; do not replace it
+Go modules**. The only exception is SQLite in `dns-mcp`, which for that reason is a module
+of its own in `cmd/dns-mcp` (Go 1.26, `docs/DECISIONS.md` DEC-010): keep there only what needs it,
+and build or test it with `go -C cmd/dns-mcp ...` (the Makefile does). The DNS wire codec lives in `internal/dnsmsg`; do not replace it
 with miekg/dns.
 
 ## Quick commands
@@ -42,6 +45,19 @@ Run against the built-in mock (offline):
   project owner. One independent program per directory: flag parsing, input
   validation, exit codes. Logic belongs in `internal/`; programs never import
   each other.
+- `internal/programs/` — the body of each program, so that `dns-mcp` has them all inside;
+  `cmd/<name>/main.go` only calls it.
+- `internal/dnsmcp/` — the server `dns-mcp`: tools by group (`catalog.go`), configuration, jobs,
+  history, what the agent is told (`advice.go`, `knowledge/`). Tools run the programs in child
+  processes (`program.go`) or call the libraries. Keep: no key only on loopback, load only on
+  private networks without `allow_public_load`, `Config.denied` on every address, bounded memory
+  and history. A tool needs its row in `docs/DNS-MCP.md` (a test compares them).
+- `internal/mcp/` — the protocol: HTTP, SSE, stdio, revisions, tasks and skills. Knows nothing
+  about DNS. `internal/realip/` — address of the client behind a trusted proxy.
+  `internal/store/` — history (in memory; SQLite in `cmd/dns-mcp`). `internal/valkey/` — client.
+- `internal/diagnose/`, `internal/maildns/` — diagnoses that only `dns-mcp` has, over
+  `internal/lookup/`. `internal/netinfo/` — RDAP, WHOIS, RIPEstat, certificate logs, Globalping:
+  only public addresses, checked when connecting, and nothing about the user in the requests.
 - `Dockerfile` — one target per program plus `bundle`. Every image has a shell:
   `docker/entrypoint` opens it for `/bin/sh` (not for `sh`, which is also a zone) and
   `docker/shrc` greets interactive use.
@@ -182,9 +198,9 @@ the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 
 ## Adding a program
 
-1. Create `cmd/<name>/main.go` with a testable `run` function returning the
-   exit code, and put the logic in its own `internal/` package on top of
-   `internal/client`. The Makefile finds the program by its directory.
+1. Create `internal/programs/<name>` with a testable function returning the exit code, register
+   it in `programs.go`, call it from `cmd/<name>/main.go`, and put the logic in its own `internal/`
+   package on top of `internal/client`. Consider a tool for it in `internal/dnsmcp`. The Makefile finds the program by its directory.
 2. Add a stage named `<name>` to the `Dockerfile`; `make docker` (also run in
    CI) fails without it. The bundle picks the program up by itself.
 3. Update the program tables in `README.md` and `docs/ROADMAP.md`.
@@ -201,7 +217,7 @@ the project owner says so and gives their specifications. See `docs/ROADMAP.md`.
 - The mock implements EDNS (NSID, cookie, BADVERS), TC at 512 B with TCP
   fallback, minimal ANY, NXDOMAIN+SOA, NODATA+SOA, REFUSED for AXFR and CHAOS,
   and self-signed DoT/DoH. `-insecure` is required for its TLS.
-- `FuzzUnpack`, `FuzzRead` and `FuzzParse` cover what reads data from others: run
+- `FuzzUnpack`, `FuzzRead`, `FuzzParse` and `FuzzUnpunycode` cover what reads data from others: run
   `make fuzz` after changing one of them, and see `docs/FUZZING.md`. An input that fails
   stays in `testdata/fuzz/` as a test case.
 - Before finishing work: `make check` must pass, and run the CLI against the

@@ -91,6 +91,8 @@ func TestEveryProgramHasEveryFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// dns-mcp is a module of its own, and is a server: internal/dnsmcp has its tests.
+	dirs = slices.DeleteFunc(dirs, func(d os.DirEntry) bool { return d.Name() == "dns-mcp" })
 	calls := invocations(t)
 	if len(dirs) != len(calls) {
 		t.Errorf("%d programs in cmd/, %d tested here", len(dirs), len(calls))

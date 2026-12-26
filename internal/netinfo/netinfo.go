@@ -44,7 +44,7 @@ func prefixes(list ...string) []netip.Prefix {
 
 // Public reports whether an address is one of the Internet.
 func Public(a netip.Addr) bool {
-	a = a.Unmap()
+	a = a.WithZone("").Unmap()                                         // no prefix contains an address with a zone
 	if nat := netip.MustParsePrefix("64:ff9b::/96"); nat.Contains(a) { // an IPv4 address inside
 		b := a.As16()
 		a = netip.AddrFrom4([4]byte(b[12:]))

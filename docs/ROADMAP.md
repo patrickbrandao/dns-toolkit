@@ -27,7 +27,10 @@ Regras:
 
 1. **Um diretório em `cmd/` é um programa**, com nome no formato `dns-xxxx`. O Makefile os descobre sozinho:
    `make <programa>` gera o binário e `make docker-<programa>` gera a imagem.
-2. **A lógica fica em `internal/`.** Um programa não importa outro.
+2. **A lógica fica em `internal/`.** Um programa não importa outro. O corpo de cada um está em
+   `internal/programs`, para que o `dns-mcp` os tenha dentro de si.
+3. **Só a biblioteca padrão do Go.** A exceção é o SQLite do `dns-mcp`, que por isso é um módulo à parte,
+   em `cmd/dns-mcp` ([DEC-010](DECISIONS.md)).
 
 ## Programas
 
@@ -50,6 +53,7 @@ Regras:
 | `dns-update` | Atualizações dinâmicas | [equivalências](EQUIVALENCIAS.md) | pronto |
 | `dns-capture` | Análise de tráfego capturado | [equivalências](EQUIVALENCIAS.md) | pronto |
 | `dns-mdns` | DNS multicast e descoberta de serviços | [equivalências](EQUIVALENCIAS.md) | pronto |
+| `dns-mcp` | Servidor MCP: todas as ferramentas para um agente de IA | [pedido do responsável](DNS-MCP.md) | pronto |
 
 "Pronto" quer dizer implementado e
 testado; a homologação é feita pelo responsável do projeto.

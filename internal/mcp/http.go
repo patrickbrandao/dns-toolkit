@@ -14,8 +14,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,7 +61,35 @@ type HTTP struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	large    atomic.Int64 // bytes of the large requests that are being handled
 }
+
+// smallBody always has room; the larger ones share four times MaxBody.
+const smallBody = 64 << 10
+
+// body reads a request. The bytes of a large one count against the common limit until
+// done is called.
+func (h *HTTP) body(w http.ResponseWriter, r *http.Request) (data []byte, done func(), err error) {
+	held := int64(0)
+	done = func() { h.large.Add(-held) }
+	in := http.MaxBytesReader(w, r.Body, h.MaxBody)
+	data, err = io.ReadAll(io.LimitReader(in, smallBody))
+	for err == nil && len(data)%smallBody == 0 && len(data) > 0 {
+		held += smallBody
+		if h.large.Add(smallBody) > 4*h.MaxBody {
+			return nil, done, errBusy
+		}
+		n := len(data)
+		data = slices.Grow(data, smallBody)[:n+smallBody]
+		var got int
+		if got, err = io.ReadFull(in, data[n:]); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return data[:n+got], done, nil
+		}
+	}
+	return data, done, err
+}
+
+var errBusy = errors.New("too many large requests at the same time")
 
 // session is a client of the older HTTP+SSE.
 type session struct {
@@ -123,7 +153,13 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plain(w, http.StatusUnsupportedMediaType, "send application/json")
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.MaxBody))
+	body, done, err := h.body(w, r)
+	defer done()
+	if errors.Is(err, errBusy) {
+		w.Header().Set("Retry-After", "5")
+		plain(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {

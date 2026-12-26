@@ -47,6 +47,7 @@ func cases() []testCase {
 		list = append(list, testCase{tool: "dns-delegation", name: z + " conferida com o dig", internet: true, slow: true, limit: 4 * time.Minute, run: func(c *C) { delegationReal(c, z) }})
 	}
 	list = append(list, toolCases()...)
+	list = append(list, mcpCases()...)
 	return append(list,
 		testCase{tool: "dns-compliance", name: "resolvedor BIND em todos os transportes", run: complianceBIND},
 		testCase{tool: "dns-compliance", name: "autoritativo e nome não servido", run: complianceAuthority},
@@ -106,7 +107,7 @@ func usage(c *C, tool string) {
 	bad := c.run(tool, "-no-such-flag")
 	c.exit(bad, 2)
 	c.check(bad.out == "" && bad.err != "", "usage error: %s", bad)
-	if tool != "dns-mock" && tool != "dns-mdns" && !(tool == "dns-monitor" && c.t.docker) { // these have defaults to run with
+	if tool != "dns-mock" && tool != "dns-mdns" && !(tool == "dns-monitor" && c.t.docker) && !(tool == "dns-mcp" && !c.t.docker) { // these have defaults to run with
 		o := c.run(tool)
 		c.exit(o, 2)
 		c.check(o.out == "", "stdout without arguments: %s", o)

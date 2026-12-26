@@ -36,6 +36,7 @@ CREATE TABLE entries (
 	created INTEGER NOT NULL, -- microseconds since 1970
 	updated INTEGER NOT NULL,
 	result  TEXT,
+	size    INTEGER NOT NULL, -- bytes of args and result, to add up without reading them
 	events  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX entries_owner ON entries (owner, seq);
@@ -63,7 +64,7 @@ func openSQLite(path string) (store.Store, error) {
 		return nil, err
 	}
 	f.Close()
-	q := url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(ON)"}, "_txlock": {"immediate"}}
+	q := url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "journal_size_limit(67108864)", "synchronous(NORMAL)", "foreign_keys(ON)"}, "_txlock": {"immediate"}}
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: q.Encode()}).String())
 	if err != nil {
 		return nil, err
@@ -111,12 +112,12 @@ func (s *sqlite) tx(ctx context.Context, f func(*sql.Tx) error) error {
 const columns = "id, owner, client, peer, tool, target, args, state, job, resume, problem, summary, created, updated"
 
 func (s *sqlite) Put(ctx context.Context, e store.Entry) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO entries (`+columns+`, result) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO entries (`+columns+`, result, size) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT (id) DO UPDATE SET owner=excluded.owner, client=excluded.client, peer=excluded.peer, tool=excluded.tool, target=excluded.target, args=excluded.args,
 		state=excluded.state, job=excluded.job, resume=excluded.resume, problem=excluded.problem, summary=excluded.summary,
-		created=excluded.created, updated=excluded.updated, result=excluded.result`,
+		created=excluded.created, updated=excluded.updated, result=excluded.result, size=excluded.size`,
 		e.ID, e.Owner, e.Client, e.Peer, e.Tool, e.Target, text(e.Args), e.State, e.Job, e.Resume, e.Problem, e.Summary,
-		e.Created.UnixMicro(), e.Updated.UnixMicro(), text(e.Result))
+		e.Created.UnixMicro(), e.Updated.UnixMicro(), text(e.Result), len(e.Args)+len(e.Result))
 	return err
 }
 
@@ -243,10 +244,11 @@ func (s *sqlite) Events(ctx context.Context, id string, after int64, limit int) 
 	return out, rows.Err()
 }
 
-func (s *sqlite) Prune(ctx context.Context, before time.Time, max int) (int, error) {
+func (s *sqlite) Prune(ctx context.Context, before time.Time, max int, maxBytes int64) (int, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM entries WHERE state <> ? AND (updated < ?
-		OR seq NOT IN (SELECT seq FROM entries ORDER BY (state = ?) DESC, seq DESC LIMIT ?))`,
-		store.Working, before.UnixMicro(), store.Working, max)
+		OR seq NOT IN (SELECT seq FROM entries ORDER BY (state = ?) DESC, seq DESC LIMIT ?)
+		OR seq IN (SELECT seq FROM (SELECT seq, SUM(size) OVER (ORDER BY seq DESC) AS newer FROM entries) WHERE newer > ?))`,
+		store.Working, before.UnixMicro(), store.Working, max, maxBytes)
 	if err != nil {
 		return 0, err
 	}

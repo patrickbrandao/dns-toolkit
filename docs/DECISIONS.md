@@ -162,3 +162,50 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   uma resposta malformada por TCP continua FAIL em `ns.tcp`.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** quem usa o programa em CI precisar que o caso reprove sem `-strict`.
+
+## DEC-010 — 2026-12-26 — `dns-mcp` é um módulo Go à parte, com SQLite
+
+- **Situação:** vigente; é a única exceção à regra "só a biblioteca padrão"
+- **Tarefa:** pedido do responsável: um servidor MCP com todas as ferramentas, em um binário, com SQLite
+- **Contexto:** a biblioteca padrão do Go não tem SQLite, e o projeto não aceita módulos externos. O
+  responsável pediu o SQLite. O módulo escolhido exige Go 1.26, e o projeto promete 1.22.
+- **Opções consideradas:** pôr a dependência no `go.mod` da raiz (todos os programas passariam a exigir
+  Go 1.26 e a ter código de terceiros); `mattn/go-sqlite3` (exige cgo e um compilador C por plataforma);
+  chamar o programa `sqlite3` (deixa de ser um binário só); escrever um formato próprio (não é o pedido).
+- **Decisão:** `modernc.org/sqlite`, em Go puro, em um módulo próprio, `cmd/dns-mcp`, com
+  `replace dnstoolkit => ../..`. Só `main.go` e `sqlite.go` ficam nele. O resto, com o protocolo MCP e o
+  cliente de Valkey, está em `internal/`, só com a biblioteca padrão. As licenças vão junto do binário, em
+  `THIRD_PARTY.md`.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** o Go ganhar SQLite, ou o projeto passar a exigir Go 1.26.
+
+## DEC-011 — 2026-12-26 — O `dns-mcp` implementa o protocolo MCP, sem o SDK oficial
+
+- **Situação:** vigente
+- **Tarefa:** a mesma da DEC-010
+- **Contexto:** a revisão 2026-07-28 do MCP não tem sessão e muda o transporte HTTP. Também era preciso
+  atender clientes de revisões anteriores, inclusive o antigo HTTP+SSE.
+- **Opções consideradas:** o SDK oficial de Go (mais uma dependência, com as dela, também para os testes);
+  só a revisão nova (muitos clientes ainda não a usam).
+- **Decisão:** `internal/mcp`, só com a biblioteca padrão, com HTTP em JSON ou SSE, `stdio` e o transporte
+  antigo, desligado por padrão. Ficam de fora *sampling*, *elicitation*, *roots* e OAuth. Conferido com o SDK
+  de Python, o Inspector e o conjunto de conformidade oficial.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** sair outra revisão do protocolo, ou alguém precisar de OAuth no próprio programa.
+
+## DEC-012 — 2026-12-26 — Padrões de segurança do `dns-mcp`
+
+- **Situação:** vigente
+- **Tarefa:** a mesma da DEC-010; a chave é opcional, a pedido do responsável
+- **Contexto:** quem usa o servidor escolhe para onde ele abre conexões, e um agente lê textos escritos por
+  estranhos, como TXT e WHOIS.
+- **Opções consideradas:** exigir chave sempre (contraria o pedido); aceitar qualquer endereço sem chave
+  (um esquecimento abriria a rede interna a todos); proibir redes privadas (o uso principal inclui os
+  servidores de dentro); carga na internet com a confirmação do próprio agente (a confirmação é uma exigência
+  para pessoas, e um agente a daria sozinho).
+- **Decisão:** sem chave, só escuta em loopback, a não ser com `allow_open`. Os limites de `dns-bench`,
+  `dns-resolver-burn`, `dns-amp-scan` e `dns-compare -replay` continuam, e alvos fora de redes privadas
+  exigem `allow_public_load` na configuração, além da confirmação. `dns_update`, a captura ao vivo e o mDNS
+  ficam desligados, e o Atlas só existe com a chave dele. `targets.deny` vale na hora da conexão.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** houver pedido de mais isolamento entre chaves, como redes permitidas a cada uma.

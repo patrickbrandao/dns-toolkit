@@ -116,7 +116,7 @@ func Network(ctx context.Context, cfg NetworkConfig) *report.Report {
 	default:
 		b.add("network.interception", midTitle, "", pass, true, report.None("RFC 5737 §3"), "no sign of it")
 	}
-	ref = report.Should("RFC 9715 §3")
+	ref = report.None("RFC 9715 §3")
 	switch {
 	case ok == 0:
 	case big.err != nil:
@@ -161,7 +161,7 @@ func Network(ctx context.Context, cfg NetworkConfig) *report.Report {
 
 func dialTLS(ctx context.Context, addr string) error {
 	host, _, _ := net.SplitHostPort(addr)
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 4 * time.Second}, Config: &tls.Config{ServerName: host}}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 4 * time.Second, Control: client.Control}, Config: &tls.Config{ServerName: host}}
 	c, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return errors.New(client.DescribeErr(err))
@@ -177,7 +177,7 @@ func skew(ctx context.Context, url string, now func() time.Time) (time.Duration,
 	}
 	c := http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		// The dates of the certificate must not count: a wrong clock is what is looked for.
-		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true}}
+		Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 4 * time.Second, Control: client.Control}).DialContext, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true}}
 	res, err := c.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("the time could not be compared: %s", strings.TrimPrefix(err.Error(), "Head "))

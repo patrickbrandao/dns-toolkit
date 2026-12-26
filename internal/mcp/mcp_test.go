@@ -281,6 +281,45 @@ func TestHTTPHeaders(t *testing.T) {
 	}
 }
 
+// A small text must not become a large amount of memory, nor many large ones.
+func TestLargeRequests(t *testing.T) {
+	s, _, _ := newServer()
+	h := newHTTP(s)
+	h.MaxBody = 1 << 20
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	why := ""
+	send := func(params string) int {
+		status, r, _ := do(t, request(t, ts.URL+"/mcp", "tools/call", params[1:len(params)-1]))
+		if why = ""; r.Error != nil {
+			why = r.Error.Message
+		}
+		return status
+	}
+	if got := send(`{"name":"echo","arguments":{"text":[0` + strings.Repeat(",0", maxValues) + `]}}`); got != http.StatusBadRequest || !strings.Contains(why, "values") {
+		t.Errorf("too many values: %d, %s", got, why)
+	}
+	big := `{"name":"echo","arguments":{"text":"` + strings.Repeat(`,[{\"`, 100000) + `"}}`
+	if got := send(big); got != http.StatusOK {
+		t.Errorf("a long text: %d", got)
+	}
+	if n := h.large.Load(); n != 0 {
+		t.Errorf("%d bytes are still held", n)
+	}
+	h.large.Store(4 * h.MaxBody)
+	if got := send(big); got != http.StatusServiceUnavailable {
+		t.Errorf("without room: %d", got)
+	}
+	if got := send(`{"name":"echo","arguments":{"text":"a"}}`); got != http.StatusOK {
+		t.Errorf("a small request without room: %d", got)
+	}
+	for text, want := range map[string]int{`{}`: 2, `{"a":[1,2]}`: 4, `"a,\",["`: 1} {
+		if got := values([]byte(text)); got != want {
+			t.Errorf("values(%s) = %d", text, got)
+		}
+	}
+}
+
 func TestHTTPKey(t *testing.T) {
 	s, _, _ := newServer()
 	h := newHTTP(s)

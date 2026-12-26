@@ -20,7 +20,7 @@ import (
 func TestPublic(t *testing.T) {
 	for s, want := range map[string]bool{"8.8.8.8": true, "2606:4700::1": true, "10.0.0.1": false, "127.0.0.1": false, "169.254.169.254": false, "100.64.1.1": false,
 		"::1": false, "fd00::1": false, "::ffff:10.0.0.1": false, "::ffff:127.0.0.1": false, "64:ff9b::a00:1": false, "64:ff9b::808:808": true, "2002:a00:1::": false, "0.0.0.0": false,
-		"255.255.255.255": false, "224.0.0.1": false, "192.0.2.1": false} {
+		"255.255.255.255": false, "224.0.0.1": false, "192.0.2.1": false, "2001:db8::1%lo0": false, "64:ff9b::7f00:1%lo0": false} {
 		if got := Public(netip.MustParseAddr(s)); got != want {
 			t.Errorf("%s: %v", s, got)
 		}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,6 +104,9 @@ func (c *call) program(name string, flags []string, words ...string) (map[string
 	}
 	code := cmd.ProcessState.ExitCode()
 	doc, perr := documents(out.Bytes())
+	if code == 0 && len(bytes.TrimSpace(out.Bytes())) == 0 {
+		doc, perr = map[string]any{}, nil // it had only a file to write
+	}
 	if perr != nil || code == 2 {
 		if c.ctx.Err() != nil {
 			return nil, c.ctx.Err()
@@ -110,6 +114,9 @@ func (c *call) program(name string, flags []string, words ...string) (map[string
 		return nil, errors.New(complaint(errOut.String(), name, code))
 	}
 	doc["exit_code"] = code
+	if path, _ := doc["server"].(string); c.dir != "" && strings.HasPrefix(path, c.dir) {
+		doc["server"] = "the text given" // the file is gone when this is read
+	}
 	delete(doc, "schema_version")
 	delete(doc, "tool_version")
 	return doc, nil
@@ -277,7 +284,11 @@ func (c *call) server(s string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s, c.reachable(srv.Client.Server)
+	host := srv.Client.Server
+	if u, err := url.Parse(srv.Client.DoHURL); err == nil && srv.Transport == "doh" {
+		host = u.Hostname()
+	}
+	return s, c.reachable(host)
 }
 
 // servers checks a list of them.

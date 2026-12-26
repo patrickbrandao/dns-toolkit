@@ -1,5 +1,13 @@
 # Homologação
 
+Execução de 26/12/2026, versão 1.18.0, com o BIND 9.20.32: **219 casos aprovados e um reprovado, no Mac e
+no Docker, que passou depois da correção**. Outros 21 não se aplicam ao ambiente. O caso é novo: o
+`dns-mcp` achava o erro de uma zona, mas sem dizer como corrigi-lo. Faltava o conselho também de outras
+verificações, e agora um teste exige um para cada uma que pode falhar. Depois da correção, só os 12 casos
+do `dns-mcp` foram repetidos. Eles conferem os três transportes, a chave, as respostas com o `dig`, a causa
+apontada em seis zonas defeituosas do laboratório e o que sobrevive a um reinício, com SQLite e Valkey.
+A tabela no fim deste documento ainda é a da 1.15.2.
+
 Execução de 25/12/2026, código da versão 1.17.0 (ainda com o número 1.16.0), com o BIND 9.20.32: **211
 casos aprovados, nenhum reprovado**. Outros 19 não se aplicam ao ambiente. Os casos novos conferem o
 `-max-time` do `dns-trace`, `dns-keys`, `dns-zonecheck -live` e `dns-propagation`, o Ctrl-C deste último, o

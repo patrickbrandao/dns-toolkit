@@ -2,3 +2,6 @@ dns-toolkit
 Copyright 2026 Patrick Brandão
 
 Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+The program dns-mcp includes SQLite, by means of modernc.org/sqlite, and libraries of
+others. Their licences are in cmd/dns-mcp/THIRD_PARTY.md, which goes with the binaries.

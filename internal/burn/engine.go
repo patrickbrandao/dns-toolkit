@@ -763,11 +763,16 @@ func runUDP(ctx, parentCtx context.Context, cfg Config, start time.Time, baseSee
 	for w := 0; w < cfg.Workers; w++ {
 		workerSockets[w] = make([]*udpSocket, cfg.Sockets)
 		for k := 0; k < cfg.Sockets; k++ {
-			conn, err := net.DialUDP(network, laddr, raddr)
+			dialer := net.Dialer{Control: client.Control}
+			if laddr != nil {
+				dialer.LocalAddr = laddr
+			}
+			c, err := dialer.Dial(network, raddr.String())
 			if err != nil {
 				closeAll()
 				return 0, err
 			}
+			conn := c.(*net.UDPConn)
 			if cfg.SocketBuf > 0 {
 				_ = conn.SetWriteBuffer(cfg.SocketBuf)
 				_ = conn.SetReadBuffer(cfg.SocketBuf)

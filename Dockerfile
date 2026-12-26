@@ -12,6 +12,10 @@ ARG TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/...
+# A module of its own, the only one with a library: SQLite.
+RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go -C cmd/dns-mcp build -trimpath -ldflags "-s -w" -o /out/ . && mkdir /data
 
 # Common base of every image: a shell, the licence and CA certificates.
 #
@@ -56,6 +60,16 @@ ENTRYPOINT ["entrypoint", "dns-delegation"]
 FROM base AS dns-keys
 COPY --from=build /out/dns-keys /usr/local/bin/
 ENTRYPOINT ["entrypoint", "dns-keys"]
+
+# It serves the network, and so it does not start without a key: give DNS_MCP_TOKEN or
+# DNS_MCP_TOKEN_FILE. As a server of one client, use "docker run -i ... -stdio".
+FROM base AS dns-mcp
+COPY --from=build /out/dns-mcp /usr/local/bin/
+COPY cmd/dns-mcp/THIRD_PARTY.md /
+COPY --from=build --chown=65532:65532 /data /data
+ENV DNS_MCP_LISTEN=:8053
+EXPOSE 8053/tcp
+ENTRYPOINT ["entrypoint", "dns-mcp"]
 
 # Multicast only reaches the local network with "--network host".
 FROM base AS dns-mdns
@@ -104,4 +118,5 @@ ENTRYPOINT ["entrypoint", "dns-zonecheck"]
 # All programs, called by name. It opens the shell by default.
 FROM base AS bundle
 COPY --from=build /out/ /usr/local/bin/
+COPY cmd/dns-mcp/THIRD_PARTY.md /
 CMD ["/bin/sh"]

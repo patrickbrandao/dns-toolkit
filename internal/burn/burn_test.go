@@ -2,6 +2,7 @@ package burn
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"dnstoolkit/internal/answer"
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/tsig"
@@ -940,6 +942,28 @@ func TestSignedWithoutReading(t *testing.T) {
 	}
 	if m, err := dnsmsg.Unpack(buf[:n]); err != nil || len(m.Additionals) != 2 {
 		t.Errorf("not signed: %+v, %v", m, err)
+	}
+}
+
+// An address that dns-mcp closed gets nothing, even when it was looked up before.
+func TestClosedAddress(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	target, err := answer.ParseServer(pc.LocalAddr().String(), time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Refuse = func(netip.Addr) error { return errors.New("closed") }
+	defer func() { client.Refuse = nil }()
+	if _, err := Run(context.Background(), Config{Server: target, Plan: compiled(t, &Plan{}, "example.test"), QPS: 50, Count: 5, Workers: 1}); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Errorf("error %v", err)
+	}
+	_ = pc.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	if n, _, err := pc.ReadFrom(make([]byte, 512)); err == nil {
+		t.Errorf("%d bytes arrived", n)
 	}
 }
 

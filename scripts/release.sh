@@ -38,8 +38,11 @@ git merge-base --is-ancestor origin/main HEAD 2>/dev/null || [ -z "$(git ls-remo
 
 step "Checks"
 [ -z "$(gofmt -l cmd internal scripts)" ] || die "run: make fmt"
+# dns-mcp is a module of its own.
 go vet ./...
+go -C cmd/dns-mcp vet ./...
 go test -count=1 ./... | grep -v 'no test files'
+go -C cmd/dns-mcp test -count=1 ./...
 
 step "Binaries"
 DIST="$PWD/dist/$VERSION"
@@ -48,8 +51,11 @@ mkdir -p "$DIST"
 for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   name="dns-toolkit_${VERSION}_${platform%/*}_${platform#*/}"
   mkdir "$DIST/$name"
-  CGO_ENABLED=0 GOOS="${platform%/*}" GOARCH="${platform#*/}" go build -trimpath -ldflags "-s -w" -o "$DIST/$name/" ./cmd/...
-  cp LICENSE NOTICE README.md "$DIST/$name/"
+  export CGO_ENABLED=0 GOOS="${platform%/*}" GOARCH="${platform#*/}"
+  go build -trimpath -ldflags "-s -w" -o "$DIST/$name/" ./cmd/...
+  go -C cmd/dns-mcp build -trimpath -ldflags "-s -w" -o "$DIST/$name/" .
+  unset CGO_ENABLED GOOS GOARCH
+  cp LICENSE NOTICE README.md cmd/dns-mcp/THIRD_PARTY.md "$DIST/$name/"
   COPYFILE_DISABLE=1 tar -C "$DIST" -czf "$DIST/$name.tar.gz" "$name"
   rm -rf "${DIST:?}/$name"
 done

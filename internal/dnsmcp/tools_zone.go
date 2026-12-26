@@ -116,12 +116,28 @@ func zoneTools() []*tool {
 				if v, ok := c.args["ixfr_serial"].(float64); ok {
 					kind = "IXFR=" + strconv.FormatFloat(v, 'f', 0, 64)
 				}
-				return c.program("dns-query", flags, "@"+srv, c.str("zone"), kind)
+				d, err := c.program("dns-query", flags, "@"+srv, c.str("zone"), kind)
+				if err != nil {
+					return nil, err
+				}
+				if why, _ := d["error"].(string); why != "" {
+					d["problem"], d["summary"] = c.str("tsig_key") != "", why
+					if !d["problem"].(bool) {
+						d["summary"] = why + "; that is right, if this address should not copy the zone"
+					}
+					return d, nil
+				}
+				list, _ := d["records"].([]any)
+				d["summary"] = fmt.Sprintf("%d records copied, serial %d", len(list), number(d["serial"]))
+				if c.str("tsig_key") == "" {
+					d["summary"] = d["summary"].(string) + ", without a key: if this address is a stranger to the server, anyone can read the whole zone"
+				}
+				return d, nil
 			},
 		},
 		{
 			name: "dns_zonecheck", title: "Zone file check", group: "zone", target: "zone", max: 6 * time.Minute, long: true,
-			desc: "Checks a whole zone from its text, a file or a transfer: syntax, NS, glue, CNAME conflicts, dangling targets, MX, wildcards, timers and every DNSSEC signature. " +
+			desc: "Checks a whole zone from its text, a file or a transfer: syntax, NS, glue, CNAME conflicts, MX and SRV targets, wildcards, timers and every DNSSEC signature. " +
 				"With live=true it also compares the zone with its servers and parent. Use it before publishing a zone.",
 			in: props{
 				"zone": argZone(), "text": mcp.Str("content of the zone file").Max(8 << 20),
@@ -166,10 +182,15 @@ func zoneTools() []*tool {
 			in:   props{"record": mcp.Str("the record: name, TTL, type and data").Max(70000).Match(`^[^\-]`)}, required: []string{"record"},
 			run: func(c *call) (map[string]any, error) {
 				d, err := c.program("dns-zonecheck", []string{"-record=" + c.str("record")})
-				if err == nil {
+				if err != nil {
+					return nil, err
+				}
+				if why, _ := d["error"].(string); why != "" {
+					d["problem"], d["summary"] = true, "not valid: "+why
+				} else {
 					d["summary"] = fmt.Sprintf("valid: %v", d["record"])
 				}
-				return d, err
+				return d, nil
 			},
 		},
 	}, analysisTools()...)

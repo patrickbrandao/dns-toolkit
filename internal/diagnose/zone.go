@@ -151,7 +151,7 @@ func (b *builder) addresses(name string, addrs []string) {
 		}
 	}
 	if len(bad) > 0 {
-		b.add("name.address", "Addresses that the Internet can reach", name, warn, false, report.Should("RFC 1918 §5"), "%s: private or special. It shows the internal network, and others cannot reach it", strings.Join(bad, ", "))
+		b.add("name.address", "Addresses that the Internet can reach", name, warn, false, report.None("RFC 1918 §5"), "%s: private or special. It shows the internal network, and others cannot reach it", strings.Join(bad, ", "))
 	}
 }
 
@@ -174,9 +174,9 @@ func (b *builder) hints(name string, https lookup.Result, addrs []string) {
 		return
 	}
 	if len(old) > 0 && len(addrs) > 0 {
-		b.add("https.hints", "Hints of the HTTPS record match the addresses", name, warn, false, report.Should("RFC 9460 §7.3"), "the hint %s is not among the addresses; browsers may use it", strings.Join(old, ", "))
+		b.add("https.hints", "Hints of the HTTPS record match the addresses", name, warn, false, report.None("RFC 9460 §7.3"), "the hint %s is not among the addresses; browsers may use it", strings.Join(old, ", "))
 	} else {
-		b.add("https.hints", "Hints of the HTTPS record match the addresses", name, pass, false, report.Should("RFC 9460 §7.3"), "%s", list(https.Texts(), 2))
+		b.add("https.hints", "Hints of the HTTPS record match the addresses", name, pass, false, report.None("RFC 9460 §7.3"), "%s", list(https.Texts(), 2))
 	}
 }
 
@@ -610,7 +610,7 @@ func PathSize(server string, ask Exchange, name string, typ uint16, recurse bool
 	})
 	tcp, _, err := ask("tcp", client.QuerySpec{Name: name, Type: typ, RD: recurse, EDNS: true, DO: true})
 	const title = "Large answers arrive"
-	ref := report.Should("RFC 9715 §3")
+	ref := report.None("RFC 9715 §3")
 	lost, whole := []string{}, 0
 	for _, s := range out {
 		if s.Outcome == "whole" {

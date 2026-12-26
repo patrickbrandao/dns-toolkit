@@ -113,11 +113,34 @@ type notification struct {
 	Params  any    `json:"params,omitempty"`
 }
 
+// maxValues bounds the values of a message. Each takes far more memory than the two
+// bytes that it may have in the text, so the size of the text is not enough.
+const maxValues = 20000
+
+// values counts the values in JSON, without decoding it.
+func values(data []byte) int {
+	n, quoted := 1, false
+	for i := 0; i < len(data); i++ {
+		switch c := data[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case !quoted && (c == ',' || c == '[' || c == '{'):
+			n++
+		}
+	}
+	return n
+}
+
 // parse reads one message. The error is ready to be sent.
 func parse(data []byte) (*message, *Error) {
 	data = bytes.TrimSpace(data)
 	if len(data) > 0 && data[0] == '[' {
 		return nil, refuse(CodeInvalidRequest, "batches are not supported; send one message at a time")
+	}
+	if values(data) > maxValues {
+		return nil, refuse(CodeInvalidRequest, fmt.Sprintf("the message has more than %d values", maxValues))
 	}
 	var m message
 	if err := json.Unmarshal(data, &m); err != nil {

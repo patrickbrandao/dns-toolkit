@@ -13,7 +13,7 @@ import (
 	"dnstoolkit/internal/report"
 )
 
-var row = regexp.MustCompile("(?m)^\\| `([a-z0-9]+\\.[a-z0-9-]+)` \\| ([A-Z, ]+) \\| ([^|]+) \\|")
+var row = regexp.MustCompile("(?m)^\\| `([a-z0-9-]+\\.[a-z0-9-]+)` \\| ([A-Z, ]+) \\| ([^|]+) \\|")
 
 // Levels reads the table of levels in docs/RFC-CHECKLIST.md: the levels that the
 // results of each check may have, with the usual one first.

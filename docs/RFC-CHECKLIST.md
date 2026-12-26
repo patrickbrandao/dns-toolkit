@@ -302,6 +302,87 @@ the result goes against the cited section.
 | `update.gone` | NONE | RFC 2136 §3.5 | does not use RFC 2119 |
 | `update.unsigned` | MUST | RFC 3007 §3 | by default, a principal MUST NOT be permitted to change anything |
 
+### dns-mcp
+
+The checks that only `dns-mcp` has. Its other results come from the programs above.
+
+| ID | Level | RFC | What the text says |
+|---|---|---|---|
+| `resolver.answers` | NONE | RFC 1035 §7 | describes a resolver |
+| `resolver.tcp` | MUST | RFC 7766 §5 | implementations MUST support both UDP and TCP |
+| `resolver.nxdomain` | NONE | RFC 2308 §2.1 | describes the answer |
+| `resolver.dnssec` | MUST | RFC 4035 §5.5 | the server MUST return RCODE 2 when the signatures do not validate |
+| `resolver.ede` | NONE | RFC 8914 §2 | describes the option |
+| `resolver.cache` | NONE | RFC 1034 §5.3.3 | does not use RFC 2119 |
+| `resolver.identity` | NONE | RFC 5001, RFC 4892 | informs |
+| `resolver.egress` | NONE | RFC 1034 §5.3.1 | informs |
+| `resolver.subnet` | NONE | RFC 7871 §11.1 | explains the loss of privacy |
+| `resolver.minimisation` | NONE | RFC 9156 §2 | describes the method |
+| `resolver.dns64` | NONE | RFC 7050 §3 | informs |
+| `resolver.canary` | NONE | Mozilla canary domain | not an RFC |
+| `resolver.ddr` | NONE | RFC 9462 §4 | informs |
+| `cache.current` | NONE | RFC 1034 §5.3.3, RFC 2308 §5 | an old answer in a cache breaks no rule until its TTL ends |
+| `path.udp-size` | NONE | RFC 9715 §3 | "should" in lower case, without RFC 2119 |
+| `path.tcp` | MUST | RFC 7766 §5 | implementations MUST support both UDP and TCP |
+| `network.root-udp` | NONE | RFC 1034 §5.3.3 | does not use RFC 2119 |
+| `network.root-tcp` | MUST | RFC 7766 §5 | implementations MUST support both UDP and TCP |
+| `network.interception` | NONE | RFC 5737 §3, RFC 1035 §4.1.1 | addresses that should not answer |
+| `network.large-udp` | NONE | RFC 9715 §3 | "should" in lower case, without RFC 2119 |
+| `network.public-resolver` | NONE | RFC 4892 | informs |
+| `network.dot` | NONE | RFC 7858 §3.1 | informs |
+| `network.ipv6` | NONE | RFC 3596 | informs |
+| `network.clock` | MUST | RFC 4035 §5.3.1 | the current time MUST be inside the dates of the signature |
+| `name.exists` | NONE | RFC 1034 §4.3.2 | does not use RFC 2119 |
+| `name.dnssec` | NONE, SHOULD | RFC 4035 §2, §2.4 | the parent SHOULD have the DS of a signed zone; not signing is a choice |
+| `name.wildcard` | NONE | RFC 4592 | informs |
+| `name.address` | NONE | RFC 1918 §5 | from before RFC 2119 |
+| `https.hints` | NONE | RFC 9460 §7.3 | does not say that hints must match the addresses |
+| `caa.records` | MUST | RFC 8659 §3 | an authority MUST check for the records before it issues |
+| `caa.allowed` | MUST | RFC 8659 §3 | it MUST NOT issue unless the records allow it |
+| `caa.critical` | MUST | RFC 8659 §4.1 | it MUST NOT issue when a critical tag is unknown |
+| `dangling.none` | NONE | RFC 1912 §2.4 | does not use RFC 2119 |
+| `dangling.cname` | NONE | RFC 1912 §2.4 | does not use RFC 2119 |
+| `dangling.ns` | NONE | RFC 1912 §2.4 | does not use RFC 2119 |
+| `dangling.mx` | NONE | RFC 1912 §2.4 | does not use RFC 2119 |
+| `enumeration.names` | NONE | RFC 5155 §1.1, RFC 9276 §2, RFC 4470 | explains that NSEC lets anyone list the zone |
+| `lookalikes.registered` | NONE | ICANN UDRP | not an RFC |
+| `blocklist.listed` | NONE | RFC 5782 §2 | describes the lists |
+| `blocklist.usable` | NONE | RFC 5782 §2 | describes the lists |
+| `change.syntax` | NONE | RFC 1035 §5 | does not use RFC 2119 |
+| `change.none` | NONE | RFC 1034 §4.3.5 | does not use RFC 2119 |
+| `change.serial` | NONE | RFC 1982 §3.2, RFC 1034 §4.3.5 | do not use RFC 2119 |
+| `change.ttl` | NONE | RFC 1034 §5.3.3 | does not use RFC 2119 |
+| `change.ns` | NONE | RFC 1034 §4.2.2 | does not use RFC 2119 |
+| `change.dnssec` | NONE | RFC 6781 §4.1, §4.3 | operational advice |
+| `change.mail` | NONE | RFC 5321 §5.1, RFC 7208, RFC 6376, RFC 9989 | informs |
+| `change.caa` | MUST | RFC 8659 §3 | an authority MUST check for the records before it issues |
+| `change.cname` | NONE | RFC 2181 §10.1 | does not use RFC 2119 |
+| `change.target` | NONE | RFC 1912 §2.4 | does not use RFC 2119 |
+| `change.wildcard` | NONE | RFC 4592 | informs |
+| `mail.mx` | NONE | RFC 5321 §5.1, RFC 7505 §3 | a domain without MX, or with a null one, is allowed |
+| `mail.mx-address` | NONE | RFC 5321 §5.1 | describes how the addresses are found |
+| `mail.mx-cname` | NONE | RFC 2181 §10.3 | "must not" in lower case, without RFC 2119 |
+| `spf.record` | MUST, NONE | RFC 7208 §3.2, §4.5, §4.6 | a domain MUST NOT have more than one record; errors of syntax are described without a keyword |
+| `spf.lookups` | MUST | RFC 7208 §4.6.4 | over 10 terms, the result MUST be permerror |
+| `spf.void` | SHOULD | RFC 7208 §4.6.4 | implementations SHOULD limit void lookups to two |
+| `spf.includes` | NONE | RFC 7208 §5.2 | describes the results |
+| `spf.ptr` | SHOULD | RFC 7208 §5.5 | the mechanism SHOULD NOT be published |
+| `spf.size` | SHOULD | RFC 7208 §3.4 | the answer SHOULD fit in 512 octets |
+| `spf.all` | NONE | RFC 7208 §5.1, §8 | informs of what the domain asks |
+| `spf.order` | MUST | RFC 7208 §5.1 | what comes after `all` MUST be ignored |
+| `dkim.key` | MUST | RFC 6376 §3.6.1 | the definition MUST be used for the text of a key |
+| `dkim.size` | SHOULD | RFC 8301 §3.2 | signers SHOULD use RSA keys of at least 2048 bits |
+| `dkim.testing` | MUST | RFC 6376 §3.6.1 | mail of a domain in test MUST NOT be treated differently from unsigned mail |
+| `dmarc.record` | NONE | RFC 9989 §4.7, §4.10 | many records are all discarded, said without a keyword |
+| `dmarc.policy` | NONE, SHOULD, MUST | RFC 9989 §4.7, §4.10.1 | `p` is RECOMMENDED; an invalid one MUST count as `none`, with `rua`; which policy to have is a choice |
+| `dmarc.subdomains` | NONE | RFC 9989 §4.7 | the policy is a choice |
+| `dmarc.obsolete` | NONE | RFC 9989 §C.5.2 | lists the tags that were removed |
+| `dmarc.unknown` | MUST | RFC 9989 §4.7 | unknown tags MUST be ignored |
+| `dmarc.reports` | MUST, NONE | RFC 9990 §4, RFC 9989 §4.7 | an address that did not authorize it MUST be ignored; reports are optional |
+| `mta-sts.policy` | MUST, SHOULD | RFC 8461 §3.1, §3.2 | the record and the policy MUST have the format; clients SHOULD cache it |
+| `tls-rpt.record` | NONE | RFC 8460 §3 | informs |
+| `bimi.record` | NONE | draft-brand-indicators-for-message-identification | not an RFC |
+
 ## Known gaps
 
 These are about `dns-compliance`; other programs cover some of them, as shown in

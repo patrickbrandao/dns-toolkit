@@ -58,8 +58,9 @@ type Config struct {
 	Database string `json:"database"` // SQLite file; empty keeps everything in memory
 	Valkey   string `json:"valkey"`   // valkey://...; empty keeps the cache in memory
 	History  struct {
-		Days int `json:"days"`
-		Max  int `json:"max"`
+		Days  int   `json:"days"`
+		Max   int   `json:"max"`       // entries
+		Bytes int64 `json:"max_bytes"` // of all of them
 	} `json:"history"`
 
 	Limits struct {
@@ -126,7 +127,7 @@ func DefaultConfig() Config {
 	var c Config
 	c.HTTP.Listen, c.HTTP.Path, c.HTTP.Respond = "127.0.0.1:8053", "/mcp", "auto"
 	c.HTTP.Origins = []string{"http://localhost", "http://127.0.0.1", "http://[::1]"}
-	c.History.Days, c.History.Max = 30, 10000
+	c.History.Days, c.History.Max, c.History.Bytes = 30, 10000, 1<<30
 	c.Limits.Rate, c.Limits.Calls, c.Limits.Jobs = 240, 16, 8
 	c.Limits.Wait, c.Limits.Result = Duration(45*time.Second), 60000
 	c.DNS.Timeout, c.DNS.Port = Duration(3*time.Second), 53
@@ -250,8 +251,8 @@ func (c *Config) finish(getenv func(string) string) error {
 	if l.Rate < 0 || l.Calls < 1 || l.Jobs < 1 || l.Wait < Duration(time.Second) || l.Result < 2000 {
 		return errors.New("a limit is too small: calls and jobs from 1, wait from 1s, result_bytes from 2000")
 	}
-	if c.History.Days < 1 || c.History.Max < 1 {
-		return errors.New("the history needs at least one day and one entry")
+	if c.History.Days < 1 || c.History.Max < 1 || c.History.Bytes < 1<<20 {
+		return errors.New("the history needs at least one day, one entry and 1048576 bytes")
 	}
 	if t := time.Duration(c.DNS.Timeout); t < 100*time.Millisecond || t > 30*time.Second {
 		return errors.New("the DNS timeout must be between 100ms and 30s")
@@ -343,10 +344,23 @@ func (c *Config) loopback() bool {
 
 // denied reports whether the operator closed an address to the tools.
 func (c *Config) denied(a netip.Addr) bool {
+	a = a.WithZone("").Unmap() // no prefix contains an address with a zone
+	if a.IsUnspecified() {
+		// The system takes 0.0.0.0 and :: as this computer, by any of its addresses.
+		return len(c.deny) > 0
+	}
+	inside := a
+	if nat64.Contains(a) {
+		b := a.As16()
+		inside = netip.AddrFrom4([4]byte(b[12:]))
+	}
 	for _, p := range c.deny {
-		if p.Contains(a.Unmap()) {
+		if p.Contains(a) || p.Contains(inside) {
 			return true
 		}
 	}
 	return false
 }
+
+// nat64 has the addresses that a network may translate to the IPv4 one inside them.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")

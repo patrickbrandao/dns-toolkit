@@ -78,8 +78,9 @@ type Store interface {
 	AddEvent(ctx context.Context, id string, data json.RawMessage, max int) (seq int64, err error)
 	// Events returns those after a number, oldest first.
 	Events(ctx context.Context, id string, after int64, limit int) ([]Event, error)
-	// Prune removes entries that ended before a time, and the oldest beyond max.
-	Prune(ctx context.Context, before time.Time, max int) (removed int, err error)
+	// Prune removes entries that ended before a time, and the oldest beyond max
+	// entries or maxBytes bytes. What still goes on stays.
+	Prune(ctx context.Context, before time.Time, max int, maxBytes int64) (removed int, err error)
 	Close() error
 }
 
@@ -119,7 +120,7 @@ func (m *Memory) Put(_ context.Context, e Entry) error {
 	k.Entry = e
 	k.bytes += size
 	m.bytes += size
-	m.shrink(time.Time{}, m.max)
+	m.shrink(time.Time{}, m.max, m.maxBytes)
 	return nil
 }
 
@@ -135,15 +136,15 @@ func (m *Memory) sorted() []*kept {
 
 // shrink removes what ended before a time and what is beyond the limits. The work
 // that goes on always stays.
-func (m *Memory) shrink(before time.Time, max int) int {
-	if before.IsZero() && len(m.entries) <= max && m.bytes <= m.maxBytes {
+func (m *Memory) shrink(before time.Time, max, maxBytes int) int {
+	if before.IsZero() && len(m.entries) <= max && m.bytes <= maxBytes {
 		return 0
 	}
 	n := 0
 	list := m.sorted()
 	for i := len(list) - 1; i > 0; i-- {
 		k := list[i]
-		if k.State != Working && (k.Updated.Before(before) || len(m.entries) > max || m.bytes > m.maxBytes) {
+		if k.State != Working && (k.Updated.Before(before) || len(m.entries) > max || m.bytes > maxBytes) {
 			m.remove(k.ID)
 			n++
 		}
@@ -233,10 +234,10 @@ func (m *Memory) Events(_ context.Context, id string, after int64, limit int) ([
 	return out, nil
 }
 
-func (m *Memory) Prune(_ context.Context, before time.Time, max int) (int, error) {
+func (m *Memory) Prune(_ context.Context, before time.Time, max int, maxBytes int64) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.shrink(before, max), nil
+	return m.shrink(before, max, int(min(maxBytes, int64(m.maxBytes)))), nil
 }
 
 func (m *Memory) Close() error { return nil }

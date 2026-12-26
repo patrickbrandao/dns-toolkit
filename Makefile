@@ -15,9 +15,18 @@ all: build
 build: $(PROGRAMS)
 
 # "make dns-compliance" builds only that program.
-$(PROGRAMS):
+$(filter-out dns-mcp,$(PROGRAMS)):
 	@mkdir -p $(BIN)
 	$(GO) build -trimpath -ldflags "-s -w" -o $(BIN)/$@ ./cmd/$@
+	@echo "built $(BIN)/$@ $(VERSION)"
+
+# dns-mcp is a module of its own, because of SQLite: the others need no library. It
+# asks for a newer Go, which the go command downloads if it has to; auto lets it, also
+# where the system says otherwise, as Debian does.
+MCPGO = GOTOOLCHAIN=auto $(GO)
+dns-mcp:
+	@mkdir -p $(BIN)
+	$(MCPGO) -C cmd/dns-mcp build -trimpath -ldflags "-s -w" -o $(abspath $(BIN))/$@ .
 	@echo "built $(BIN)/$@ $(VERSION)"
 
 # One image per program plus the bundle; "make docker-dns-mock" builds just one.
@@ -37,9 +46,11 @@ release:
 
 test:
 	$(GO) test -count=1 ./...
+	$(MCPGO) -C cmd/dns-mcp test -count=1 ./...
 
 vet:
 	$(GO) vet ./...
+	$(MCPGO) -C cmd/dns-mcp vet ./...
 
 fmt:
 	gofmt -w $$(find . -name '*.go' -not -path './vendor/*')
@@ -52,6 +63,7 @@ fuzz:
 	$(GO) test -run '^$$' -fuzz '^FuzzUnpack$$' -fuzztime $(FUZZTIME) ./internal/dnsmsg
 	$(GO) test -run '^$$' -fuzz '^FuzzRead$$' -fuzztime $(FUZZTIME) ./internal/capture
 	$(GO) test -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME) ./internal/zonefile
+	$(GO) test -run '^$$' -fuzz '^FuzzUnpunycode$$' -fuzztime $(FUZZTIME) ./internal/diagnose
 
 # Runs the programs and the images against BIND, dig and the Internet.
 homologation: build docker

@@ -6,8 +6,9 @@ first. Summary:
 - Independent Go programs in `cmd/` (`dns-bench`, `dns-compare`, `dns-compliance`,
   `dns-delegation`, `dns-monitor`, `dns-propagation`, `dns-query`, `dns-trace`,
   `dns-validate`, `dns-keys`, `dns-amp-scan`, `dns-zonecheck`, `dns-update`, `dns-capture`, `dns-mdns`,
-  `dns-mock`, `dns-resolver-burn`) over shared
-  libraries in `internal/`; **stdlib only, no new modules**. Roadmap:
+  `dns-mock`, `dns-resolver-burn`, `dns-mcp`) over shared
+  libraries in `internal/`; **stdlib only, no new modules** (only `cmd/dns-mcp`, a module of
+  its own, has SQLite). Roadmap:
   `docs/ROADMAP.md`.
 - Verify with `make check` (offline); demo with `make demo` or the two-terminal
   commands in AGENTS.md.
@@ -25,6 +26,9 @@ first. Summary:
   DNSSEC: `internal/dnssec`, `internal/validate`, `internal/keys`. Zones: `internal/zonefile`,
   `internal/zonecheck`. Captures: `internal/capture`; sent again: `internal/replay` (keep its limits). Tools of others: `internal/external`. Common flags: `internal/cli`.
   Load: `internal/bench`, `internal/burn` (keep their limits). Amplification: `internal/exposure` (keep its limits).
+- MCP server: `internal/dnsmcp` (tools, limits to keep: see AGENTS.md) over `internal/mcp`, `internal/store`,
+  `internal/valkey`, `internal/realip`; diagnoses in `internal/diagnose`, `internal/maildns`, `internal/netinfo`.
+  Bodies of the programs: `internal/programs`.
 - Each program has its own Docker target, plus `bundle` (`make docker`).
 - Mandatory checks are only UDP/TCP/header; optional transports, DNSSEC and
   probes must not affect the default exit code.

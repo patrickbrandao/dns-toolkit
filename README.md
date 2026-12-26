@@ -1,7 +1,7 @@
 # dns-toolkit
 
 Conjunto de programas para testar servidores DNS, escritos em Go, sem dependências
-externas. Cada programa é independente e usa as mesmas bibliotecas:
+externas (só o `dns-mcp` usa uma, o SQLite). Cada programa é independente e usa as mesmas bibliotecas:
 
 | Programa | Função |
 |---|---|
@@ -21,6 +21,7 @@ externas. Cada programa é independente e usa as mesmas bibliotecas:
 | `dns-update` | Testa e envia atualizações dinâmicas ([documentação](docs/DNS-UPDATE.md)) |
 | `dns-capture` | Conta e lista mensagens DNS de capturas ([documentação](docs/DNS-CAPTURE.md)) |
 | `dns-mdns` | Consulta a rede local por mDNS e descobre serviços ([documentação](docs/DNS-MDNS.md)) |
+| `dns-mcp` | Servidor MCP: todas as ferramentas, e diagnósticos próprios, para um agente de IA ([documentação](docs/DNS-MCP.md)) |
 | `dns-mock` | Sobe um servidor DNS de laboratório (UDP/TCP/DoT/DoH), que pode simular falhas ([documentação](docs/DNS-MOCK.md)) |
 
 A relação com `dig`, `delv`, `nsupdate`, `dnstop`, `dnsperf` e outras ferramentas conhecidas está
@@ -57,6 +58,7 @@ git clone https://github.com/patrickbrandao/dns-toolkit.git && cd dns-toolkit
 make build          # gera todos os programas em bin/
 make dns-compliance  # gera só um programa
 make test           # testes unitários + integração com servidor mock
+make dns-mcp        # o servidor MCP; o comando go baixa sozinho o Go 1.26, que ele exige
 make demo           # sobe o mock e roda um relatório completo
 make homologation   # testa binários e imagens contra BIND, dig e internet (docs/HOMOLOGACAO.md)
 ```
@@ -68,7 +70,7 @@ offline.
 ## Docker
 
 Há uma imagem por programa, com o nome do programa (`tmsoftbrasil/<programa>`), e a imagem
-`tmsoftbrasil/dns-toolkit`, com todas as 17 ferramentas. Todas são publicadas para `amd64` e
+`tmsoftbrasil/dns-toolkit`, com todas as 18 ferramentas. Todas são publicadas para `amd64` e
 `arm64` e executam sem root (usuário `65532:65532`).
 
 Para gerar as imagens localmente, use `make docker` ou, para uma só,
@@ -142,6 +144,9 @@ docker run --rm --network host tmsoftbrasil/dns-mdns
 
 # 17. dns-mock — sobe servidor DNS de laboratório, só para este computador (UDP/TCP/DoT/DoH; encerre com Ctrl-C)
 docker run --rm -p 127.0.0.1:5533:5533/udp -p 127.0.0.1:5533:5533/tcp -p 127.0.0.1:8853:8853 -p 127.0.0.1:8443:8443 tmsoftbrasil/dns-mock
+
+# 18. dns-mcp — servidor MCP para agentes de IA; aqui por stdio, como um cliente o chama
+docker run --rm -i tmsoftbrasil/dns-mcp -stdio
 ```
 
 ## Contêiner Docker via shell
@@ -152,7 +157,7 @@ os programas da imagem já ficam no `PATH`.
 
 ### Criar, rodar e obter o shell
 
-**Sessão interativa temporária** (cria, abre o shell com todos os 17 programas e remove ao sair):
+**Sessão interativa temporária** (cria, abre o shell com todos os 18 programas e remove ao sair):
 
 ```bash
 docker run --rm -it --name dns-lab tmsoftbrasil/dns-toolkit
@@ -249,6 +254,9 @@ dns-mdns
 
 # 17. dns-mock — inicia o servidor de laboratório (use "&" para testar localmente em 127.0.0.1:5533)
 dns-mock -port 5533 -tls-port 8853 -doh-port 8443
+
+# 18. dns-mcp — chama uma ferramenta do servidor MCP, sem cliente
+dns-mcp -call dns_health -args '{"name":"example.com"}'
 ```
 
 ## Uso

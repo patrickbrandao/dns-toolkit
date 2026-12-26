@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -402,12 +402,17 @@ func targets() *mcp.Schema {
 // closed refuses networks that have an address that the operator closed.
 func (c *call) closed(list []string) error {
 	for _, t := range list {
-		_, n, err := net.ParseCIDR(t)
-		for _, d := range c.s.cfg.deny {
-			_, dn, _ := net.ParseCIDR(d.String())
-			if err == nil && (dn.Contains(n.IP) || n.Contains(dn.IP)) || err != nil && dn.Contains(net.ParseIP(t)) {
-				return fmt.Errorf("the operator of this server does not let the tools reach %s", d)
+		refused := false
+		if a, err := netip.ParseAddr(t); err == nil {
+			refused = c.s.cfg.denied(a)
+		} else if n, err := netip.ParsePrefix(t); err == nil {
+			refused = c.s.cfg.denied(n.Addr())
+			for _, d := range c.s.cfg.deny {
+				refused = refused || d.Overlaps(n.Masked())
 			}
+		}
+		if refused {
+			return fmt.Errorf("the operator of this server does not let the tools reach %s", t)
 		}
 	}
 	return nil
@@ -421,6 +426,17 @@ func loadSummary(d map[string]any) map[string]any {
 	d["problem"] = number(d["exit_code"]) != 0
 	d["summary"] = fmt.Sprintf("%v of %v answered, %v%% lost, p50 %v ms, p99 %v ms", d["answered"], d["sent"], d["loss_percent"], lat["p50"], lat["p99"])
 	return d
+}
+
+// findResult returns the result of a check in a report.
+func findResult(d map[string]any, id string) (map[string]any, bool) {
+	list, _ := d["results"].([]any)
+	for _, x := range list {
+		if r, _ := x.(map[string]any); r["id"] == id {
+			return r, true
+		}
+	}
+	return nil, false
 }
 
 func writeTools() []*tool {
@@ -451,7 +467,31 @@ func writeTools() []*tool {
 			desc: "Says whether a server accepts dynamic updates of a zone from here, without changing anything. Accepting them without a key is a serious hole.",
 			in:   where(nil), required: []string{"server", "zone"},
 			run: func(c *call) (map[string]any, error) {
-				return change(c, []string{"-strict"})
+				d, err := change(c, []string{"-strict"})
+				if err != nil {
+					return nil, err
+				}
+				accepted, _ := findResult(d, "update.accepted")
+				status, _ := accepted["status"].(string)
+				why, _ := accepted["detail"].(string)
+				signed := c.str("tsig_key") != ""
+				open, _ := findResult(d, "update.unsigned")
+				refused := strings.Contains(why, "REFUSED") || strings.Contains(why, "NOTAUTH")
+				// With a key it should work, and without one it should not.
+				switch {
+				case signed && open["status"] == "WARN" || !signed && status == "PASS":
+					d["problem"], d["summary"] = true, "the server accepts updates WITHOUT A KEY from this address: whoever can send from it, or forge it, changes the zone"
+				case signed:
+					d["problem"], d["summary"] = status == "FAIL", "with the key: "+why
+				case status == "FAIL" && refused:
+					d["problem"], d["summary"] = false, "it refuses updates without a key, as it should: "+why
+					d["results"] = []any{}
+				case status == "FAIL":
+					d["problem"], d["summary"] = false, "no conclusion: "+why
+				default:
+					d["problem"], d["summary"] = true, why
+				}
+				return d, nil
 			},
 		},
 		{

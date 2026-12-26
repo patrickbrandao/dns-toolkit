@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dnstoolkit/internal/mcp"
@@ -110,6 +111,10 @@ type Server struct {
 	mu   sync.Mutex
 	jobs map[string]*job
 	rate map[string]*bucket
+
+	// What was written to the history since it was last cleaned.
+	written, writes atomic.Int64
+	clean           chan struct{}
 }
 
 // New prepares a server. st may be nil, for one in memory.
@@ -122,7 +127,7 @@ func New(cfg Config, st store.Store, log func(string, ...any)) (*Server, error) 
 		return nil, err
 	}
 	s := &Server{cfg: cfg, store: st, cache: ca, log: log, slots: make(chan struct{}, cfg.Limits.Calls),
-		jobs: map[string]*job{}, rate: map[string]*bucket{}, begun: time.Now()}
+		jobs: map[string]*job{}, rate: map[string]*bucket{}, begun: time.Now(), clean: make(chan struct{}, 1)}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	for _, t := range catalog() {
 		if s.enabled(t) {
@@ -132,7 +137,7 @@ func New(cfg Config, st store.Store, log func(string, ...any)) (*Server, error) 
 	s.mcp = &mcp.Server{
 		Info: mcp.Info{Name: "dns-mcp", Title: "DNS Toolkit", Version: version.Version,
 			Description: "DNS engineering tools: delegation, DNSSEC, compliance, propagation, mail, captures and more",
-			WebsiteURL:  "https://github.com/tmsoft-dev-ai/dns-toolkit"},
+			WebsiteURL:  "https://github.com/patrickbrandao/dns-toolkit"},
 		Instructions: s.instructions(), Resources: resources{s}, Prompts: prompts(), Skills: skills(), Tasks: tasks{s},
 		ListTTL: time.Hour, Log: log,
 	}
@@ -270,6 +275,9 @@ func (s *Server) call(ctx context.Context, r *mcp.Request, t *tool, args map[str
 			r.Progress(time.Since(j.created).Seconds(), 0, text)
 		case <-timer.C:
 			if err := s.keep(j); err != nil {
+				j.mu.Lock()
+				j.cancelled = true
+				j.mu.Unlock()
 				j.cancel()
 				return nil, err
 			}
@@ -405,6 +413,13 @@ func (s *Server) put(ctx context.Context, j *job, o *outcome) {
 	}
 	if err := s.store.Put(ctx, e); err != nil {
 		s.log("keeping %s: %v", j.tool.name, err)
+	}
+	// Many calls, or a few with large results, do not wait for the hour.
+	if h := s.cfg.History; s.written.Add(int64(len(e.Result)+len(e.Args))) > h.Bytes/16 || s.writes.Add(1) > int64(min(200, 1+h.Max/10)) {
+		select {
+		case s.clean <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -593,12 +608,16 @@ func (s *Server) prune() {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
 	for {
-		if _, err := s.store.Prune(s.ctx, time.Now().AddDate(0, 0, -s.cfg.History.Days), s.cfg.History.Max); err != nil && s.ctx.Err() == nil {
+		s.written.Store(0)
+		s.writes.Store(0)
+		h := s.cfg.History
+		if _, err := s.store.Prune(s.ctx, time.Now().AddDate(0, 0, -h.Days), h.Max, h.Bytes); err != nil && s.ctx.Err() == nil {
 			s.log("cleaning the history: %v", err)
 		}
 		select {
 		case <-s.ctx.Done():
 			return
+		case <-s.clean:
 		case <-t.C:
 		}
 	}

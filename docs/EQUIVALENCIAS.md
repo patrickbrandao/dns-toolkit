@@ -85,6 +85,21 @@ autor (em C, 2014) para gerar alto volume de consultas contra um servidor DNS.
 |---|---|---|
 | Listas de domínios, prefixos, `www`, todos os tipos (`ALL`/`LEGACY`), contagem, laço contínuo e modo sem leitura | [`dns-resolver-burn`](DNS-RESOLVER-BURN.md) — reescrito em Go com zero alocações no caminho crítico, perfis de estresse (`water-torture`, `mixed-chaos`, etc.), ondas, sonda canário e `-shard` | com `dns-mock` e BIND |
 
+## Ferramentas da web e WHOIS
+
+O [`dns-mcp`](DNS-MCP.md) tem verificações que os outros programas não têm. Elas também funcionam sem
+um agente, com `dns-mcp -call <ferramenta>`.
+
+| Ferramenta | Comando | Comparado |
+|---|---|---|
+| Páginas de "saúde do domínio" | `dns_health`, `dns_overview` | não |
+| Testes de SPF, DKIM, DMARC, MTA-STS e listas de bloqueio | `mail_health`, `mail_spf_test`, `mail_blocklist`, `mail_servers` | não |
+| `whois`, clientes RDAP | `rdap_lookup`, `whois_lookup`, `ip_info` | não |
+| `openssl s_client`, consultas ao crt.sh | `tls_check`, `cert_transparency` | não |
+| `dnstwist` | `dns_lookalikes` | não |
+| `ldns-walk`, `dnsrecon` por NSEC | `dns_nsec_walk`, só os primeiros nomes | não |
+| Mapas de propagação | `dns_global_check`, com sondas do Globalping | não |
+
 ## O que não tem equivalente
 
 O conjunto testa e verifica; não administra servidores nem zonas.

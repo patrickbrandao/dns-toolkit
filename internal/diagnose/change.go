@@ -201,7 +201,7 @@ func (b *builder) risk(zone string, c Change, names map[string]bool, now map[[2]
 	if c.Type == "CNAME" && c.Kind != "removed" {
 		for k := range now {
 			if k[0] == c.Name && k[1] != "CNAME" && k[1] != "RRSIG" && k[1] != "NSEC" {
-				b.add("change.cname", "No record beside a CNAME", c.Name, fail, true, report.Must("RFC 2181 §10.1"), "the name has a CNAME and also %s", k[1])
+				b.add("change.cname", "No record beside a CNAME", c.Name, fail, true, report.None("RFC 2181 §10.1"), "the name has a CNAME and also %s", k[1])
 				break
 			}
 		}

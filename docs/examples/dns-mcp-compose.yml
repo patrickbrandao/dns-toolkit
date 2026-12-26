@@ -1,0 +1,49 @@
+# dns-mcp com histórico em SQLite e cache em Valkey.
+#
+#   mkdir -m 700 secrets
+#   docker run --rm tmsoftbrasil/dns-mcp -new-key     # mostra uma chave nova
+#   # grave a chave em secrets/dns-mcp-key
+#   docker compose -f dns-mcp-compose.yml up -d
+#
+# A porta só atende este computador. Atrás de um proxy reverso, retire "ports", ponha o
+# serviço na rede do proxy e diga o endereço dele em TRUSTED_PROXIES.
+services:
+  dns-mcp:
+    image: tmsoftbrasil/dns-mcp:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:mode=1777"]
+    ports: ["127.0.0.1:8053:8053"]
+    environment:
+      DNS_MCP_TOKEN_FILE: /run/secrets/dns-mcp-key
+      DNS_MCP_DATABASE: /data/dns-mcp.db
+      DNS_MCP_VALKEY: valkey://valkey:6379/0
+      # TRUSTED_PROXIES: 172.30.0.2
+    secrets: [dns-mcp-key]
+    volumes: ["dns-mcp-data:/data"]
+    healthcheck:
+      test: ["CMD", "dns-mcp", "-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [default, cache]
+    depends_on: [valkey]
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [cache]
+
+secrets:
+  dns-mcp-key:
+    file: ./secrets/dns-mcp-key
+
+volumes:
+  dns-mcp-data:
+
+networks:
+  cache:
+    internal: true

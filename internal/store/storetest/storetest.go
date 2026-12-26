@@ -108,7 +108,7 @@ func Run(t *testing.T, s store.Store) {
 
 	// What goes on is never pruned.
 	must(s.Put(ctx, store.Entry{ID: "w", State: store.Working, Created: base, Updated: base}))
-	if n, err := s.Prune(ctx, base.Add(90*time.Minute), 100); n != 2 || err != nil {
+	if n, err := s.Prune(ctx, base.Add(90*time.Minute), 100, 1<<20); n != 2 || err != nil {
 		t.Errorf("Prune = %d, %v", n, err)
 	}
 	if got := ids(store.Filter{Anyone: true}); got != "w c" {
@@ -120,7 +120,7 @@ func Run(t *testing.T, s store.Store) {
 	for i := 0; i < 4; i++ {
 		must(s.Put(ctx, store.Entry{ID: fmt.Sprint("n", i), State: store.Completed, Created: base, Updated: base.Add(24 * time.Hour)}))
 	}
-	if _, err := s.Prune(ctx, time.Time{}, 3); err != nil {
+	if _, err := s.Prune(ctx, time.Time{}, 3, 1<<20); err != nil {
 		t.Error(err)
 	}
 	if got := ids(store.Filter{Anyone: true}); got != "n3 n2 w" {
@@ -130,6 +130,15 @@ func Run(t *testing.T, s store.Store) {
 	must(s.Delete(ctx, "n3"))
 	if got := ids(store.Filter{Anyone: true}); got != "n2 w" {
 		t.Errorf("after Delete: %q", got)
+	}
+	for i := 0; i < 5; i++ {
+		must(s.Put(ctx, store.Entry{ID: fmt.Sprint("b", i), State: store.Completed, Created: base, Updated: base, Result: json.RawMessage(`"` + strings.Repeat("x", 998) + `"`)}))
+	}
+	if _, err := s.Prune(ctx, time.Time{}, 100, 2500); err != nil {
+		t.Error(err)
+	}
+	if got := ids(store.Filter{Anyone: true}); got != "b4 b3 w" {
+		t.Errorf("after pruning by size: %q", got)
 	}
 
 	var wg sync.WaitGroup

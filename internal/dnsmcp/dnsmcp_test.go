@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +22,7 @@ import (
 	"dnstoolkit/internal/mcp"
 	"dnstoolkit/internal/mockdns"
 	"dnstoolkit/internal/realip"
+	"dnstoolkit/internal/report/reporttest"
 	"dnstoolkit/internal/store"
 )
 
@@ -274,6 +278,33 @@ func TestCalls(t *testing.T) {
 	if d["problem"] != false {
 		t.Errorf("the same server is different from itself: %v", d["summary"])
 	}
+	d = good(t, s, "dns_snapshot", `{"names":["www.example.test"],"server":"`+srv+`"}`)
+	d = good(t, s, "dns_snapshot_compare", `{"snapshot_id":"`+d["result_id"].(string)+`"}`)
+	if d["problem"] != false || number(d["compared"]) == 0 {
+		t.Errorf("snapshot: %v", d)
+	}
+	if d = good(t, s, "dns_update_check", `{"zone":"example.test","server":"`+srv+`"}`); d["problem"] != true || !strings.Contains(d["summary"].(string), "WITHOUT A KEY") {
+		t.Errorf("a server open to updates: %v", d)
+	}
+	if d = good(t, s, "dns_transfer", `{"zone":"example.test","server":"`+srv+`"}`); d["problem"] != false || !strings.Contains(d["summary"].(string), "REFUSED") {
+		t.Errorf("a refused transfer: %v", d)
+	}
+	const zone = `$TTL 3600\n@ SOA ns1 h 1 7200 3600 1209600 300\n@ NS ns1\nns1 A 192.0.2.1\n`
+	if d = good(t, s, "dns_zonecheck", `{"zone":"a.test","text":"`+zone+`"}`); d["problem"] != false || d["server"] != "the text given" {
+		t.Errorf("a zone with a warning: %v", d)
+	}
+	if d = good(t, s, "dns_zonecheck", `{"zone":"a.test","text":"`+zone+`ns1 CNAME x\n"}`); d["problem"] != true {
+		t.Errorf("a zone with a mistake: %v", d)
+	}
+	if _, fail := use(t, s, nil, "dns_zonecheck", `{"zone":"a.test","file":"/etc/passwd"}`); fail == "" {
+		t.Error("a file of the server was read")
+	}
+	if d = good(t, s, "dns_record_check", `{"record":"www.x.test. 300 IN A 999.1.1.1"}`); d["problem"] != true || !strings.Contains(fmt.Sprint(d["summary"]), "not valid") {
+		t.Errorf("an invalid record: %v", d)
+	}
+	if d = good(t, s, "dns_record_check", `{"record":"www.x.test. 300 IN A 192.0.2.1"}`); d["problem"] == true || !strings.Contains(fmt.Sprint(d["summary"]), "192.0.2.1") {
+		t.Errorf("a valid record: %v", d)
+	}
 	// Failures and arguments that are not right are told, and nothing becomes a flag.
 	for _, c := range [][3]string{
 		{"dns_query", `{"name":"-h"}`, "name"},
@@ -306,7 +337,14 @@ func TestDenied(t *testing.T) {
 		{"dns_query", `{"name":"www.example.test","server":"` + srv + `"}`},
 		{"dns_query", `{"name":"www.example.test","server":"[::ffff:127.0.0.1]:` + srv[strings.LastIndex(srv, ":")+1:] + `"}`},
 		{"dns_query", `{"name":"www.example.test","server":"localhost:` + srv[strings.LastIndex(srv, ":")+1:] + `"}`},
+		{"dns_query", `{"name":"www.example.test","server":"0.0.0.0:` + srv[strings.LastIndex(srv, ":")+1:] + `"}`},
+		{"dns_query", `{"name":"www.example.test","server":"tcp://0:` + srv[strings.LastIndex(srv, ":")+1:] + `"}`},
+		{"dns_query", `{"name":"www.example.test","server":"[::]:` + srv[strings.LastIndex(srv, ":")+1:] + `"}`},
+		{"dns_query", `{"name":"www.example.test","server":"https://127.0.0.1:1/dns-query"}`},
+		{"dns_resolver_burn", `{"server":"0.0.0.0:` + srv[strings.LastIndex(srv, ":")+1:] + `","names":["www.example.test"],"duration_s":1}`},
 		{"dns_amp_scan", `{"targets":["127.0.0.1"]}`},
+		{"dns_amp_scan", `{"targets":["127.0.0.1/32"]}`},
+		{"dns_amp_scan", `{"targets":["0.0.0.0"]}`},
 		{"dns_bench", `{"server":"` + srv + `","names":["www.example.test"],"duration_s":1}`},
 	} {
 		d, fail := use(t, s, nil, c[0], c[1])
@@ -314,6 +352,56 @@ func TestDenied(t *testing.T) {
 			t.Errorf("%s %s reached a closed address: %v", c[0], c[1], d)
 		}
 	}
+}
+
+func TestDeniedAddresses(t *testing.T) {
+	c := DefaultConfig()
+	c.Targets.Deny = []string{"127.0.0.0/8", "::1", "fe80::/10"}
+	if err := c.finish(func(string) string { return "" }); err != nil {
+		t.Fatal(err)
+	}
+	for a, want := range map[string]bool{
+		"127.0.0.1": true, "::ffff:127.0.0.1": true, "0.0.0.0": true, "::": true, "::ffff:0.0.0.0": true, "::1": true, "::1%lo0": true,
+		"fe80::1%en0": true, "64:ff9b::7f00:1": true, "192.0.2.1": false, "2001:db8::1": false, "64:ff9b::c000:201": false,
+	} {
+		if got := c.denied(netip.MustParseAddr(a)); got != want {
+			t.Errorf("%s: %v", a, got)
+		}
+	}
+	// Without a list nothing is closed, and a DoH server with a port or an IPv6 address
+	// is not taken for a name.
+	if c = DefaultConfig(); c.denied(netip.MustParseAddr("0.0.0.0")) {
+		t.Error("an address is closed without a list")
+	}
+	s := newServer(t, nil, func(c *Config) { c.Targets.Deny = []string{"10.0.0.0/8"} })
+	defer s.Close()
+	for _, srv := range []string{"https://127.0.0.1:1/dns-query", "https://[2001:db8::1]/dns-query"} {
+		if _, err := (&call{ctx: context.Background(), s: s}).server(srv); err != nil {
+			t.Errorf("%s: %v", srv, err)
+		}
+	}
+}
+
+// The history is cleaned while it grows, and not only once an hour.
+func TestHistoryIsBounded(t *testing.T) {
+	st := store.NewMemory(100000, 1<<30)
+	s := newServer(t, st, func(c *Config) { c.History.Max = 5; c.Limits.Rate = 0 })
+	defer s.Close()
+	n := 0
+	for i := 0; i < 300; i++ {
+		good(t, s, "dns_calc", fmt.Sprintf(`{"op":"reverse","value":"192.0.2.%d"}`, i%250))
+	}
+	for i := 0; i < 100; i++ {
+		list, err := st.List(context.Background(), store.Filter{Anyone: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n = len(list); n <= 10 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Errorf("%d entries, where 5 should stay", n)
 }
 
 func TestJobs(t *testing.T) {
@@ -590,6 +678,61 @@ func TestCommand(t *testing.T) {
 	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		if l != "" && !json.Valid([]byte(l)) {
 			t.Errorf("the output has something that is not a message: %q", l)
+		}
+	}
+}
+
+// What the server has is in its manual: tools with their groups, options and variables.
+func TestManual(t *testing.T) {
+	data, err := os.ReadFile("../../docs/DNS-MCP.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	rows := map[string]string{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z]+)`[^|]*\\|(.*)\\|$").FindAllStringSubmatch(doc, -1) {
+		rows[m[1]] += m[2]
+	}
+	for _, x := range catalog() {
+		if !strings.Contains(rows[x.group], "`"+x.name+"`") {
+			t.Errorf("%s is not in the row of the group %s", x.name, x.group)
+		}
+	}
+	source, err := os.ReadFile("config.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range regexp.MustCompile("DNS_MCP_[A-Z0-9_]+").FindAllString(string(source), -1) {
+		if !strings.Contains(doc, "`"+v+"`") {
+			t.Errorf("the variable %s is not in the manual", v)
+		}
+	}
+	n := 0
+	if _, err := LoadConfig("../../docs/examples/dns-mcp.json", func(name string) string {
+		if strings.HasPrefix(name, "DNS_MCP_KEY_") {
+			n++
+			return strings.Repeat("k", 30) + fmt.Sprint(n)
+		}
+		return ""
+	}); err != nil {
+		t.Errorf("the example: %v", err)
+	}
+}
+
+// Every check that may find a problem has an advice.
+func TestAdvice(t *testing.T) {
+	informs := strings.Fields(`edns.nsid types.any dnssec.signed resolver.ede resolver.cache resolver.identity
+		resolver.egress resolver.subnet resolver.minimisation resolver.dns64 resolver.canary resolver.ddr network.public-resolver network.ipv6 name.wildcard dangling.none
+		enumeration.names blocklist.usable change.none change.caa change.wildcard`)
+	for id := range reporttest.Levels(t) {
+		if tip := advice[id]; tip.Cause == "" && !slices.Contains(informs, id) {
+			t.Errorf("%s has no advice", id)
+		}
+	}
+	for id, tip := range advice {
+		known := slices.ContainsFunc(catalog(), func(x *tool) bool { return x.name == tip.Next })
+		if tip.Next != "" && !known {
+			t.Errorf("%s points to the tool %q", id, tip.Next)
 		}
 	}
 }

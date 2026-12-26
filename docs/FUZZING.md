@@ -1,6 +1,6 @@
 # Fuzzing
 
-Três alvos recebem entradas geradas ao acaso e não podem travar nem entrar em pânico. São os que
+Quatro alvos recebem entradas geradas ao acaso e não podem travar nem entrar em pânico. São os que
 leem dados de terceiros:
 
 | Alvo | Pacote | O que lê |
@@ -8,6 +8,7 @@ leem dados de terceiros:
 | `FuzzUnpack` | `internal/dnsmsg` | Mensagens DNS, e tudo o que interpreta seus registros |
 | `FuzzRead` | `internal/capture` | Arquivos pcap, pcapng e dnstap |
 | `FuzzParse` | `internal/zonefile` | Arquivos de zona; o que é aceito deve ser lido igual de novo |
+| `FuzzUnpunycode` | `internal/diagnose` | Nomes em punycode |
 
 ```bash
 make fuzz                  # 1 minuto por alvo, um de cada vez
