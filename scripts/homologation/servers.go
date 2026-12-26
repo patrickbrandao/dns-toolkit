@@ -41,7 +41,7 @@ func bindFiles() map[string]string {
 	zone := func(name, extra string) string {
 		return fmt.Sprintf("zone %q { type primary; file %q; %s };\n", name, strings.TrimSuffix(name, ".")+".zone", extra)
 	}
-	drift := soa + nameservers + "www A 192.0.2.80\nmail A 192.0.2.25\n"
+	drift := soa + nameservers + "www A 192.0.2.80\nmail A 192.0.2.25\nmoved NS old.example.net.\nkept NS same.example.net.\n"
 	return map[string]string{
 		"parent/named.conf": options + "recursion no; };\n" + `zone "." { type primary; file "root.zone"; };` + "\n" + zone("test", ""),
 		"parent/root.zone": "$TTL 300\n. SOA a.root. h.root. 1 7200 3600 1209600 300\n. NS a.root.\na.root. A " + net4 + "10\na.root. AAAA " + net6 + "10\n" +
@@ -78,7 +78,7 @@ big TXT "` + strings.Repeat("x", 250) + `" "` + strings.Repeat("y", 250) + `" "`
 			strings.Repeat("w", 250) + `" "` + strings.Repeat("v", 250) + `" "` + strings.Repeat("u", 250) + `"
 `,
 		"a/drift.test.zone":   drift,
-		"b/drift.test.zone":   strings.NewReplacer("2026010101", "2026010102", "192.0.2.80", "192.0.2.81").Replace(drift),
+		"b/drift.test.zone":   strings.NewReplacer("2026010101", "2026010102", "192.0.2.80", "192.0.2.81", "old.example", "new.example").Replace(drift),
 		"a/bogus.test.zone":   soa + nameservers + "www A 192.0.2.80\n",
 		"b/bogus.test.zone":   soa + nameservers + "www A 192.0.2.80\n",
 		"a/open.test.zone":    soa + "@ NS ns1.homolog.test.\nwww A 192.0.2.80\nns1 A 192.0.2.53\n",

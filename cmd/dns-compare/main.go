@@ -193,7 +193,11 @@ Flags:
 		return fail("no names to ask about (see -h)")
 	}
 
-	answers := compare.Collect(servers, questions, *parallel)
+	referrals := snap == nil || snap.Referrals()
+	if !referrals {
+		fmt.Fprintf(stderr, "warning: %s was saved by an older version, without the NS of delegations; they are not compared until you save it again\n", *baseline)
+	}
+	answers := compare.Collect(servers, questions, *parallel, referrals)
 	if *save != "" {
 		for i, a := range answers[0] {
 			if a.Error != "" {

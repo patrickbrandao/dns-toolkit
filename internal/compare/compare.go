@@ -82,15 +82,20 @@ func sortedKeys(m map[string]uint32) []string {
 }
 
 // Collect asks every server every question, with at most parallel queries at
-// the same time. The result is indexed by server, then by question.
-func Collect(servers []answer.Server, questions []answer.Question, parallel int) [][]answer.Answer {
+// the same time. The result is indexed by server, then by question. With referrals,
+// the answer about a delegated name has the NS of the delegation.
+func Collect(servers []answer.Server, questions []answer.Question, parallel int, referrals bool) [][]answer.Answer {
+	ask := answer.Server.Ask
+	if referrals {
+		ask = answer.Server.AskReferral
+	}
 	out := make([][]answer.Answer, len(servers))
 	for s := range servers {
 		out[s] = make([]answer.Answer, len(questions))
 	}
 	pool.Run(len(servers)*len(questions), parallel, func(i int) {
 		s, q := i%len(servers), i/len(servers)
-		out[s][q] = servers[s].Ask(questions[q])
+		out[s][q] = ask(servers[s], questions[q])
 	})
 	return out
 }
@@ -109,7 +114,12 @@ type Entry struct {
 	Answer answer.Answer `json:"answer"`
 }
 
-const snapshotVersion = 1
+// Since version 2, the answer about a delegated name has the NS of the delegation.
+const snapshotVersion = 2
+
+// Referrals reports whether the snapshot has the NS of delegations. Compared with
+// one that does not, all of them would seem to be new.
+func (s *Snapshot) Referrals() bool { return s.Version >= 2 }
 
 // NewSnapshot builds a snapshot of one server's answers.
 func NewSnapshot(server string, questions []answer.Question, answers []answer.Answer) *Snapshot {
@@ -144,7 +154,7 @@ func (s *Snapshot) Save(path string) error {
 	return err
 }
 
-// LoadSnapshot reads a file written by Save.
+// LoadSnapshot reads a file written by Save, also by that of older versions.
 func LoadSnapshot(path string) (*Snapshot, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -154,8 +164,8 @@ func LoadSnapshot(path string) (*Snapshot, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if s.Version != snapshotVersion || len(s.Entries) == 0 {
-		return nil, fmt.Errorf("%s is not a version %d snapshot with entries", path, snapshotVersion)
+	if s.Version < 1 || s.Version > snapshotVersion || len(s.Entries) == 0 {
+		return nil, fmt.Errorf("%s is not a snapshot with entries, of version %d or older", path, snapshotVersion)
 	}
 	return &s, nil
 }

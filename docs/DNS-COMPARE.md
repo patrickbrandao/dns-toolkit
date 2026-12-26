@@ -44,6 +44,9 @@ _sip._tcp.example.com SRV
 - RCODE diferente.
 - Registro faltando ou sobrando na seção de resposta, incluindo os CNAME do caminho. A
   ordem dos registros e as maiúsculas nos nomes não importam.
+- Numa delegação, que não tem seção de resposta, NS ou DS faltando ou sobrando entre os que o
+  servidor manda. Os endereços (glue) não são comparados. Um servidor só manda o DS a quem pede
+  DNSSEC, então pergunte também pelo tipo DS.
 - Servidor que não respondeu: nada foi comparado, então nunca conta como igual.
 - Com `-ttl`, TTLs diferentes. Entre resolvedores eles sempre variam por causa do cache.
 - Com `-flags`, os bits AA, RA e AD.
@@ -129,7 +132,9 @@ mudaram depois da captura, balanceamento e CDN também aparecem como diferença.
 | `-format`, `-json`, `-jsonl`, `-color`, `-no-color` | texto | [Formatos de saída](SAIDA.md) |
 | `-version` | — | Versão |
 
-`-save` não grava nada se alguma consulta ficar sem resposta.
+`-save` não grava nada se alguma consulta ficar sem resposta. Arquivos gravados até a versão
+1.15.7 não têm os NS das delegações: `-baseline` avisa em stderr e compara o resto. Grave-os de novo
+antes da mudança. As versões antigas recusam os arquivos novos.
 
 Códigos de saída: `0` = tudo o que foi comparado é igual; `1` = alguma diferença, servidor sem
 resposta ou reenvio interrompido por Ctrl-C; `2` = erro de uso ou de arquivo. Com `-replay`, as

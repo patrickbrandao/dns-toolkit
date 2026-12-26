@@ -146,3 +146,39 @@ func TestAskWithoutEDNS(t *testing.T) {
 		srv.Stop()
 	}
 }
+
+func TestWithReferral(t *testing.T) {
+	name := func(s string) []byte {
+		raw, err := dnsmsg.PackName(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	ns := dnsmsg.RR{Name: "Sub.a.test", Type: dnsmsg.TypeNS, Class: 1, TTL: 60, Data: name("NS1.sub.a.test")}
+	ds := dnsmsg.RR{Name: "sub.a.test", Type: dnsmsg.TypeDS, Class: 1, TTL: 60, Data: []byte{0, 1, 13, 2, 0xAB}}
+	soa := dnsmsg.RR{Name: "a.test", Type: dnsmsg.TypeSOA, Class: 1, Data: append(append(name("."), name(".")...), make([]byte, 20)...)}
+	a := dnsmsg.RR{Name: "a.test", Type: dnsmsg.TypeA, Class: 1, Data: []byte{192, 0, 2, 1}}
+	for what, tc := range map[string]struct {
+		m    dnsmsg.Message
+		want int
+	}{
+		"referral":       {dnsmsg.Message{Authorities: []dnsmsg.RR{ns, ds}}, 2},
+		"with AA":        {dnsmsg.Message{Flags: dnsmsg.FlagAA, Authorities: []dnsmsg.RR{ns}}, 0},
+		"NODATA":         {dnsmsg.Message{Authorities: []dnsmsg.RR{ns, soa}}, 0},
+		"NXDOMAIN":       {dnsmsg.Message{Flags: dnsmsg.RcodeNXDomain, Authorities: []dnsmsg.RR{ns}}, 0},
+		"answer":         {dnsmsg.Message{Answers: []dnsmsg.RR{a}, Authorities: []dnsmsg.RR{ns}}, 1},
+		"nothing at all": {dnsmsg.Message{}, 0},
+	} {
+		if got := WithReferral(&tc.m); len(got.Records) != tc.want {
+			t.Errorf("%s: %+v", what, got)
+		}
+		if got := FromMessage(&tc.m); len(got.Records) != len(tc.m.Answers) {
+			t.Errorf("%s: FromMessage has %+v", what, got)
+		}
+	}
+	got := WithReferral(&dnsmsg.Message{Authorities: []dnsmsg.RR{ns}}).Records[0]
+	if got != (Record{Name: "sub.a.test", Type: "NS", TTL: 60, Data: "ns1.sub.a.test"}) {
+		t.Errorf("%+v", got)
+	}
+}

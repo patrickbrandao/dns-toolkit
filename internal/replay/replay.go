@@ -221,32 +221,11 @@ func (r *Reader) response(e capture.Event) {
 		return
 	}
 	r.Responses++
-	a := reduce(m)
+	a := answer.WithReferral(m)
 	if asked.Recorded != nil && len(compare.Diff(*asked.Recorded, a, compare.Options{Flags: true})) > 0 {
 		asked.Varied = true
 	}
 	asked.Recorded = &a
-}
-
-// reduce is answer.FromMessage and, in a referral, which has no answers, the
-// servers that it points to.
-func reduce(m *dnsmsg.Message) answer.Answer {
-	a := answer.FromMessage(m)
-	if m.AA() || len(m.Answers) > 0 || m.ExtRcode() != dnsmsg.RcodeNoError {
-		return a
-	}
-	referral := *m
-	referral.Answers = nil
-	for _, rr := range m.Authorities {
-		switch rr.Type {
-		case dnsmsg.TypeSOA:
-			return a
-		case dnsmsg.TypeNS, dnsmsg.TypeDS:
-			referral.Answers = append(referral.Answers, rr)
-		}
-	}
-	a.Records = answer.FromMessage(&referral).Records
-	return a
 }
 
 // Plan returns the queries to send, at most limit, in the order of the capture, and
@@ -320,7 +299,7 @@ func ask(s answer.Server, spec client.QuerySpec) answer.Answer {
 	if err != nil {
 		return answer.Answer{Error: err.Error()}
 	}
-	a := reduce(m)
+	a := answer.WithReferral(m)
 	a.LatencyMS = report.Millis(lat)
 	return a
 }

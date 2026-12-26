@@ -55,3 +55,20 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** servidores reais que descartam EDNS precisarem ser vigiados; o caminho seria uma opção
   explícita, não uma repetição automática.
+
+## DEC-004 — 2026-12-25 — Referências do `dns-compare` na versão 2, com leitura da versão 1
+
+- **Situação:** vigente
+- **Tarefa:** 030-DNS-COMPARE-DIZ-IGUAL-COM-DELEGACAO-DIFERENTE
+- **Contexto:** o `dns-compare` passou a comparar os NS e DS de uma delegação, como o `-replay` já
+  fazia. Os arquivos de `-save` anteriores não têm esses registros.
+- **Opções consideradas:** manter a versão 1 (todos os NS de delegações sairiam como diferença, sem
+  nada ter mudado); recusar os arquivos antigos (quem gravou antes de uma mudança perderia a
+  referência); subir para 2 e ler as duas.
+- **Decisão:** `-save` grava a versão 2. Um arquivo de versão 1 continua aceito, é comparado como
+  antes, sem as delegações, e gera um aviso em stderr, sem mudar o código de saída. A mudança fica só
+  no `dns-compare`: `answer.FromMessage` e `Ask` não mudam, porque no `dns-propagation` e no
+  `dns-monitor` um encaminhamento não é a resposta.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** outra mudança no formato exigir uma versão 3; nesse caso, decidir até quando a 1 é
+  lida.

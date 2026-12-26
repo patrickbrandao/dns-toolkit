@@ -132,7 +132,13 @@ func (s Server) String() string {
 // Ask sends q. A UDP timeout is retried once, because a single lost datagram
 // says nothing about the server, and a query that is refused because of EDNS is sent
 // again without it.
-func (s Server) Ask(q Question) Answer {
+func (s Server) Ask(q Question) Answer { return s.ask(q, FromMessage) }
+
+// AskReferral is Ask for who compares servers: the answer about a delegated name has
+// the records of WithReferral.
+func (s Server) AskReferral(q Question) Answer { return s.ask(q, WithReferral) }
+
+func (s Server) ask(q Question, reduce func(*dnsmsg.Message) Answer) Answer {
 	typ, ok := dnsmsg.TypeByName(q.Type)
 	if !ok {
 		return Answer{Error: "unknown record type " + q.Type}
@@ -142,7 +148,7 @@ func (s Server) Ask(q Question) Answer {
 	if err = usable(spec, m, err); err != nil {
 		return Answer{Error: err.Error()}
 	}
-	a := FromMessage(m)
+	a := reduce(m)
 	a.LatencyMS, a.NoEDNS = report.Millis(lat), noEDNS
 	if scope, ok := m.SubnetScope(); ok {
 		a.Scope = &scope
@@ -206,6 +212,27 @@ func FromMessage(m *dnsmsg.Message) Answer {
 		}
 		return x.Data < y.Data
 	})
+	return a
+}
+
+// WithReferral is FromMessage and, in a referral, which has no answers, the servers
+// that it points to.
+func WithReferral(m *dnsmsg.Message) Answer {
+	a := FromMessage(m)
+	if m.AA() || len(m.Answers) > 0 || m.ExtRcode() != dnsmsg.RcodeNoError {
+		return a
+	}
+	referral := *m
+	referral.Answers = nil
+	for _, rr := range m.Authorities {
+		switch rr.Type {
+		case dnsmsg.TypeSOA:
+			return a
+		case dnsmsg.TypeNS, dnsmsg.TypeDS:
+			referral.Answers = append(referral.Answers, rr)
+		}
+	}
+	a.Records = FromMessage(&referral).Records
 	return a
 }
 

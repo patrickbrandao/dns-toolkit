@@ -121,3 +121,52 @@ func TestUsageErrors(t *testing.T) {
 		}
 	}
 }
+
+// The answer about a delegated name is in the authority section.
+func TestCompareDelegations(t *testing.T) {
+	old, same := serve(t, replayZone), serve(t, replayZone)
+	changed := serve(t, strings.Replace(replayZone, "sub.a.test NS ns.sub.a.test", "sub.a.test NS ns9.sub.a.test", 1))
+	names := []string{"sub.a.test NS", "host.sub.a.test A", "same.a.test MX"} // the last one is NODATA
+	if code, out, _ := exec(append([]string{"-norecurse", "-servers", old + "," + same}, names...)...); code != 0 {
+		t.Errorf("same delegation: %d\n%s", code, out)
+	}
+	code, out, _ := exec(append([]string{"-norecurse", "-servers", old + "," + changed}, names...)...)
+	if code != 1 || !strings.Contains(out, "2 of 3 answer(s) differ") || !strings.Contains(out, "missing sub.a.test NS ns.sub.a.test") || !strings.Contains(out, "extra   sub.a.test NS ns9.sub.a.test") {
+		t.Errorf("changed delegation: %d\n%s", code, out)
+	}
+
+	snap := filepath.Join(t.TempDir(), "before.json")
+	if code, _, errOut := exec(append([]string{"-norecurse", "-servers", old, "-save", snap}, names...)...); code != 0 {
+		t.Fatalf("save: %d %s", code, errOut)
+	}
+	if code, out, errOut := exec("-norecurse", "-servers", old, "-baseline", snap); code != 0 || errOut != "" {
+		t.Errorf("same snapshot: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, _ := exec("-norecurse", "-servers", changed, "-baseline", snap); code != 1 || !strings.Contains(out, "2 of 3 answer(s) differ") {
+		t.Errorf("changed since the snapshot: %d\n%s", code, out)
+	}
+
+	// Version 1 did not save the delegations, which are not a change. The rest is compared.
+	v1 := func(www string) string {
+		path := filepath.Join(t.TempDir(), "v1.json")
+		if err := os.WriteFile(path, []byte(`{"version": 1, "time": "2026-01-01T00:00:00Z", "server": "x", "entries": [
+			{"name": "sub.a.test", "type": "NS", "answer": {"rcode": "NOERROR"}},
+			{"name": "ttl.a.test", "type": "A", "answer": {"rcode": "NOERROR", "flags": ["AA"], "records": [{"name": "ttl.a.test", "type": "A", "ttl": 300, "data": "`+www+`"}]}}]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if code, out, errOut := exec("-norecurse", "-servers", old, "-baseline", v1("192.0.2.3")); code != 0 || !strings.Contains(errOut, "saved by an older version") {
+		t.Errorf("version 1: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, _ := exec("-norecurse", "-servers", old, "-baseline", v1("192.0.2.9")); code != 1 || !strings.Contains(out, "1 of 2 answer(s) differ") {
+		t.Errorf("version 1, changed: %d\n%s", code, out)
+	}
+	newer := filepath.Join(t.TempDir(), "v3.json")
+	if err := os.WriteFile(newer, []byte(`{"version": 3, "entries": [{"name": "a.test", "type": "A"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := exec("-servers", old, "-baseline", newer); code != 2 || !strings.Contains(errOut, "of version 2 or older") {
+		t.Errorf("version 3: %d %s", code, errOut)
+	}
+}

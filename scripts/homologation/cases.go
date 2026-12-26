@@ -796,6 +796,13 @@ func compareServers(c *C) {
 			c.check(x.Equal != (x.Name == "www.drift.test" && x.Type == "A"), "%+v", x)
 		}
 	}
+	// Both parents answer with a referral, whose NS are not in the answer section.
+	o = c.run("dns-compare", "-json", "-norecurse", "-types", "NS,A", "-servers", a.udp()+","+b.udp(), "moved.drift.test", "kept.drift.test")
+	v = comparison{}
+	c.exit(o, 1)
+	if c.decode(o, &v) {
+		c.check(v.Compared == 4 && v.Different == 2 && strings.Contains(o.out, "extra   moved.drift.test NS new.example.net"), "delegations: %s", o)
+	}
 	// The resolver sets RA and not AA; the values are the same.
 	c.exit(c.run("dns-compare", "-types", "A", "-servers", a.udp()+","+r.udp(), "www.homolog.test"), 0)
 	c.exit(c.run("dns-compare", "-types", "A", "-flags", "-servers", a.udp()+","+r.udp(), "www.homolog.test"), 1)
@@ -859,7 +866,8 @@ func compareReplay(c *C) {
 				continue
 			}
 			seen++
-			changed := x.Name == "www.drift.test" && x.Type == "A" || x.Name == "drift.test" && x.Type == "SOA"
+			changed := x.Name == "www.drift.test" && x.Type == "A" || x.Name == "drift.test" && x.Type == "SOA" ||
+				x.Name == "moved.drift.test" // asked by compareServers
 			c.check(x.Equal != changed, "%+v", x)
 		}
 		c.check(seen >= 5, "only %d queries of drift.test", seen)
