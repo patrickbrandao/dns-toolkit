@@ -1,5 +1,10 @@
 # Homologação
 
+Execução de 25/12/2026, código da versão 1.16.0 (ainda com o número 1.15.7), com o BIND 9.20.32: **200
+casos aprovados, nenhum reprovado**. Outros 18 não se aplicam ao ambiente. Os casos novos conferem as
+correções desta versão, entre elas a falha simulada `refuse-tcp`. A tabela no fim deste documento ainda
+é a da 1.15.2.
+
 Execução de 25/12/2026, versão 1.15.6, com o BIND 9.20.32: **193 casos aprovados, nenhum reprovado**.
 Outros 17 não se aplicam ao ambiente. Os casos são os mesmos, com a falha simulada `clear-do` a mais.
 A tabela no fim deste documento ainda é a da 1.15.2.
