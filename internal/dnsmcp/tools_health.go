@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -31,7 +32,7 @@ func healthTools() []*tool {
 		},
 		{
 			name: "dns_overview", title: "Overview of a name", group: "query", target: "name", ttl: time.Minute,
-			desc: "Everything that a name publishes, in one call: SOA, NS, A, AAAA, MX, TXT, CAA, HTTPS, DS and DNSKEY with TTLs, who hosts its DNS and mail, wildcard, and simple mistakes. Fast; dns_health goes deeper.",
+			desc: "Everything that a name publishes, in one call: SOA, NS, A, AAAA, MX, TXT, CAA, HTTPS, DS and DNSKEY with TTLs, who hosts its DNS and mail, wildcard, and mistakes in the content of each record, with a score from 0 to 100 by record. Fast; dns_health goes deeper.",
 			in:   props{"name": argName("domain name"), "server": argServer("resolver to ask; default: that of this server")}, required: []string{"name"},
 			run: func(c *call) (map[string]any, error) {
 				name, err := c.domain("name")
@@ -79,7 +80,7 @@ var layers = []struct {
 	{"nameservers", []string{"ns.", "consistency.", "live.", "transport."}},
 	{"DNSSEC", []string{"chain.", "dnssec.", "answer.", "keys.", "name.dnssec", "dane."}},
 	{"zone", []string{"soa.", "zone.", "caa.", "dangling."}},
-	{"records", []string{"name.", "https."}},
+	{"records", []string{"name.", "https.", "record."}},
 	{"mail", []string{"mail.", "spf.", "dkim.", "dmarc.", "mta-sts.", "tls-rpt.", "bimi."}},
 }
 
@@ -154,6 +155,18 @@ func findings(sections map[string]any) []finding {
 		out = append(out, *f)
 	}
 	return out
+}
+
+// once leaves out of the findings about the content of the records what the parts about
+// mail and certificates say better.
+func once(list []finding) []finding {
+	has := func(prefix string) bool {
+		return slices.ContainsFunc(list, func(f finding) bool { return strings.HasPrefix(f.ID, prefix) })
+	}
+	spf, caa := has("spf."), has("caa.")
+	return slices.DeleteFunc(list, func(f finding) bool {
+		return f.ID == "record.txt" && spf || f.ID == "record.caa" && caa
+	})
 }
 
 func health(c *call) (map[string]any, error) {
@@ -242,7 +255,7 @@ func health(c *call) (map[string]any, error) {
 	if len(sections) == 0 && len(failed) > 0 {
 		return nil, fmt.Errorf("no part could run: %v", failed)
 	}
-	list := findings(sections)
+	list := once(findings(sections))
 	bad, warnings := 0, 0
 	for _, f := range list {
 		if f.Severity == "warning" {
@@ -400,7 +413,7 @@ func analysisTools() []*tool {
 		},
 		{
 			name: "dns_change_review", title: "Review of a zone change", group: "zone", target: "zone", local: true,
-			desc: "Compares two versions of a zone file, before they are published, and points at what may go wrong: a serial that does not grow, long TTLs, CNAME conflicts, targets that disappear, NS, DS and mail changes. " +
+			desc: "Compares two versions of a zone file, before they are published, and points at what may go wrong: a serial that does not grow, long TTLs, CNAME conflicts, targets that disappear, NS, DS and mail changes, and mistakes in the content of the records that are new. " +
 				"Check the new version with dns_zonecheck too.",
 			in: props{
 				"zone":        argZone(),

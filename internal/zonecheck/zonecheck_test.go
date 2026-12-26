@@ -79,7 +79,7 @@ func TestData(t *testing.T) {
 		"long TTL":               {"long 30d A 192.0.2.7", "", "data.ttl-range=WARN"},
 		"host name":              {"my_host A 192.0.2.7", "", "data.hostnames=WARN"},
 		"wildcard in the middle": {"a.*.b TXT x", "", "data.wildcards=WARN"},
-		"two SPF":                {`@ TXT "v=spf1 ~all"`, "", "data.mail=WARN"},
+		"two SPF":                {`@ TXT "v=spf1 ~all"`, "", "data.mail=WARN record.txt=FAIL"},
 		"alias to nowhere":       {"old CNAME gone", "", "data.aliases=WARN"},
 		"alias by a wildcard":    {"old CNAME a.wild\n*.wild A 192.0.2.4", "", ""},
 		"alias of an alias":      {"old CNAME www", "", ""},
@@ -120,7 +120,7 @@ func TestData(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
 		// The content of a record only fails the zone when BIND would refuse to load it.
-		optional := tc.want != "record.sshfp=FAIL" && tc.want != "record.cds=FAIL" && (strings.HasPrefix(tc.want, "record.") || slices.Contains([]string{"data.aliases=FAIL", "data.place=FAIL", "data.types=FAIL"}, tc.want))
+		optional := tc.want != "record.sshfp=FAIL" && tc.want != "record.cds=FAIL" && (strings.HasPrefix(tc.want, "record.") || strings.HasSuffix(tc.want, " record.txt=FAIL") || slices.Contains([]string{"data.aliases=FAIL", "data.place=FAIL", "data.types=FAIL"}, tc.want))
 		if (r.ExitCode(false) == 1) != (strings.Contains(tc.want, "FAIL") && !optional) {
 			t.Errorf("%s: exit code %d", name, r.ExitCode(false))
 		}
@@ -152,6 +152,29 @@ func TestContents(t *testing.T) {
 	}
 	if r.Find("record.hinfo") != nil {
 		t.Error("a PASS for a type without rules")
+	}
+}
+
+// The score of a record also counts what the checks of the zone say about it.
+func TestRecordScores(t *testing.T) {
+	r := check1(t, good+"old CNAME gone\na CNAME b\nb CNAME a\n@ MX 20 nowhere\nlo 0 A 127.0.0.1\nd DS 1 13 2 "+strings.Repeat("ab", 32)+"\nm TXT \"v=spf1 +all\"\nw HTTPS 1 . ipv4hint=192.0.2.9\nw HTTPS 2 mail\nw A 192.0.2.8")
+	got := map[string]int{}
+	for _, x := range r.RecordScores.Records {
+		got[x.Name+" "+x.Type+" "+x.Data] = x.Score
+	}
+	want := map[string]int{"old.x.test. CNAME gone.x.test.": 90, "a.x.test. CNAME b.x.test.": 40, "b.x.test. CNAME a.x.test.": 40, "x.test. MX 20 nowhere.x.test.": 90,
+		"lo.x.test. A 127.0.0.1": 80, "d.x.test. DS 1 13 2 " + strings.ToUpper(strings.Repeat("ab", 32)): 40, "m.x.test. TXT \"v=spf1 +all\"": 40, "w.x.test. HTTPS 1 . ipv4hint=192.0.2.9": 90}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+	if s := r.RecordScores; s.Below != len(want) || s.Lowest != 40 || s.Judged <= s.Below || s.Average >= 100 || s.Average < 50 {
+		t.Errorf("%+v", s)
+	}
+	if s := check1(t, good).RecordScores; s.Average != 100 || s.Lowest != 100 || s.Below != 0 || len(s.Records) != 0 {
+		t.Errorf("a good zone: %+v", s)
+	}
+	if s := check1(t, good+"www A 192.0.2.9").RecordScores; s.Lowest != 0 {
+		t.Errorf("a zone that is not loaded: %+v", s)
 	}
 }
 

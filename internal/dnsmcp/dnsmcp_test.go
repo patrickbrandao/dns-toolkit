@@ -249,6 +249,67 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+// The live tools judge what the records say, and a broken one is a problem.
+func TestRecordContents(t *testing.T) {
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: "x.test", Records: "@ SOA ns.x.test h.x.test 7 7200 3600 1209600 300\n@ NS ns.x.test\nns.x.test A 192.0.2.1\n" +
+		"@ TXT v=spf1 +all\n@ TXT other\n@ MX 0 .\nlo.x.test A 127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: a.Handle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	s := newServer(t, nil, nil)
+	defer s.Close()
+	ask := func(tool, args string) (map[string]any, string) {
+		d := good(t, s, tool, strings.Replace(args, "SRV", m.UDPAddr, 1))
+		return d, fmt.Sprint(d["summary"])
+	}
+	d, text := ask("dns_query", `{"name":"x.test","types":["TXT"],"server":"SRV"}`)
+	if d["problem"] != true || !strings.Contains(text, "one with a score of 40/100: SPF: +all lets anyone") {
+		t.Errorf("%v", d)
+	}
+	first := d["results"].([]any)[0].(map[string]any)
+	if len(first["checks"].([]any)) != 1 || number(first["records_judged"]) != 2 {
+		t.Errorf("%v", first)
+	}
+	if d, text = ask("dns_query", `{"name":"lo.x.test","server":"SRV"}`); d["problem"] != false || !strings.Contains(text, "90/100") {
+		t.Errorf("a warning: %v", d)
+	}
+	if d, text = ask("dns_query", `{"name":"x.test","types":["MX"],"server":"SRV"}`); d["problem"] != false || strings.Contains(text, "score") {
+		t.Errorf("a good record: %v", d)
+	}
+	d, _ = ask("dns_overview", `{"name":"x.test","server":"SRV"}`)
+	scores, _ := d["record_scores"].(map[string]any)
+	if d["problem"] != true || number(scores["lowest"]) != 40 || !strings.Contains(fmt.Sprint(d["advice"]), "record.txt") {
+		t.Errorf("%v", d)
+	}
+	const zone = `@ 300 SOA ns1 h %d 7200 3600 1209600 300\n@ NS ns1\nns1 A 192.0.2.1\n`
+	d, _ = ask("dns_change_review", fmt.Sprintf(`{"zone":"a.test","before_text":"`+zone+`","after_text":"`+zone+`_dmarc TXT \"v=DMARC1; p=foo\"\n"}`, 1, 2))
+	if d["problem"] != true || !strings.Contains(fmt.Sprint(d["results"]), "p=foo is not valid") {
+		t.Errorf("%v", d)
+	}
+}
+
+func TestOnce(t *testing.T) {
+	ids := func(list ...string) (out []finding) {
+		for _, id := range list {
+			out = append(out, finding{ID: id})
+		}
+		return out
+	}
+	for _, tc := range [][2][]finding{
+		{ids("record.txt", "spf.record", "record.caa"), ids("spf.record", "record.caa")},
+		{ids("record.txt", "caa.syntax", "record.caa", "record.mx"), ids("record.txt", "caa.syntax", "record.mx")},
+	} {
+		if got := once(tc[0]); !slices.Equal(got, tc[1]) {
+			t.Errorf("%v", got)
+		}
+	}
+}
+
 func TestCalls(t *testing.T) {
 	s := newServer(t, nil, nil)
 	defer s.Close()
@@ -293,10 +354,10 @@ func TestCalls(t *testing.T) {
 	if d = good(t, s, "dns_zonecheck", `{"zone":"a.test","text":"`+zone+`"}`); d["problem"] != false || d["server"] != "the text given" {
 		t.Errorf("a zone with a warning: %v", d)
 	}
-	if d = good(t, s, "dns_record_check", `{"record":"x.test. HTTPS 1 . mandatory=port"}`); d["problem"] != true || !strings.Contains(fmt.Sprint(d["summary"]), "port is mandatory") {
+	if d = good(t, s, "dns_record_check", `{"record":"x.test. HTTPS 1 . mandatory=port"}`); d["problem"] != true || !strings.Contains(fmt.Sprint(d["summary"]), "0/100: port is mandatory") {
 		t.Errorf("%v", d)
 	}
-	if d = good(t, s, "dns_record_check", `{"record":"x.test. MX 10 a.test."}`); d["problem"] != false {
+	if d = good(t, s, "dns_record_check", `{"record":"x.test. MX 10 a.test."}`); d["problem"] != false || number(d["score"]) != 100 {
 		t.Errorf("%v", d)
 	}
 	if d = good(t, s, "dns_zonecheck", `{"zone":"a.test","text":"`+zone+`@ TXT \"v=spf1 +all\"\n"}`); !strings.Contains(fmt.Sprint(d["advice"], d["next"], d), "dns_record_check") {

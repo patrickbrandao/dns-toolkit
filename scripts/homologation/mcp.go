@@ -17,6 +17,7 @@ func mcpCases() []testCase {
 		{tool: "dns-mcp", name: "HTTP com chave, Valkey, e histórico e monitor depois de reiniciar", only: "docker", why: dockerOnly, slow: true, run: mcpHTTP},
 		{tool: "dns-mcp", name: "causa apontada em zonas defeituosas do laboratório", only: "docker", why: noLab, run: mcpLab},
 		{tool: "dns-mcp", name: "CAA com conta e método, no BIND", run: mcpCAA},
+		{tool: "dns-mcp", name: "registros defeituosos do BIND, com a nota", run: mcpRecords},
 		{tool: "dns-mcp", name: "dns_health de zona real com DNSSEC quebrado", internet: true, slow: true, run: mcpHealth},
 		{tool: "dns-mcp", name: "chave da raiz em resolvedores públicos", internet: true, run: mcpRootKey},
 	}
@@ -76,6 +77,8 @@ type mcpResult struct {
 	Results []struct{ Status string }
 	Advice  []struct{ ID, Fix string }
 	Records []string
+
+	RecordScores struct{ Lowest int } `json:"record_scores"`
 }
 
 func (c *C) tool(name, args string, code int) mcpResult {
@@ -178,6 +181,20 @@ func mcpRootKey(c *C) {
 		}
 	}
 	c.note("o 1.1.1.1 diz que confia na chave atual; o 8.8.8.8 não diz")
+}
+
+func mcpRecords(c *C) {
+	r := c.tool("dns_query", fmt.Sprintf(`{"name":"bad.open.test","types":["TXT","A"],"server":%q}`, c.t.a.udp()), 1)
+	c.check(r.Problem && strings.Contains(r.Summary, "40/100") && strings.Contains(r.Summary, "90/100"), "%+v", r)
+	r = c.tool("dns_query", fmt.Sprintf(`{"name":"www.open.test","server":%q}`, c.t.a.udp()), 0)
+	c.check(!r.Problem && !strings.Contains(r.Summary, "score"), "%+v", r)
+	r = c.tool("dns_overview", fmt.Sprintf(`{"name":"bad.open.test","server":%q}`, c.t.r.udp()), 1)
+	advised := map[string]bool{}
+	for _, a := range r.Advice {
+		advised[a.ID] = a.Fix != ""
+	}
+	c.check(r.Problem && advised["record.txt"] && advised["record.mx"] && r.RecordScores.Lowest == 40, "%+v", r)
+	c.note("SPF e MX apontados com a correção, menor nota %d", r.RecordScores.Lowest)
 }
 
 func mcpCAA(c *C) {

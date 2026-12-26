@@ -37,6 +37,22 @@ func ds(s *set, d []byte) {
 	}
 }
 
+// dsSet looks for a delegation that only old digests hold.
+func dsSet(s *set) {
+	old := 0
+	for _, d := range s.data {
+		if len(d) > 4 && d[2] != 0 && (d[3] == 1 || d[3] == 3) {
+			old++
+		}
+	}
+	if old > 0 && old == len(s.data) {
+		s.add(warn, report.Must("RFC 9904 §4, RFC 9905 §2"), "the only digests are SHA-1 or GOST, which must not be used any more")
+	}
+	if s.typ == dnsmsg.TypeCDS {
+		removal(s)
+	}
+}
+
 func cdnskey(s *set, d []byte) {
 	if bytes.Equal(d, removeCDNSKEY) {
 		return

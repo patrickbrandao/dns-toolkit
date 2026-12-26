@@ -17,6 +17,7 @@ import (
 	"dnstoolkit/internal/lookup"
 	"dnstoolkit/internal/pool"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/rrcheck"
 )
 
 func identify(name string, from []provider) string {
@@ -139,7 +140,51 @@ func Look(r *lookup.Resolver, name string) (*report.Report, Overview) {
 	addrs := append(got[dnsmsg.TypeA].Texts(), got[dnsmsg.TypeAAAA].Texts()...)
 	b.addresses(name, addrs)
 	b.hints(name, got[dnsmsg.TypeHTTPS], addrs)
+	found := aliases(name, o.Aliases)
+	for _, t := range types {
+		found = append(found, judge(t, got[t].Records)...)
+	}
+	b.contents(found)
 	return b.end(), o
+}
+
+// aliases judges the CNAME records on the way from a name.
+func aliases(name string, chain []string) (found []rrcheck.Found) {
+	for _, to := range chain {
+		if data, err := dnsmsg.PackName(to); err == nil {
+			found = append(found, rrcheck.Judge(name, dnsmsg.TypeCNAME, [][]byte{data}))
+		}
+		name = to
+	}
+	return found
+}
+
+// judge gives what the records of a type say, by owner.
+func judge(typ uint16, records []lookup.Record) (found []rrcheck.Found) {
+	if !rrcheck.Judged(typ) {
+		return nil
+	}
+	data := map[string][][]byte{}
+	owners := []string{}
+	for _, r := range records {
+		k := dnsmsg.LowerName(r.Name)
+		if data[k] == nil {
+			owners = append(owners, k)
+		}
+		data[k] = append(data[k], r.Data)
+	}
+	for _, k := range owners {
+		found = append(found, rrcheck.Judge(k, typ, data[k]))
+	}
+	return found
+}
+
+// contents adds the results of the content of records, and their scores.
+func (b *builder) contents(found []rrcheck.Found) {
+	for _, r := range rrcheck.Results(found, false) {
+		b.Add(r)
+	}
+	b.RecordScores = rrcheck.Total(found)
 }
 
 func (b *builder) addresses(name string, addrs []string) {

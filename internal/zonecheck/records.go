@@ -36,22 +36,9 @@ func notInZones(typ uint16) bool {
 	return typ == 0 || typ == dnsmsg.TypeOPT || typ >= 128 && typ <= 255
 }
 
-// checkOf is the check of the content of a type: "record.aaaa".
-func checkOf(typ uint16) check {
-	name := dnsmsg.TypeName(typ)
-	return check{ID: "record." + strings.ToLower(name), Group: groupRecord, Title: name + " says something valid", Ref: rrcheck.Source(typ)}
-}
-
-// finding is a problem with the name that has it.
-type finding struct {
-	rrcheck.Problem
-	name string
-}
-
 // records judges what the records say, one type at a time, and the names in them.
 func (c *run) records() {
-	found := map[uint16][]finding{}
-	count := map[uint16]int{}
+	var found []rrcheck.Found
 	var aliases, dots, place, types issues
 	broken := false // among the aliases
 	placeRef, meta := chkPlace.Ref, false
@@ -69,6 +56,9 @@ func (c *run) records() {
 		}
 		if c.doubled(n) {
 			dots.add("%s", n)
+			for typ := range c.at[n] {
+				c.blame(chkFinalDot, report.StatusWarn, n, typ, 0, "its name has the zone twice")
+			}
 		}
 		var list []uint16
 		for typ, s := range c.at[n] {
@@ -80,9 +70,10 @@ func (c *run) records() {
 		for _, typ := range list {
 			data := c.at[n][typ].Data
 			name := dnsmsg.TypeName(typ)
-			for _, d := range data {
+			for i, d := range data {
 				if t := targetIn(typ, d); t != "" && c.doubled(t) {
 					dots.add("%s %s %s", n, name, t)
+					c.blame(chkFinalDot, report.StatusWarn, n, typ, i+1, "%s has the zone twice", t)
 				}
 			}
 			why, old := obsolete[typ]
@@ -92,26 +83,34 @@ func (c *run) records() {
 				types.add("%s %s: it only exists in messages", n, name)
 			case old:
 				types.add("%s %s: %s", n, name, why)
+				c.blame(chkTypes, report.StatusWarn, n, typ, 0, "the type is obsolete: %s", why)
 			}
 			if why, ref := c.misplaced(n, typ, signed); why != "" {
 				if place.count == 0 {
 					placeRef = ref
 				}
 				place.add("%s %s: %s", n, name, why)
+				c.blame(chkPlace.citing(ref), report.StatusFail, n, typ, 0, "%s", why)
 			}
 			if typ == dnsmsg.TypeCNAME && len(data) == 1 {
 				if why, bad := c.follow(n); why != "" {
 					aliases.add("%s %s", n, why)
+					st := report.StatusWarn
+					if bad {
+						st = report.StatusFail
+					}
+					c.blame(chkAliases, st, n, typ, 0, "%s", why)
 					broken = broken || bad
 				}
 			}
 			switch {
 			case typ == dnsmsg.TypeNSEC3PARAM && signed: // dnssec.nsec3 says it
 			case rrcheck.Judged(typ):
-				count[typ] += len(data)
-				for _, p := range append(rrcheck.Set(n, typ, data), c.context(n, typ, data, signed)...) {
-					found[typ] = append(found[typ], finding{p, n})
-				}
+				f := rrcheck.Judge(n, typ, data)
+				f.Problems = append(f.Problems, c.context(n, typ, data, signed)...)
+				f.Elsewhere = c.also[rrset{n, typ}]
+				slices.SortStableFunc(f.Elsewhere, func(a, b rrcheck.Problem) int { return strings.Compare(a.Text, b.Text) })
+				found = append(found, f)
 			case typ == dnsmsg.TypeDNSKEY, typ == dnsmsg.TypeRRSIG, typ == dnsmsg.TypeNSEC, typ == dnsmsg.TypeNSEC3: // see dnssec.go
 			case dnsmsg.HasLayout(typ):
 				formatOnly[name] = true
@@ -132,7 +131,10 @@ func (c *run) records() {
 		st = report.StatusFail
 	}
 	c.settle(chkTypes, st, types, unjudged(formatOnly, opaque))
-	c.contents(found, count)
+	c.r.RecordScores = rrcheck.Total(found)
+	for _, r := range rrcheck.Results(found, true) {
+		c.r.Add(r)
+	}
 }
 
 // unjudged says of which types the content was not checked.
@@ -153,42 +155,6 @@ func unjudged(formatOnly, opaque map[string]bool) string {
 		out = append(out, "not even the format is known here of "+names(opaque))
 	}
 	return strings.Join(out, "; ")
-}
-
-// contents gives a result for each type, with the worst problems first.
-func (c *run) contents(found map[uint16][]finding, count map[uint16]int) {
-	var types []int
-	for typ := range count {
-		types = append(types, int(typ))
-	}
-	sort.Ints(types)
-	rank := map[report.Status]int{report.StatusFail: 0, report.StatusWarn: 1, report.StatusInfo: 2}
-	for _, t := range types {
-		typ := uint16(t)
-		list := found[typ]
-		ck := checkOf(typ)
-		if len(list) == 0 {
-			c.add(ck, "", report.StatusPass, "%d", count[typ])
-			continue
-		}
-		weight := func(f finding) int {
-			if f.Refused {
-				return -1
-			}
-			return rank[f.Status]
-		}
-		sort.SliceStable(list, func(i, j int) bool { return weight(list[i]) < weight(list[j]) })
-		var all issues
-		for _, f := range list {
-			text := fmt.Sprintf("%s: %s", dnsmsg.Dotted(f.name), f.Text)
-			if f.Ref != list[0].Ref {
-				text += " (" + f.Ref.RFC + ")"
-			}
-			all.add("%s", text)
-		}
-		ck.Required = list[0].Refused
-		c.add(ck.citing(list[0].Ref), "", list[0].Status, "%s", all.String())
-	}
 }
 
 // doubled reports whether a name has the zone written twice at its end, which is what a
@@ -280,7 +246,7 @@ func (c *run) otherTargets(bad *issues) {
 			continue
 		}
 		for _, typ := range []uint16{typeAFSDB, typeRT, typeKX, dnsmsg.TypeSVCB, dnsmsg.TypeHTTPS} {
-			for _, d := range c.get(n, typ) {
+			for i, d := range c.get(n, typ) {
 				t := targetIn(typ, d)
 				if t == "." || t == n {
 					continue
@@ -296,6 +262,7 @@ func (c *run) otherTargets(bad *issues) {
 					}
 				}
 				bad.add("%s %s: %s %s", n, dnsmsg.TypeName(typ), t, problem)
+				c.blame(chkTargets, report.StatusWarn, n, typ, i+1, "%s %s", t, problem)
 			}
 		}
 		for _, d := range c.get(n, typeLP) {
@@ -324,8 +291,11 @@ func (c *run) context(name string, typ uint16, data [][]byte, signed bool) []rrc
 	}
 	switch typ {
 	case dnsmsg.TypeSVCB, dnsmsg.TypeHTTPS:
-		for _, d := range data {
-			c.hints(name, d, add)
+		for i, d := range data {
+			c.hints(name, d, func(st report.Status, ref report.Ref, format string, a ...any) {
+				add(st, ref, format, a...)
+				out[len(out)-1].Record = i + 1
+			})
 		}
 	case dnsmsg.TypeCDS, dnsmsg.TypeCDNSKEY:
 		if name != c.zone {

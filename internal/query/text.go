@@ -87,27 +87,33 @@ type TLS struct {
 
 // View is a reply in a form for JSON; Text writes the same for people.
 type View struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Server      string   `json:"server"`
-	Error       string   `json:"error,omitempty"`
-	Transport   string   `json:"transport,omitempty"`
-	Retried     bool     `json:"retried_over_tcp,omitempty"`
-	LatencyMS   float64  `json:"latency_ms"`
-	Size        int      `json:"size,omitempty"`
-	ID          uint16   `json:"id"`
-	Opcode      string   `json:"opcode,omitempty"`
-	Rcode       string   `json:"rcode,omitempty"`
-	Flags       []string `json:"flags,omitempty"`
-	EDNS        *EDNS    `json:"edns,omitempty"`
-	TSIG        string   `json:"tsig,omitempty"`
-	HTTP        string   `json:"http,omitempty"`
-	TLS         *TLS     `json:"tls,omitempty"`
-	Question    []string `json:"question,omitempty"`
-	Answer      []string `json:"answer,omitempty"`
-	Authority   []string `json:"authority,omitempty"`
-	Additional  []string `json:"additional,omitempty"`
-	Hex         string   `json:"hex,omitempty"`
+	Name       string   `json:"name"`
+	Type       string   `json:"type"`
+	Server     string   `json:"server"`
+	Error      string   `json:"error,omitempty"`
+	Transport  string   `json:"transport,omitempty"`
+	Retried    bool     `json:"retried_over_tcp,omitempty"`
+	LatencyMS  float64  `json:"latency_ms"`
+	Size       int      `json:"size,omitempty"`
+	ID         uint16   `json:"id"`
+	Opcode     string   `json:"opcode,omitempty"`
+	Rcode      string   `json:"rcode,omitempty"`
+	Flags      []string `json:"flags,omitempty"`
+	EDNS       *EDNS    `json:"edns,omitempty"`
+	TSIG       string   `json:"tsig,omitempty"`
+	HTTP       string   `json:"http,omitempty"`
+	TLS        *TLS     `json:"tls,omitempty"`
+	Question   []string `json:"question,omitempty"`
+	Answer     []string `json:"answer,omitempty"`
+	Authority  []string `json:"authority,omitempty"`
+	Additional []string `json:"additional,omitempty"`
+	Hex        string   `json:"hex,omitempty"`
+
+	// Of the records of the answer, when they were judged: their scores, and the types
+	// of which only the format was checked.
+	Checks   []report.RecordScore `json:"checks,omitempty"`
+	Unjudged []string             `json:"unjudged,omitempty"`
+
 	short       []string
 	expectError string
 }
@@ -178,6 +184,16 @@ func describeTLS(s *tls.ConnectionState) *TLS {
 	}
 }
 
+// Faulty reports whether a record of the answer has a failure or a warning.
+func (v *View) Faulty() bool {
+	for _, c := range v.Checks {
+		if c.Score < 100 {
+			return true
+		}
+	}
+	return false
+}
+
 // Expect records that the answer must have this RCODE.
 func (v *View) Expect(rcode string) {
 	if v.Error == "" && !strings.EqualFold(v.Rcode, rcode) {
@@ -232,6 +248,23 @@ func (v *View) Text(w io.Writer, p *ui.Printer) {
 			}
 			fmt.Fprintln(w, l)
 		}
+	}
+	if len(v.Checks) > 0 {
+		good := 0
+		for _, c := range v.Checks {
+			if c.Score == 100 {
+				good++
+			}
+		}
+		note("content of the records: %d of %d with 100 points", good, len(v.Checks))
+		for _, c := range v.Checks {
+			if len(c.Problems) > 0 {
+				p.RecordScore(c)
+			}
+		}
+	}
+	if len(v.Unjudged) > 0 {
+		note("only the format was checked of %s", strings.Join(v.Unjudged, ", "))
 	}
 	if v.Hex != "" {
 		note("%s", v.Hex)

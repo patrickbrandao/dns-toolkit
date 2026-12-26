@@ -129,6 +129,7 @@ type report struct {
 	Schema       int `json:"schema_version"`
 	Score        *int
 	TopFindings  []struct{ ID, Status string } `json:"top_findings"`
+	RecordScores struct{ Judged, Lowest int }  `json:"record_scores"`
 }
 
 // status returns the status of the first result with this ID whose name contains name.

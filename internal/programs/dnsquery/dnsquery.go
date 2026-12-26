@@ -19,6 +19,7 @@ import (
 	"dnstoolkit/internal/pool"
 	"dnstoolkit/internal/query"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/rrcheck"
 	"dnstoolkit/internal/transfer"
 	"dnstoolkit/internal/tsig"
 	"dnstoolkit/internal/version"
@@ -43,6 +44,7 @@ Examples:
   %s -subnet 200.160.0.0/20 @8.8.8.8 www.example.com
   %s -tsig-file key.conf @192.0.2.53 example.com AXFR
   %s -opcode notify @192.0.2.54 example.com SOA
+  %s -check @1.1.1.1 example.com TXT CAA HTTPS
 `
 
 // Main runs the program with its arguments and returns the exit code.
@@ -56,9 +58,10 @@ type question struct {
 }
 
 // run returns 0 when every question had a valid answer, whatever its RCODE; 1
-// when one had not, or -expect-rcode was not met; and 2 on usage errors.
+// when one had not, -expect-rcode was not met, or -strict and a record has a problem; and 2 on usage errors.
 func run(args []string, stdout, stderr io.Writer) int {
 	a := cli.New(prog, "DNS query with full control", usage, stdout, stderr)
+	a.StrictFlag()
 	conn := a.ConnFlags(3 * time.Second)
 	a.KeyFlags(conn)
 	var options cli.List
@@ -89,6 +92,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		parallel  = a.Int("parallel", 1, "questions in flight")
 		pipeline  = a.Bool("pipeline", false, "send every question at once over one connection (tcp:// or dot://)")
 		short     = a.Bool("short", false, "print only the data of the answers")
+		judge     = a.Bool("check", false, "judge the content of the records of the answers, and give each a score from 0 to 100")
 		showHex   = a.Bool("hex", false, "print the bytes of the answer")
 		expect    = a.String("expect-rcode", "", "exit 1 unless every answer has this RCODE, such as NOERROR")
 	)
@@ -135,6 +139,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return a.Fail("use dns-update to send updates")
 	case !okClass:
 		return a.Fail("unknown class %q", *class)
+	case *judge && *short:
+		return a.Fail("-check does not go with -short")
+	case a.Strict() && !*judge:
+		return a.Fail("-strict is for the problems that -check finds")
 	case *tries < 1 || *tries > 10:
 		return a.Fail("-tries must be between 1 and 10")
 	case *parallel < 1 || *parallel > 256:
@@ -194,6 +202,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(questions) > 1 {
 			return a.Fail("ask for one zone transfer at a time")
 		}
+		if *judge {
+			return a.Fail("-check is for answers; for a whole zone use dns-zonecheck -axfr")
+		}
 		return axfr(a, srv, q, key, *short)
 	}
 
@@ -211,6 +222,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			err = check(r.Msg, qs[i], *caseMix)
 		}
 		views[i] = query.Describe(srv, qs[i], r, err, *showHex)
+		if *judge && r != nil && r.Msg != nil && views[i].OK() {
+			found, unjudged := rrcheck.Answer(r.Msg, r.Msg.Answers)
+			for _, f := range found {
+				views[i].Checks = append(views[i].Checks, f.Scores()...)
+			}
+			views[i].Unjudged = unjudged
+		}
 		if *expect != "" {
 			views[i].Expect(*expect)
 		}
@@ -234,8 +252,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		})
 	}
 
-	failed := 0
+	failed, faulty := 0, false
 	for _, v := range views {
+		faulty = faulty || v.Faulty()
 		if !v.OK() {
 			failed++
 		}
@@ -271,7 +290,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "\n"+p.Mark(report.StatusInfo, fmt.Sprintf("%d answers over one connection; %s", len(order), describeOrder(order))))
 		}
 	}
-	if failed > 0 {
+	if failed > 0 || a.Strict() && faulty {
 		return 1
 	}
 	return 0

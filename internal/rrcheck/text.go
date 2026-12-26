@@ -236,10 +236,16 @@ func bimi(s *set, t string) {
 
 func txtSet(s *set) {
 	policies := 0
+	var texts []string
 	for _, d := range s.data {
-		if isDMARC(text(d)) {
+		t := text(d)
+		texts = append(texts, t)
+		if isDMARC(t) {
 			policies++
 		}
+	}
+	if n := len(maildns.SPFRecords(texts)); n > 1 {
+		s.add(fail, report.Must("RFC 7208 §3.2"), "there are %d SPF records, and then none counts", n)
 	}
 	if policies > 1 && strings.HasPrefix(s.name, "_dmarc.") {
 		s.add(fail, report.None("RFC 9989 §4.10"), "there are %d DMARC records, so all are ignored", policies)

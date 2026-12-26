@@ -105,6 +105,9 @@ type Report struct {
 	// Profile is set when the run used one.
 	Profile *Profile `json:"profile,omitempty"`
 
+	// RecordScores is set when the content of records was judged.
+	RecordScores *RecordScores `json:"record_scores,omitempty"`
+
 	// Labels is the wording of the printed report.
 	Labels Labels `json:"-"`
 

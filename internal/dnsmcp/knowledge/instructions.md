@@ -9,6 +9,7 @@ FIRST CALL, by symptom
 - Slow or wrong for our own users: dns_resolver_check, dns_bench.
 - Mail rejected or in spam: mail_health, mail_spf_test with the address that sends, mail_blocklist, mail_servers.
 - Certificate refused or not renewed: dns_caa (with authority, account and method if known), tls_check.
+- Is a record itself right (SPF, DMARC, CAA, TLSA, HTTPS...): dns_query or dns_overview, which give each record a score from 0 to 100; before publishing it, dns_record_check.
 - Before publishing a zone or a migration: dns_zonecheck, dns_change_review.
 - Audit: dns_compliance on each nameserver, dns_dangling with the names of cert_transparency, dns_nsec_walk.
 - Everything times out, or results look strange: dns_network_check, once.

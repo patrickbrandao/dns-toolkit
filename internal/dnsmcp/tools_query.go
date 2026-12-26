@@ -17,7 +17,7 @@ func queryTools() []*tool {
 		{
 			name: "dns_query", title: "DNS query", group: "query", target: "name", ttl: 30 * time.Second,
 			desc: "Asks a DNS server, as dig does: any record type, reverse lookup of an address, over UDP, TCP, DoT or DoH, with full control of flags and EDNS. " +
-				"Returns every section, flags, RCODE, extended errors (EDE) and latency. With resolver behaviour in doubt, compare with checking_disabled=true: an answer that only comes that way fails DNSSEC validation.",
+				"Returns every section, flags, RCODE, extended errors (EDE) and latency, and judges the content of each record of the answer (SPF, DMARC, CAA, TLSA, HTTPS...), with a score from 0 to 100. With resolver behaviour in doubt, compare with checking_disabled=true: an answer that only comes that way fails DNSSEC validation.",
 			in: props{
 				"name":              argName("domain name, or an IP address for its PTR"),
 				"types":             argTypes("record types; default A"),
@@ -39,7 +39,7 @@ func queryTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				flags := []string{c.timeout()}
+				flags := []string{c.timeout(), "-check"}
 				for arg, f := range map[string]string{"dnssec": "dnssec", "checking_disabled": "cd", "no_recursion": "norecurse", "nsid": "nsid",
 					"client_subnet": "subnet", "no_edns": "noedns", "udp_size": "bufsize", "ignore_truncation": "ignore-tc", "class": "class", "insecure": "insecure"} {
 					c.opt(&flags, arg, f)
@@ -53,6 +53,7 @@ func queryTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
+				faulty(d)
 				d["summary"], d["problem"] = querySummary(d)
 				return d, nil
 			},
@@ -295,6 +296,41 @@ func (c *call) compare(flags ...string) (map[string]any, error) {
 	return d, err
 }
 
+// faulty leaves in the checks of dns-query only the records with something to say, since
+// the answer already has them all.
+func faulty(d map[string]any) {
+	list, _ := d["results"].([]any)
+	for _, x := range list {
+		r, _ := x.(map[string]any)
+		checks, _ := r["checks"].([]any)
+		if len(checks) == 0 {
+			continue
+		}
+		bad := []any{}
+		for _, y := range checks {
+			c, _ := y.(map[string]any)
+			if problems, _ := c["problems"].([]any); len(problems) > 0 {
+				bad = append(bad, c)
+			}
+		}
+		r["checks"], r["records_judged"] = bad, len(checks)
+	}
+}
+
+// worst is the first problem of the record with the lowest score, below 100.
+func worst(checks []any) (score int, detail string, failed bool) {
+	score = 100
+	for _, x := range checks {
+		c, _ := x.(map[string]any)
+		problems, _ := c["problems"].([]any)
+		if n := number(c["score"]); n < score && len(problems) > 0 {
+			p, _ := problems[0].(map[string]any)
+			score, detail, failed = n, fmt.Sprint(p["detail"]), p["status"] == "FAIL"
+		}
+	}
+	return score, detail, failed
+}
+
 // querySummary puts the answers of dns-query in a line.
 func querySummary(d map[string]any) (string, bool) {
 	list, _ := d["results"].([]any)
@@ -308,7 +344,13 @@ func querySummary(d map[string]any) (string, bool) {
 		answers, _ := r["answer"].([]any)
 		rcode := fmt.Sprint(r["rcode"])
 		problem = problem || rcode != "NOERROR" && rcode != "NXDOMAIN"
-		parts = append(parts, fmt.Sprintf("%v: %s, %d records", r["type"], rcode, len(answers)))
+		text := fmt.Sprintf("%v: %s, %d records", r["type"], rcode, len(answers))
+		checks, _ := r["checks"].([]any)
+		if score, detail, failed := worst(checks); score < 100 {
+			text += fmt.Sprintf(", one with a score of %d/100: %s", score, detail)
+			problem = problem || failed
+		}
+		parts = append(parts, text)
 	}
 	return strings.Join(parts, "; "), problem
 }

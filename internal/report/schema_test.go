@@ -160,6 +160,8 @@ func TestReportsFollowTheSchema(t *testing.T) {
 	reports := map[string]*report.Report{
 		"compliance": run(mockdns.Faults{}), "failing": run(mockdns.Faults{WrongID: true}), "refused": refused,
 		"empty": {Mode: "zone"}, "profile": {Mode: "delegation", Results: []report.Result{{ID: "ns.tcp", Status: "WARN", Level: "MUST"}}},
+		"scores": {Mode: "zone", RecordScores: report.SumScores([]report.RecordScore{{Name: "a.", Type: "A", Data: "0.0.0.0", Score: 90,
+			Problems: []report.RecordProblem{{Status: "WARN", Detail: "x", RFC: "RFC 6890", Level: "NONE", Weight: 10}}}})},
 	}
 	profiles := profile.All()
 	profiles[0].Apply(reports["profile"], "dns-delegation", []string{"ns.tcp"})

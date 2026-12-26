@@ -72,6 +72,18 @@
       "type": "integer", "minimum": 0, "maximum": 100,
       "description": "Only in dns-compliance, and absent when the verdict is inconclusive. Share of the PASS, WARN (half) and FAIL results that passed; required checks count five times, and a required failure limits it to 49."
     },
+    "record_scores": {
+      "type": "object",
+      "required": ["judged", "average", "lowest", "below", "records"],
+      "description": "Only in dns-zonecheck: what each record is worth, from 0 to 100. Absent when there is no record whose content has rules.",
+      "properties": {
+        "judged": { "$ref": "#/$defs/count", "description": "Records whose content has rules." },
+        "average": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Rounded down." },
+        "lowest": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "below": { "$ref": "#/$defs/count", "description": "Records with less than 100." },
+        "records": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/record_score" }, "description": "Those with less than 100, from the lowest." }
+      }
+    },
     "top_findings": {
       "type": "array", "maxItems": 3, "items": { "$ref": "#/$defs/result" },
       "description": "Only in dns-compliance: the most serious results, repeated from \"results\". Absent when there are none."
@@ -101,6 +113,30 @@
         "case": { "type": "string", "description": "Only with -profile: the cases of the other suite that the check is compared with. It covers only part of them." },
         "latency_ms": { "$ref": "#/$defs/milliseconds" },
         "has_latency": { "type": "boolean" }
+      }
+    },
+    "record_score": {
+      "type": "object",
+      "required": ["name", "type", "data", "score", "problems"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "data": { "type": "string", "description": "As in a zone file." },
+        "score": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Less than 50 with a FAIL, and never less than 50 with only WARN." },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["status", "detail", "rfc", "level", "weight"],
+            "properties": {
+              "status": { "enum": ["FAIL", "WARN", "INFO"] },
+              "detail": { "type": "string" },
+              "rfc": { "type": "string" },
+              "level": { "enum": ["MUST", "SHOULD", "MAY", "NONE"] },
+              "weight": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Points that it takes." }
+            }
+          }
+        }
       }
     },
     "latency": {

@@ -13,6 +13,7 @@ import (
 	"dnstoolkit/internal/dnssec"
 	"dnstoolkit/internal/iterate"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/rrcheck"
 	"dnstoolkit/internal/version"
 	"dnstoolkit/internal/zonefile"
 )
@@ -20,7 +21,7 @@ import (
 const (
 	groupZone   = "Zone"
 	groupData   = "Data"
-	groupRecord = "Records"
+	groupRecord = rrcheck.Group
 	groupDNSSEC = "DNSSEC"
 	groupLive   = "Published zone"
 )
@@ -107,6 +108,20 @@ type run struct {
 	cuts  map[string]bool // delegations
 	soa   *dnsmsg.SOA
 	limit *iterate.Limit // of the questions of live
+	also  map[rrset][]rrcheck.Problem
+}
+
+// rrset names a set of records.
+type rrset struct {
+	name string
+	typ  uint16
+}
+
+// blame counts a problem that the check ck tells for the score of the records too: of one
+// of the set, from 1, or of all with 0.
+func (c *run) blame(ck check, st report.Status, name string, typ uint16, record int, format string, a ...any) {
+	k := rrset{name, typ}
+	c.also[k] = append(c.also[k], rrcheck.Problem{Status: st, Ref: ck.Ref, Text: fmt.Sprintf(format, a...), Refused: ck.Required && st == report.StatusFail, Record: record})
 }
 
 // issues collects what is wrong for one check.
@@ -149,7 +164,7 @@ func Run(cfg Config) *report.Report {
 	if cfg.Now.IsZero() {
 		cfg.Now = start
 	}
-	c := &run{cfg: cfg, zone: dnsmsg.LowerName(cfg.Zone), at: map[string]map[uint16]*dnssec.RRset{}, cuts: map[string]bool{}}
+	c := &run{cfg: cfg, zone: dnsmsg.LowerName(cfg.Zone), at: map[string]map[uint16]*dnssec.RRset{}, cuts: map[string]bool{}, also: map[rrset][]rrcheck.Problem{}}
 	c.r = &report.Report{Server: cfg.Source, Names: []string{dnsmsg.Dotted(c.zone)}, StartedAt: start, Mode: "zone", ToolVersion: version.Version,
 		Labels: report.Labels{Title: "DNS ZONE REPORT", Refs: "RFC 1035 · 1912 · 2181 · 4035 · 5155 · 8976", Pass: "ZONE OK", Core: "ZONE LOADS, WITH FAULTS", Fail: "ZONE FAULTY"}}
 	if c.load() {
@@ -434,15 +449,19 @@ func (c *run) data() {
 		if cn := c.get(n, dnsmsg.TypeCNAME); len(cn) > 0 {
 			if len(cn) > 1 {
 				alias.add("%s has %d CNAME records", n, len(cn))
+				c.blame(chkAlias, report.StatusFail, n, dnsmsg.TypeCNAME, 0, "the name has %d CNAME records", len(cn))
 			}
 			for typ, s := range sets {
 				if len(s.Data) > 0 && typ != dnsmsg.TypeCNAME && typ != dnsmsg.TypeNSEC {
 					alias.add("%s has CNAME and %s", n, dnsmsg.TypeName(typ))
+					c.blame(chkAlias, report.StatusFail, n, dnsmsg.TypeCNAME, 0, "the name also has %s", dnsmsg.TypeName(typ))
+					c.blame(chkAlias, report.StatusFail, n, typ, 0, "the name also has CNAME")
 				}
 			}
 		}
 		if len(c.get(n, dnsmsg.TypeDNAME)) > 1 {
 			alias.add("%s has more than one DNAME", n)
+			c.blame(chkAlias, report.StatusFail, n, dnsmsg.TypeDNAME, 0, "the name has more than one DNAME")
 		}
 		if strings.HasPrefix(n, "*.") {
 			if len(c.get(n, dnsmsg.TypeNS)) > 0 || len(c.get(n, dnsmsg.TypeDNAME)) > 0 {
@@ -456,21 +475,24 @@ func (c *run) data() {
 			for typ, s := range sets {
 				if len(s.Data) > 0 && typ != dnsmsg.TypeNS && typ != dnsmsg.TypeDS && typ != dnsmsg.TypeNSEC && typ != dnsmsg.TypeA && typ != dnsmsg.TypeAAAA {
 					occluded.add("%s, at a delegation", s)
+					c.blame(chkOccluded, report.StatusWarn, n, typ, 0, "it is at a delegation, and is not seen")
 				}
 			}
 		}
 		for _, typ := range []uint16{dnsmsg.TypeNS, dnsmsg.TypeMX, dnsmsg.TypeSRV} {
-			for _, d := range c.get(n, typ) {
+			for i, d := range c.get(n, typ) {
 				t := targetOf(typ, d)
 				if t == "." && typ != dnsmsg.TypeNS {
 					continue // no mail (RFC 7505), no service (RFC 2782)
 				}
 				if !hostname(t) && !(typ == dnsmsg.TypeNS && c.zone == ".") {
 					hosts.add("%s %s %s", n, dnsmsg.TypeName(typ), t)
+					c.blame(chkHosts, report.StatusWarn, n, typ, i+1, "%s is not a valid host name", t)
 				}
 				if typ == dnsmsg.TypeNS && c.cuts[n] && dnsmsg.SubdomainOf(t, n) {
 					if len(c.get(t, dnsmsg.TypeA))+len(c.get(t, dnsmsg.TypeAAAA)) == 0 {
 						glue.add("%s: %s has no address here", n, t)
+						c.blame(chkGlue, report.StatusFail, n, typ, i+1, "%s has no address here", t)
 					}
 					continue
 				}
@@ -479,19 +501,26 @@ func (c *run) data() {
 				case !known || problem == "":
 				case typ == dnsmsg.TypeNS:
 					nsTarget.add("%s NS: %s %s", n, t, problem)
+					c.blame(chkNSTarget, report.StatusFail, n, typ, i+1, "%s %s", t, problem)
 				default:
 					targets.add("%s %s: %s %s", n, dnsmsg.TypeName(typ), t, problem)
+					c.blame(chkTargets, report.StatusWarn, n, typ, i+1, "%s %s", t, problem)
 				}
 			}
 		}
 		if (len(c.get(n, dnsmsg.TypeA)) > 0 || len(c.get(n, dnsmsg.TypeAAAA)) > 0 || len(c.get(n, dnsmsg.TypeMX)) > 0) && !hostname(n) {
 			hosts.add("%s", n)
+			for _, typ := range []uint16{dnsmsg.TypeA, dnsmsg.TypeAAAA, dnsmsg.TypeMX} {
+				c.blame(chkHosts, report.StatusWarn, n, typ, 0, "the name is not of a valid host")
+			}
 		}
 		for _, s := range sets {
 			if len(s.Data) > 0 && s.TTL > 7*86400 {
 				ttl.add("%s: %d s", s, s.TTL)
+				c.blame(chkTTL, report.StatusWarn, n, s.Type, 0, "the TTL is of %d s", s.TTL)
 			} else if len(s.Data) > 0 && s.TTL == 0 && s.Type != dnsmsg.TypeNSEC3PARAM {
 				ttl.add("%s: 0, it is never cached", s)
+				c.blame(chkTTL, report.StatusWarn, n, s.Type, 0, "the TTL is 0, so it is never cached")
 			}
 		}
 		spf := 0

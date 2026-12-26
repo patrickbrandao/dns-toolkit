@@ -65,7 +65,31 @@ Um registro pode ser lido sem erro e mesmo assim não servir; é isso que se pro
 - `INFO`: pode ser de propósito, como um endereço privado numa zona interna.
 
 Dos demais tipos conhecidos só o formato é conferido, e `data.types` diz quais são. As mesmas regras valem
-com `-record`, sem o que depende do resto da zona. Com `-json`, os problemas saem em `problems`.
+com `-record`, sem o que depende do resto da zona. Com `-json`, a nota sai em `score`, e os
+problemas, em `problems`.
+
+## Nota dos registros
+
+Cada registro dos tipos da tabela acima recebe uma nota: 100 pontos menos o peso de cada problema.
+
+| Problema | Pontos |
+|---|---|
+| O BIND recusaria a zona | 100 |
+| `FAIL`: o registro não funciona | 60 |
+| `WARN` contra um MUST de uma RFC | 30 |
+| `WARN` contra um SHOULD | 20 |
+| `WARN` de prática, que nenhuma RFC exige | 10 |
+| `INFO` | 0 |
+
+A nota não fica abaixo de 0. Com um `FAIL` ela é sempre menor que 50; só com avisos, nunca é. Um problema do
+conjunto, como dois SPF no mesmo nome, vale para todos os registros dele. Aqui contam também os achados das
+outras verificações que são de um registro: destino que não existe, ponto final esquecido, CNAME junto de
+outros dados, NS sem glue, TTL e tipo obsoleto.
+
+O resumo mostra a média, a menor nota e os cinco piores registros. A média sozinha engana: um registro
+quebrado some no meio de mil bons. No JSON, `record_scores` tem `judged`, `average`, `lowest`, `below` e, em
+`records`, até 1000 registros abaixo de 100, do pior para o melhor, com o peso de cada problema. A nota não
+muda o código de saída, nem a nota da zona (`score`), que é a parte das verificações que passaram.
 
 ## Delegações e chaves
 

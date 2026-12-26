@@ -237,6 +237,15 @@ func TestLook(t *testing.T) {
 	if o.Zone != "example.com" || strings.Join(o.DNSProvider, ",") != "Cloudflare" || strings.Join(o.MailProvider, ",") != "Google Workspace" || o.TTLs["NS"] != 300 {
 		t.Errorf("%+v", o)
 	}
+	expect(t, rep, map[string]string{"record.mx": "PASS", "record.ns": "PASS"})
+	if s := rep.RecordScores; s == nil || s.Judged < 3 || s.Below != 1 || s.Records[0].Type != "CAA" { // with a critical tag that nobody knows
+		t.Errorf("%+v", s)
+	}
+	rep, _ = Look(resolverOf(t, "bad.com SOA ns. h. 1 2 3 4 5\nbad.com TXT \"v=spf1 +all\"\nbad.com TXT \"v=spf1 -all\"\nbad.com MX 0 .\nbad.com MX 5 mx.bad.com."), "bad.com")
+	expect(t, rep, map[string]string{"record.txt": "FAIL", "record.mx": "FAIL", "record.soa": "PASS"})
+	if s := rep.RecordScores; s == nil || s.Judged != 5 || s.Lowest != 0 || s.Below != 4 || rep.Find("record.txt").Required {
+		t.Errorf("%+v", s)
+	}
 	rep, _ = Look(r, "nothere.example.com")
 	expect(t, rep, map[string]string{"name.exists": "FAIL"})
 	rep, _ = Look(r, "servfail.example.com")

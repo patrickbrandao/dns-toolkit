@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"dnstoolkit/internal/client"
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/report"
 )
@@ -29,6 +30,8 @@ type Problem struct {
 	Text   string
 	// Refused is for what makes BIND refuse to load the whole zone.
 	Refused bool
+	// Record is which of the set it is about, from 1; 0 is all of them.
+	Record int
 }
 
 // set is the records under judgement, all with the same name and type.
@@ -37,10 +40,12 @@ type set struct {
 	typ  uint16
 	data [][]byte
 	out  []Problem
+	at   int // the record under judgement, from 1; 0 for the set
 }
 
 func (s *set) add(st report.Status, ref report.Ref, format string, a ...any) {
-	s.out = append(s.out, Problem{Status: st, Ref: ref, Text: fmt.Sprintf(format, a...)})
+	// The text quotes the record, which may come from the network.
+	s.out = append(s.out, Problem{Status: st, Ref: ref, Text: client.Clean(fmt.Sprintf(format, a...)), Record: s.at})
 }
 
 // refused is add for a FAIL that keeps BIND from loading the zone.
@@ -83,9 +88,9 @@ var byType = map[uint16]rules{
 	typeIPSECKEY:          {rfc: "RFC 4025 §2", each: ipseckey},
 	typeHIP:               {rfc: "RFC 8005 §5", each: hip},
 	typeLOC:               {rfc: "RFC 1876 §2", each: loc},
-	dnsmsg.TypeDS:         {rfc: "RFC 4034 §5.1", each: ds},
-	typeDLV:               {rfc: "RFC 4431 §2", each: ds},
-	dnsmsg.TypeCDS:        {rfc: "RFC 7344 §3.1", each: ds, whole: removal},
+	dnsmsg.TypeDS:         {rfc: "RFC 4034 §5.1", each: ds, whole: dsSet},
+	typeDLV:               {rfc: "RFC 4431 §2", each: ds, whole: dsSet},
+	dnsmsg.TypeCDS:        {rfc: "RFC 7344 §3.1", each: ds, whole: dsSet},
 	dnsmsg.TypeCDNSKEY:    {rfc: "RFC 7344 §3.2", each: cdnskey, whole: removal},
 	dnsmsg.TypeNSEC3PARAM: {rfc: "RFC 5155 §4", each: nsec3param},
 	typeCSYNC:             {rfc: "RFC 7477 §2.1", each: csync, whole: csyncSet},
@@ -124,11 +129,13 @@ func Source(typ uint16) report.Ref { return report.None(byType[typ].rfc) }
 func Set(name string, typ uint16, data [][]byte) []Problem {
 	r := byType[typ]
 	s := &set{name: dnsmsg.LowerName(name), typ: typ, data: data}
-	for _, d := range data {
+	for i, d := range data {
+		s.at = i + 1
 		if r.each != nil && dnsmsg.CheckRDATA(typ, d) == nil {
 			r.each(s, d)
 		}
 	}
+	s.at = 0
 	if r.whole != nil {
 		r.whole(s)
 	}

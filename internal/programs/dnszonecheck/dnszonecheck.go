@@ -151,14 +151,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-// problem is what is wrong with the content of a record.
-type problem struct {
-	Status report.Status `json:"status"`
-	Detail string        `json:"detail"`
-	RFC    string        `json:"rfc"`
-	Level  report.Level  `json:"level"`
-}
-
 func checkRecord(a *cli.App, text string) int {
 	if a.NArg() > 0 {
 		return a.Fail("-record does not go with a zone")
@@ -171,16 +163,20 @@ func checkRecord(a *cli.App, text string) int {
 		fmt.Fprintln(a.Err, "error:", err)
 		return 1
 	}
-	code, problems := 0, []problem{}
-	for _, x := range rrcheck.Set(rr.Name, rr.Type, [][]byte{rr.Data}) {
-		problems = append(problems, problem{x.Status, client.Clean(x.Text), x.Ref.RFC, x.Ref.Level})
+	code, found := 0, rrcheck.Judge(rr.Name, rr.Type, [][]byte{rr.Data})
+	score := found.Scores()[0]
+	for _, x := range found.Problems {
 		if x.Refused || a.Strict() && x.Status != report.StatusInfo {
 			code = 1
 		}
 	}
 	generic := fmt.Sprintf(`\# %d %s`, len(rr.Data), strings.ToUpper(hex.EncodeToString(rr.Data)))
 	if a.JSON() {
-		if !a.WriteJSON(map[string]any{"tool_version": version.Version, "record": zonefile.Format(rr), "type": dnsmsg.TypeName(rr.Type), "code": rr.Type, "generic": generic, "problems": problems}) {
+		doc := map[string]any{"tool_version": version.Version, "record": zonefile.Format(rr), "type": dnsmsg.TypeName(rr.Type), "code": rr.Type, "generic": generic, "problems": score.Problems}
+		if rrcheck.Judged(rr.Type) {
+			doc["score"] = score.Score
+		}
+		if !a.WriteJSON(doc) {
 			return 1
 		}
 		return code
@@ -188,8 +184,11 @@ func checkRecord(a *cli.App, text string) int {
 	p := a.UI()
 	fmt.Fprintln(a.Out, p.Record(zonefile.Format(rr)))
 	fmt.Fprintln(a.Out, p.Record(fmt.Sprintf("%s %d CLASS%d TYPE%d %s", dnsmsg.Dotted(rr.Name), rr.TTL, rr.Class, rr.Type, generic)))
-	for _, x := range problems {
-		fmt.Fprintln(a.Out, p.Mark(x.Status, string(x.Status)), x.Detail, p.Dim("("+x.RFC+")"))
+	if !rrcheck.Judged(rr.Type) {
+		fmt.Fprintln(a.Out, p.Dim("only the format was checked: there are no rules for the content of "+dnsmsg.TypeName(rr.Type)))
+		return code
 	}
+	fmt.Fprintf(a.Out, "Score: %d/100\n", score.Score)
+	p.Problems(score.Problems)
 	return code
 }

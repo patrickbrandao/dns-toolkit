@@ -33,6 +33,7 @@ func toolCases() []testCase {
 		{tool: "dns-query", name: "registros iguais aos do dig em 14 tipos e 4 transportes", run: queryDig},
 		{tool: "dns-query", name: "AXFR com TSIG igual ao do dig", run: queryAXFR},
 		{tool: "dns-query", name: "reverso igual ao do arpaname, e opções EDNS", run: queryOptions},
+		{tool: "dns-query", name: "-check: nota dos registros servidos pelo BIND", run: queryCheck},
 		{tool: "dns-query", name: "-subnet igual ao +subnet do dig", internet: true, slow: true, run: querySubnet},
 		{tool: "dns-trace", name: "caminho desde a raiz do laboratório", only: "docker", why: noContainer, run: traceLab},
 		{tool: "dns-trace", name: "-max-time encerra a execução sem concluir", run: traceDeadline},
@@ -168,6 +169,37 @@ func queryOptions(c *C) {
 	o = c.run("dns-query", "-opcode", "notify", "@"+c.t.b.udp(), "homolog.test", "SOA")
 	c.check(strings.Contains(o.out, "NOTIFY"), "NOTIFY: %s", o)
 	c.note("cookie, versão de EDNS e NOTIFY respondidos pelo BIND")
+}
+
+func queryCheck(c *C) {
+	want := map[string]int{`TXT "v=spf1 +all"`: 40, `TXT "other"`: 100, "MX 0 .": 40, "MX 10 www.open.test.": 40, "A 127.0.0.1": 90}
+	at := "@" + c.t.a.udp()
+	o := c.run("dns-query", "-json", "-check", at, "bad.open.test", "TXT", "MX", "A")
+	var got struct {
+		Results []struct {
+			Answer []string
+			Checks []struct {
+				Type, Data string
+				Score      int
+			}
+		}
+	}
+	if !c.exit(o, 0) || !c.decode(o, &got) {
+		return
+	}
+	judged := 0
+	for _, r := range got.Results {
+		c.check(len(r.Checks) == len(r.Answer), "%d records and %d scores", len(r.Answer), len(r.Checks))
+		for _, x := range r.Checks {
+			score, ok := want[x.Type+" "+x.Data]
+			c.check(ok && score == x.Score, "%s %s: %d, want %d", x.Type, x.Data, x.Score, score)
+			judged++
+		}
+	}
+	c.check(judged == len(want), "%d of %d records were judged", judged, len(want))
+	c.exit(c.run("dns-query", "-check", "-strict", at, "bad.open.test", "MX"), 1)
+	c.exit(c.run("dns-query", "-check", "-strict", at, "www.open.test"), 0)
+	c.note("%d registros com a nota esperada", judged)
 }
 
 const geoServer, geoName = "216.239.32.10", "www.google.com" // ns1.google.com
@@ -705,6 +737,8 @@ func zoneContents(c *C) {
 			continue
 		}
 		c.want(got, r.status, "", r.id)
+		lowest := map[string][2]int{"FAIL": {0, 49}, "WARN": {50, 99}, "INFO": {100, 100}, "PASS": {100, 100}}[r.status]
+		c.check(got.RecordScores.Lowest >= lowest[0] && got.RecordScores.Lowest <= lowest[1], "%s: the lowest score is %d with a %s", name, got.RecordScores.Lowest, r.status)
 		if err != nil {
 			refused++
 		}

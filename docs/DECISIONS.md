@@ -265,3 +265,19 @@ notas locais do responsável, fora do repositório; o texto aqui basta para ente
   algoritmo sem chave é aceito aqui, porque a RFC 4025 §2.4 só proíbe o contrário; o BIND o recusa.
 - **Quem decidiu:** agente (modo autônomo)
 - **Rever se:** uma versão estável do BIND mudar o que recusa.
+
+## DEC-017 — 2026-12-26 — A nota de um registro é 100 menos o peso de cada problema
+
+- **Situação:** vigente
+- **Tarefa:** nota por registro com peso pela gravidade, pedida pelo responsável
+- **Contexto:** nenhuma RFC define como pontuar um registro. A nota do relatório é a parte das verificações que
+  passaram e não diz qual registro está ruim, nem quanto.
+- **Opções consideradas:** a mesma conta do relatório (um registro tem poucas regras, e uma falha grave valeria
+  pouco); a nota do pior problema (dois erros valeriam o mesmo que um); descontar o peso de cada problema.
+- **Decisão:** a terceira. Pesos: 100 quando o BIND recusaria a zona, 60 para uma falha, e 30, 20 ou 10 para um
+  aviso contra um MUST, um SHOULD ou só a prática. Avisos sozinhos não levam abaixo de 50, para que um registro
+  que não funciona fique sempre abaixo de um que funciona. A média vem sempre junto da menor nota. A nota não
+  muda códigos de saída. No `dns-query`, conferir é opção (`-check`), porque ele também serve para ver respostas
+  erradas de propósito; no `dns-mcp`, é sempre feito.
+- **Quem decidiu:** agente (modo autônomo)
+- **Rever se:** os pesos esconderem um problema real, ou alguém depender de outra escala.

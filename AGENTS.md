@@ -95,7 +95,8 @@ Run against the built-in mock (offline):
 - `internal/zonefile/` — master file parser; `internal/zonecheck/` — checks of
   `dns-zonecheck`, with IDs in `zonecheck.go`. `internal/rrcheck/` — what the content of each record
   type must say, one rule set for every program, no I/O: every rule cites its RFC, and `Refused` is
-  only for what makes BIND refuse the zone (DEC-016).
+  only for what makes BIND refuse the zone (DEC-016). `judge.go` serves live answers and zones alike;
+  `score.go` has the weights of the score of a record (DEC-017).
 - `internal/dnssec/` — signatures and denial proofs, no I/O; its `testdata` was signed by
   BIND. `internal/validate/` — chain of trust, DANE and `dns-validate`; `internal/keys/` —
   `dns-keys`. `internal/trace/` — `dns-trace`.

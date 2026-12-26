@@ -28,6 +28,7 @@ func TestUsageErrors(t *testing.T) {
 		{"-tsig", "nosecret", "@127.0.0.1", "x.test"}, {"-pin", "AA==", "@127.0.0.1", "x.test"}, {"-4", "-6", "@127.0.0.1", "x.test"},
 		{"-timeout", "0s", "@127.0.0.1", "x.test"}, {"-tries", "0", "@127.0.0.1", "x.test"}, {"-parallel", "0", "@127.0.0.1", "x.test"},
 		{"-file", "/nonexistent", "@127.0.0.1"}, {"-nope"},
+		{"-check", "-short", "@127.0.0.1", "x.test"}, {"-strict", "@127.0.0.1", "x.test"}, {"-check", "@127.0.0.1", "x.test", "AXFR"},
 	} {
 		if code, out, errOut := exec(args...); code != 2 || errOut == "" || out != "" {
 			t.Errorf("run(%q) = %d, stdout %q, stderr %q", args, code, out, errOut)
@@ -97,6 +98,56 @@ func TestQueries(t *testing.T) {
 	}
 	if qs, err := parse([]string{"192.0.2.1"}); err != nil || qs[0].name != "1.2.0.192.in-addr.arpa" {
 		t.Errorf("reverse: %+v, %v", qs, err)
+	}
+}
+
+func TestCheck(t *testing.T) {
+	a, err := mockdns.NewAuthority(mockdns.Zone{Name: "x.test", Records: "@ SOA ns.x.test h.x.test 7 2 1 9 1\n@ NS ns.x.test\nns.x.test A 192.0.2.1\n" +
+		"@ TXT v=spf1 +all\n@ TXT other\n_dmarc.x.test TXT v=DMARC1; p=foo\n@ MX 10 ns.x.test\nlo.x.test A 127.0.0.1\nh.x.test HINFO a b\nin.x.test A 10.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := mockdns.Start(mockdns.Options{UDP: true, TCP: true, Handler: a.Handle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	at := "@" + s.UDPAddr
+	for _, tc := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"-check", at, "x.test", "TXT"}, 0, "content of the records: 1 of 2 with 100 points"},
+		{[]string{"-check", at, "x.test", "TXT"}, 0, "FAIL -60 SPF: +all lets anyone"},
+		{[]string{"-check", "-strict", at, "x.test", "TXT"}, 1, " 40 x.test. TXT"},
+		{[]string{"-check", "-strict", at, "x.test", "MX"}, 0, "1 of 1 with 100"},
+		{[]string{"-check", "-strict", at, "lo.x.test"}, 1, " 90 lo.x.test. A 127.0.0.1"},
+		{[]string{"-check", "-strict", at, "in.x.test"}, 0, "INFO 10.0.0.1 is private"},
+		{[]string{"-check", at, "h.x.test", "HINFO"}, 0, "only the format was checked of HINFO"},
+	} {
+		if code, out, errOut := exec(tc.args...); code != tc.code || !strings.Contains(out, tc.want) {
+			t.Errorf("%q = %d\n%s%s", tc.args, code, out, errOut)
+		}
+	}
+	if _, out, _ := exec(at, "x.test", "TXT"); strings.Contains(out, "100") {
+		t.Errorf("checked without being asked:\n%s", out)
+	}
+	_, out, _ := exec("-json", "-check", at, "_dmarc.x.test", "TXT")
+	var res struct {
+		Results []struct {
+			Checks []struct {
+				Name, Data string
+				Score      int
+				Problems   []struct {
+					Status, RFC, Level string
+					Weight             int
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil || len(res.Results[0].Checks) != 1 || res.Results[0].Checks[0].Score != 40 || res.Results[0].Checks[0].Problems[0].Level != "MUST" || res.Results[0].Checks[0].Problems[0].Weight != 60 {
+		t.Errorf("JSON: %v\n%s", err, out)
 	}
 }
 

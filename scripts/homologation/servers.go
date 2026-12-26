@@ -86,7 +86,8 @@ big TXT "` + strings.Repeat("x", 250) + `" "` + strings.Repeat("y", 250) + `" "`
 		"b/bogus.test.zone": soa + nameservers + "www A 192.0.2.80\n",
 		"a/open.test.zone": soa + "@ NS ns1.homolog.test.\nwww A 192.0.2.80\nns1 A 192.0.2.53\n" +
 			"caa CAA 0 issue \"ca.example.net; accounturi=https://ca.example.net/1; validationmethods=dns-01\"\ncaa CAA 0 issuewild \";\"\n" +
-			"badcaa CAA 0 issue \"ca.example.net; validationmethods=dns-01;\"\n",
+			"badcaa CAA 0 issue \"ca.example.net; validationmethods=dns-01;\"\n" +
+			"bad TXT \"v=spf1 +all\"\nbad TXT \"other\"\nbad MX 0 .\nbad MX 10 www\nbad A 127.0.0.1\n_dmarc.bad TXT \"v=DMARC1; p=foo\"\n",
 		"b/change.test.zone":  "$TTL 2\n@ SOA ns2.homolog.test. h 1 7200 3600 1209600 2\n@ NS ns2.homolog.test.\nmac A 192.0.2.1\ndocker A 192.0.2.1\nmacsave A 192.0.2.1\ndockersave A 192.0.2.1\n",
 		"r/root.hints":        ". 3600 NS a.root.\na.root. 3600 A " + net4 + "10\na.root. 3600 AAAA " + net6 + "10\n",
 		"r/named.conf.before": options + "recursion yes; allow-recursion { any; }; dnssec-validation yes; };\n" + `zone "." { type hint; file "root.hints"; };` + "\n",

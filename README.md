@@ -326,7 +326,8 @@ por exemplo com REFUSED, ou só indica outros servidores) ou `non-compliant`. Um
 resultado inconclusivo sai com código `0`, ou `1` com `-strict`.
 
 O relatório termina com uma nota de 0 a 100 e até três achados principais (`score` e
-`top_findings` no JSON). A nota é a parte das verificações que passaram: um aviso vale metade,
+`top_findings` no JSON). O `dns-zonecheck` e o `dns-query -check` dão também uma
+[nota a cada registro](docs/DNS-ZONECHECK.md#nota-dos-registros). A nota do relatório é a parte das verificações que passaram: um aviso vale metade,
 um item obrigatório conta como cinco, e INFO e SKIP não contam. Com uma falha obrigatória, a
 nota não passa de 49. Um resultado inconclusivo não tem nota.
 

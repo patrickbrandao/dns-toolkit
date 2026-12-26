@@ -119,6 +119,11 @@ de cada uma.
 | `local` (desligado) | `dns_capture_live`, `dns_mdns` |
 | `external`, só com `atlas_key_file` | `dns_atlas` |
 
+`dns_query`, `dns_overview`, `dns_health`, `dns_change_review`, `dns_zonecheck` e `dns_record_check` conferem o
+conteúdo dos registros. Todas menos `dns_health`, que só lista os problemas, dão a cada um uma
+[nota de 0 a 100](DNS-ZONECHECK.md#nota-dos-registros). Em `dns_query`, `checks` traz só os registros com algo a
+dizer, e `records_judged`, quantos foram conferidos; só uma falha, não um aviso, conta como problema.
+
 Os 17 programas do projeto estão dentro do binário: `dns-mcp run dns-query @1.1.1.1 example.com` é
 o mesmo que o próprio `dns-query`.
 

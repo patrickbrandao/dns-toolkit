@@ -246,6 +246,7 @@ func (p *Printer) printSummary(r *report.Report) {
 	if score, ok := r.Score(); ok {
 		fmt.Fprintf(p.Out, "  %s %s\n", p.dim("Score:"), p.bold(fmt.Sprintf("%d/100", score)))
 	}
+	p.printScores(r.RecordScores)
 	if top := r.TopFindings(); len(top) > 0 {
 		fmt.Fprintln(p.Out, "  "+p.dim("Main findings:"))
 		for _, res := range top {
@@ -272,6 +273,57 @@ func (p *Printer) printSummary(r *report.Report) {
 	}
 	fmt.Fprintln(p.Out, p.cyan(strings.Repeat("━", 78)))
 	fmt.Fprintln(p.Out)
+}
+
+// maxScores is how many of the records below 100 are printed; JSON has them all.
+const maxScores = 5
+
+func (p *Printer) printScores(s *report.RecordScores) {
+	if s == nil {
+		return
+	}
+	text := fmt.Sprintf("%d/100 on average, lowest %d", s.Average, s.Lowest)
+	fmt.Fprintf(p.Out, "  %s %s %s\n", p.dim("Records:"), p.bold(text), p.dim(fmt.Sprintf("(%d of %d below 100)", s.Below, s.Judged)))
+	for i, r := range s.Records {
+		if i == maxScores {
+			fmt.Fprintln(p.Out, "    "+p.dim(fmt.Sprintf("and %d more; -json has them", s.Below-i)))
+			break
+		}
+		fmt.Fprintln(p.Out, "    "+p.scoreLine(r))
+	}
+}
+
+func (p *Printer) scoreLine(r report.RecordScore) string {
+	st := report.StatusPass
+	switch {
+	case r.Score < 50:
+		st = report.StatusFail
+	case r.Score < 100:
+		st = report.StatusWarn
+	}
+	data := []rune(r.Data)
+	if len(data) > 60 {
+		data = append(data[:57:57], []rune("...")...)
+	}
+	return p.Mark(st, fmt.Sprintf("%3d", r.Score)) + " " + r.Name + " " + r.Type + " " + string(data)
+}
+
+// RecordScore writes a record with its score, and below it each problem with the points
+// that it takes.
+func (p *Printer) RecordScore(r report.RecordScore) {
+	fmt.Fprintln(p.Out, p.scoreLine(r))
+	p.Problems(r.Problems)
+}
+
+// Problems writes what is wrong with a record.
+func (p *Printer) Problems(list []report.RecordProblem) {
+	for _, x := range list {
+		points := ""
+		if x.Weight > 0 {
+			points = fmt.Sprintf(" -%d", x.Weight)
+		}
+		fmt.Fprintln(p.Out, "      "+p.Paint(x.Status, string(x.Status)+points), x.Detail, p.dim("("+x.RFC+")"))
+	}
 }
 
 // Mark returns text after the icon of s, in its colour. Tools with their own

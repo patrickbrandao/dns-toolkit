@@ -1,14 +1,17 @@
 package diagnose
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"dnstoolkit/internal/dnsmsg"
 	"dnstoolkit/internal/lookup"
 	"dnstoolkit/internal/report"
+	"dnstoolkit/internal/rrcheck"
 	"dnstoolkit/internal/zonefile"
 )
 
@@ -60,6 +63,16 @@ func (s *set) texts() []string {
 		out = append(out, t)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// records are the data, in canonical form and order.
+func (s *set) records() [][]byte {
+	out := [][]byte{}
+	for d := range s.data {
+		out = append(out, []byte(d))
+	}
+	slices.SortFunc(out, bytes.Compare)
 	return out
 }
 
@@ -121,9 +134,14 @@ func Review(zone, before, after string) (*report.Report, []Change, error) {
 		return changes[i].Type < changes[j].Type
 	})
 	b.serial(zone, old, now, len(changes) > 0)
+	found := []rrcheck.Found{}
 	for _, c := range changes {
 		b.risk(zone, c, names, now)
+		if typ, ok := dnsmsg.TypeByName(c.Type); ok && (c.Kind == "added" || c.Kind == "changed") && rrcheck.Judged(typ) {
+			found = append(found, rrcheck.Judge(c.Name, typ, now[[2]string{c.Name, c.Type}].records()))
+		}
 	}
+	b.contents(found)
 	if len(changes) == 0 {
 		b.add("change.none", "Something changes", zone, info, false, report.None("RFC 1034 §4.3.5"), "the two versions have the same records")
 	}

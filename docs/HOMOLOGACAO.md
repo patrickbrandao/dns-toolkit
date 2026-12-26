@@ -1,5 +1,10 @@
 # Homologação
 
+Execução de 26/12/2026, versão 1.22.0, com o BIND 9.20.32: **235 casos aprovados, nenhum reprovado**. Outros
+23 não se aplicam ao ambiente. Os casos novos conferem as notas de cinco registros servidos pelo BIND, com o
+`dns-query -check`, e se o `dns-mcp` aponta os defeituosos com a correção. O caso das 23 zonas passou a
+conferir também a menor nota de cada uma. A tabela no fim deste documento ainda é a da 1.15.2.
+
 Execução de 26/12/2026, versão 1.21.0, com o BIND 9.20.32: **231 casos aprovados, nenhum reprovado**. Outros
 23 não se aplicam ao ambiente. Os casos novos comparam com o BIND o conteúdo dos registros: 23 zonas com o
 achado esperado, das quais os dois recusam as mesmas nove, e 20 registros de tipos variados iguais, byte a
