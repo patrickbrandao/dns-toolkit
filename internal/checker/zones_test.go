@@ -22,10 +22,10 @@ import (
 // against runs the checks for name on a server of the zones.
 func against(t *testing.T, name string, transfer bool, zones ...mockdns.Zone) *report.Report {
 	t.Helper()
-	return againstOptions(t, name, transfer, mockdns.Options{}, zones...)
+	return againstOptions(t, name, transfer, 3*time.Second, mockdns.Options{}, zones...)
 }
 
-func againstOptions(t *testing.T, name string, transfer bool, opts mockdns.Options, zones ...mockdns.Zone) *report.Report {
+func againstOptions(t *testing.T, name string, transfer bool, timeout time.Duration, opts mockdns.Options, zones ...mockdns.Zone) *report.Report {
 	t.Helper()
 	a, err := mockdns.NewAuthority(zones...)
 	if err != nil {
@@ -50,7 +50,7 @@ func againstOptions(t *testing.T, name string, transfer bool, opts mockdns.Optio
 	defer srv.Stop()
 	host, port := splitHostPort(t, srv.UDPAddr)
 	return runChecked(t, Config{Server: host, Port: port, TLSPort: 1, DoHURL: "https://127.0.0.1:1/",
-		Timeout: 3 * time.Second, Names: []string{name}, Types: []uint16{dnsmsg.TypeA, dnsmsg.TypeMX}, Samples: 1})
+		Timeout: timeout, Names: []string{name}, Types: []uint16{dnsmsg.TypeA, dnsmsg.TypeMX}, Samples: 1})
 }
 
 func wantResult(t *testing.T, r *report.Report, id string, status report.Status, detail string) {
@@ -87,7 +87,11 @@ func TestAXFRWithoutEDNS(t *testing.T) {
 			return &dnsmsg.Message{ID: req.ID, Questions: []dnsmsg.Question{{Name: strings.Repeat("a", 64)}}}
 		},
 	} {
-		r := againstOptions(t, "www.open.test", true, mockdns.Options{Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
+		timeout := 3 * time.Second
+		if name == "drops" {
+			timeout = 100 * time.Millisecond // each query with EDNS waits for all of it
+		}
+		r := againstOptions(t, "www.open.test", true, timeout, mockdns.Options{Handler: func(req *dnsmsg.Message) *dnsmsg.Message {
 			if _, edns := req.OPT(); edns {
 				return answer(req)
 			}
