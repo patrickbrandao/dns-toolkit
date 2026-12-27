@@ -1,3 +1,7 @@
+<div align="center">
+
+<img src="docs/images/swiss-knife.png" alt="Canivete suíço vermelho" width="160">
+
 # dns-toolkit
 
 **Descubra por que um site, um e-mail ou uma rede não funciona quando o problema está no DNS, e o que
@@ -7,6 +11,8 @@ fazer para consertar.**
 ![Deps](https://img.shields.io/badge/depend%C3%AAncias-stdlib%20apenas-success)
 [![Versão](https://img.shields.io/github/v/release/patrickbrandao/dns-toolkit?label=vers%C3%A3o)](https://github.com/patrickbrandao/dns-toolkit/releases/latest)
 [![Docker](https://img.shields.io/badge/Docker%20Hub-tmsoftbrasil-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/u/tmsoftbrasil)
+
+</div>
 
 São 18 programas gratuitos, de código aberto, para Linux e macOS. Você pode usá-los de dois jeitos:
 
@@ -900,3 +906,6 @@ docs/report.schema.json  esquema do JSON dos relatórios
 
 Copyright 2026 Patrick Brandão. Apache License 2.0 — veja [LICENSE](LICENSE) e
 [NOTICE](NOTICE).
+
+Ícone do canivete feito por [Smashicons](https://www.flaticon.com/authors/smashicons), de
+[www.flaticon.com](https://www.flaticon.com/free-icon/swiss-army-knife_1973441), sob a licença do Flaticon.
