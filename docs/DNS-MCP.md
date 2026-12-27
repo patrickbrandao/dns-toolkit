@@ -261,8 +261,10 @@ O padrão é seguro para um computador só. Antes de abrir para a rede, saiba qu
 - Revisão **2026-07-28**, sem sessão, e as anteriores desde 2024-11-05, escolhidas pelo cliente.
 - HTTP com resposta em JSON ou SSE, `stdio`, e o transporte antigo HTTP+SSE com `http.old_sse`.
 - Extensões de *tasks* e *skills*. Progresso e cancelamento.
-- Fora: *sampling*, *elicitation*, *roots*, assinatura de recursos e OAuth. A chave é fixa: para OAuth, use
-  um proxy que o faça.
+- Assinatura de recursos e de tarefas com `subscriptions/listen`, só na revisão 2026-07-28. Serve para saber
+  quando muda o resultado de uma tarefa (`dns://result/{id}`); os roteiros e as tabelas não mudam.
+- Fora: *sampling*, *elicitation*, *roots*, OAuth e o `resources/subscribe` das revisões anteriores. A chave é
+  fixa: para OAuth, use um proxy que o faça.
 
 Verificado com o SDK oficial de Python, o MCP Inspector, o Claude Code e o
 [conjunto de conformidade oficial](https://github.com/modelcontextprotocol/conformance). Neste
